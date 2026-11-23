@@ -392,12 +392,14 @@ import UniformTypeIdentifiers
     }
     private func newest(_ employee:String)->ConversationKey? {
         let model=controller.model
-        let rows=employee==HomeRoom.id ? model.homeThreads:model.threads(employee:employee)
-        return rows.max {a,b in
-            let x=model.timeline(a.key).map{ThreadTools.date($0.timestamp)}.max() ?? .distantPast
-            let y=model.timeline(b.key).map{ThreadTools.date($0.timestamp)}.max() ?? .distantPast
-            return x==y ? (model.timeline(a.key).first?.seq ?? 0)<(model.timeline(b.key).first?.seq ?? 0):x<y
-        }?.key
+        return model.withRenderValues {
+            let rows=employee==HomeRoom.id ? model.homeThreads:model.threads(employee:employee)
+            return rows.max {a,b in
+                let x=model.latestDate(a.key)
+                let y=model.latestDate(b.key)
+                return x==y ? (model.timeline(a.key).first?.seq ?? 0)<(model.timeline(b.key).first?.seq ?? 0):x<y
+            }?.key
+        }
     }
     private func selectAutomatic(_ employee:String,home:Bool) {
         let model=controller.model,namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
@@ -578,125 +580,127 @@ import UniformTypeIdentifiers
             rendering=false
             if let thread = pendingRevealScroll { pendingRevealScroll=nil; history.scrollTo(thread) }
         }
-        let span = ThreeTapDiagnostics.startSpan()
-        defer { ThreeTapDiagnostics.endSpan("refresh", span) }
-        var phase = ThreeTapDiagnostics.startSpan()
-        if !controller.drawerOpen,drawerSelectedID != nil {drawerSelectedID=nil;highlightedMessageID=nil;highlightUntil=nil}
-        let model=controller.model
-        let themeDark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua;version.textColor=CardText.quiet(dark:themeDark)
-        streamReveal.receive(Array(model.messages.values),now:motionTime());streamReveal.advance(now:motionTime(),immediately:reduceMotion())
-        if streamReveal.pending && streamTimer==nil {streamTimer=Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true){[weak self] _ in
-            Task {@MainActor in guard let self else{return};if self.streamReveal.pending {self.refresh()}else{self.streamTimer?.invalidate();self.streamTimer=nil}}
-        }}
-        if composerAddress != controller.client.store.settings.address || identity != model.selectionIdentity,let old=writingKey,!controller.savedDraft(old,address:composerAddress).isEmpty {lastPlaces[writingPlace]=old}
-        controller.prepareDraftAddress()
-        if composerAddress != controller.client.store.settings.address {composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
-        if model.selected==nil {identity="";automatic=false;replyMode=false;controller.composeKey=nil;openThread=nil}
-        else {
-        if identity != model.selectionIdentity || writingPlace != placeNamespace {
-            identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
-            if let saved=lastPlaces[placeNamespace],!controller.draft(for:saved).isEmpty,autoKeys[placeNamespace] != saved {
-                automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
-            } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
-        } else if automatic {selectAutomatic(identity,home:model.isHome)}
-        else if replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
-            automatic=true;openThread=nil;let destination=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity)
-            controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true);selectAutomatic(identity,home:model.isHome)
-        }
-        }
-        ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
-        let selected=model.selected
-        rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
-        let layout=model.sidebar
-        let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=ConversationSidebar.isList(sidebarWidth),searching=list && !query.isEmpty
-        sidebarRows=searching ? layout.items.filter{$0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
-        if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
-        if searching {
-            let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
-            let hits=WorkspaceSearch.sidebar(query,messages:Array(model.messages.values),names:names,hidden:model.hidden)
-            sidebarRows.append(.init(kind:.hitHeading,id:"hits-heading",name:hits.isEmpty ? "찾는 글이 없어요":"글 \(hits.count)건"))
-            sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
-        }
-        composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
-        if !model.isHome && composerMembers.count<2 {composerMembers=[]}
-        composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
-        composerFaces.homeStyle=model.isHome
-        let light=model.homeRecipients.light(text:controller.draft.text,picked:controller.draft.picks.first,replying:replyMode ? selected?.employee:nil)
-        composerFaces.lit=model.isHome ? light.id.flatMap{composerMembers.firstIndex(of:$0)}:nil;composerFaces.ring=model.isHome && light.ring;composerFaces.explicitlyPicked = !replyMode && !controller.draft.picks.isEmpty
-        editor.editor.mentions=(model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
-        addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
-        let rowHeight = ConversationSidebar.isList(sidebarWidth) ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
-        if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
-        updateSidebarRows()
-        ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
-        if let selected {
-            let current=model.selectionIdentity
-            threads=model.isHome ? model.homeThreads:(model.room(for:current).map { model.threads(room:$0,query:"") } ?? []).sorted { (model.timeline($0.key).first?.seq ?? 0) < (model.timeline($1.key).first?.seq ?? 0) }
-            if identity != current { windowed.reset(); identity=current; openThread=nil }
-            threads=controller.includingPending(threads,scope:model.isHome ? model.homeScope:[current])
-            let shown=Set(windowed.visibleIDs(threads.map(\.id),revealing:openThread?.thread))
-            var cards:[NativeThreadCard.Content]=[], previous:Date?
-            if shown.count<threads.count {cards.append(lineContent(id:"older",title:controller.client.replayComplete ? "이전 글 보기":"불러오는 중…",older:true))}
-            if threads.isEmpty {cards.append(lineContent(id:"empty",title:controller.client.replayComplete ? "아직 표시할 글이 없어요.":"불러오는 중…",top:40))}
-            if history.followsAnswer {let visibleRooms=Set(threads.map{ $0.key.employee });for line in model.messages.values where visibleRooms.contains(line.key.employee) && line.streaming && line.role != "owner" {expandedMessages.insert(line.id)}}
-            for thread in threads where shown.contains(thread.id) {
-                let timeline=controller.timeline(thread.key)
-                let date=model.isHome ? timeline.map{ThreadTools.date($0.timestamp)}.max() ?? .distantPast:ThreadTools.date(timeline.first?.timestamp ?? "")
-                if previous==nil || !Calendar.current.isDate(previous!,inSameDayAs:date) { cards.append(dayContent(date,id:thread.id)) }
-                cards.append(threadContent(thread));previous=date
+        controller.model.withStableRenderValues {
+            let span = ThreeTapDiagnostics.startSpan()
+            defer { ThreeTapDiagnostics.endSpan("refresh", span) }
+            var phase = ThreeTapDiagnostics.startSpan()
+            if !controller.drawerOpen,drawerSelectedID != nil {drawerSelectedID=nil;highlightedMessageID=nil;highlightUntil=nil}
+            let model=controller.model
+            let themeDark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua;version.textColor=CardText.quiet(dark:themeDark)
+            streamReveal.receive(Array(model.messages.values),now:motionTime());streamReveal.advance(now:motionTime(),immediately:reduceMotion())
+            if streamReveal.pending && streamTimer==nil {streamTimer=Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true){[weak self] _ in
+                Task {@MainActor in guard let self else{return};if self.streamReveal.pending {self.refresh()}else{self.streamTimer?.invalidate();self.streamTimer=nil}}
+            }}
+            if composerAddress != controller.client.store.settings.address || identity != model.selectionIdentity,let old=writingKey,!controller.savedDraft(old,address:composerAddress).isEmpty {lastPlaces[writingPlace]=old}
+            controller.prepareDraftAddress()
+            if composerAddress != controller.client.store.settings.address {composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
+            if model.selected==nil {identity="";automatic=false;replyMode=false;controller.composeKey=nil;openThread=nil}
+            else {
+            if identity != model.selectionIdentity || writingPlace != placeNamespace {
+                identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
+                if let saved=lastPlaces[placeNamespace],!controller.draft(for:saved).isEmpty,autoKeys[placeNamespace] != saved {
+                    automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
+                } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
+            } else if automatic {selectAutomatic(identity,home:model.isHome)}
+            else if replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
+                automatic=true;openThread=nil;let destination=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity)
+                controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true);selectAutomatic(identity,home:model.isHome)
             }
-            ThreeTapDiagnostics.endSpan("refresh_cards", phase); phase = ThreeTapDiagnostics.startSpan()
-            history.show(cards,identity:current,entry:newest(current)?.thread)
-            if enteredPlace != current {enteredPlace=current;let last=threads.last?.key,newest=newest(current);history.enter(newest==last ? nil:newest?.thread)}
-            if !automatic,model.timeline(selected).isEmpty,controller.timeline(selected).isEmpty {replyMode=false}
+            }
+            ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
+            let selected=model.selected
+            rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
+            let layout=model.sidebar
+            let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=ConversationSidebar.isList(sidebarWidth),searching=list && !query.isEmpty
+            sidebarRows=searching ? layout.items.filter{$0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
+            if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
+            if searching {
+                let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
+                let hits=WorkspaceSearch.sidebar(query,messages:Array(model.messages.values),names:names,hidden:model.hidden)
+                sidebarRows.append(.init(kind:.hitHeading,id:"hits-heading",name:hits.isEmpty ? "찾는 글이 없어요":"글 \(hits.count)건"))
+                sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
+            }
+            composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
+            if !model.isHome && composerMembers.count<2 {composerMembers=[]}
+            composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
+            composerFaces.homeStyle=model.isHome
+            let light=model.homeRecipients.light(text:controller.draft.text,picked:controller.draft.picks.first,replying:replyMode ? selected?.employee:nil)
+            composerFaces.lit=model.isHome ? light.id.flatMap{composerMembers.firstIndex(of:$0)}:nil;composerFaces.ring=model.isHome && light.ring;composerFaces.explicitlyPicked = !replyMode && !controller.draft.picks.isEmpty
+            editor.editor.mentions=(model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
+            addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
+            let rowHeight = ConversationSidebar.isList(sidebarWidth) ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
+            if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
+            updateSidebarRows()
+            ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
+            if let selected {
+                let current=model.selectionIdentity
+                threads=model.isHome ? model.homeThreads:(model.room(for:current).map { model.threads(room:$0,query:"") } ?? []).sorted { (model.timeline($0.key).first?.seq ?? 0) < (model.timeline($1.key).first?.seq ?? 0) }
+                if identity != current { windowed.reset(); identity=current; openThread=nil }
+                threads=controller.includingPending(threads,scope:model.isHome ? model.homeScope:[current])
+                let shown=Set(windowed.visibleIDs(threads.map(\.id),revealing:openThread?.thread))
+                var cards:[NativeThreadCard.Content]=[], previous:Date?
+                if shown.count<threads.count {cards.append(lineContent(id:"older",title:controller.client.replayComplete ? "이전 글 보기":"불러오는 중…",older:true))}
+                if threads.isEmpty {cards.append(lineContent(id:"empty",title:controller.client.replayComplete ? "아직 표시할 글이 없어요.":"불러오는 중…",top:40))}
+                if history.followsAnswer {let visibleRooms=Set(threads.map{ $0.key.employee });for line in model.messages.values where visibleRooms.contains(line.key.employee) && line.streaming && line.role != "owner" {expandedMessages.insert(line.id)}}
+                for thread in threads where shown.contains(thread.id) {
+                    let timeline=controller.timeline(thread.key)
+                    let date=model.isHome ? model.latestDate(thread.key):ThreadTools.date(timeline.first?.timestamp ?? "")
+                    if previous==nil || !Calendar.current.isDate(previous!,inSameDayAs:date) { cards.append(dayContent(date,id:thread.id)) }
+                    cards.append(threadContent(thread));previous=date
+                }
+                ThreeTapDiagnostics.endSpan("refresh_cards", phase); phase = ThreeTapDiagnostics.startSpan()
+                history.show(cards,identity:current,entry:newest(current)?.thread)
+                if enteredPlace != current {enteredPlace=current;let last=threads.last?.key,newest=newest(current);history.enter(newest==last ? nil:newest?.thread)}
+                if !automatic,model.timeline(selected).isEmpty,controller.timeline(selected).isEmpty {replyMode=false}
 
-        } else { threads=[]; history.show([],identity:"") }
-        ThreeTapDiagnostics.endSpan("refresh_history", phase); phase = ThreeTapDiagnostics.startSpan()
-        let draft=controller.draft
-        if !editor.editor.hasMarkedText() && (writingKey != controller.composeKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
-            editor.editor.breakUndoCoalescing(); editor.editor.undoManager?.removeAllActions()
-            editor.editor.textStorage?.setAttributedString(MessageFormat.editor(draft.text,bodySize:ChatMetrics.bodyFont))
-            editor.editor.typingAttributes=MessageFormat.Style(size:ChatMetrics.bodyFont).attributes;editorFontSize=ChatMetrics.bodyFont;editor.measure()
-        }
-        displayedKey=selected;writingKey=controller.composeKey;writingPlace=placeNamespace
-        draftHint.stringValue=composerPrompt
-        draftHint.isHidden = !editor.editor.string.isEmpty; editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
-        if attachmentURLs != draft.attachments {
-            let removed=attachments.arrangedSubviews.filter{view in guard let index=attachments.arrangedSubviews.firstIndex(of:view),attachmentURLs.indices.contains(index) else{return true};return !draft.attachments.contains(attachmentURLs[index])}
-            for view in removed {attachments.removeArrangedSubview(view)
-                if reduceMotion(){view.removeFromSuperview()}else{NSAnimationContext.runAnimationGroup({ctx in ctx.duration=0.24;ctx.timingFunction=SidebarMotion.curve;view.animator().alphaValue=0;view.animator().setFrameOrigin(view.frame.origin.applying(CGAffineTransform(translationX:0,y:30)))},completionHandler:{view.removeFromSuperview()})}
+            } else { threads=[]; history.show([],identity:"") }
+            ThreeTapDiagnostics.endSpan("refresh_history", phase); phase = ThreeTapDiagnostics.startSpan()
+            let draft=controller.draft
+            if !editor.editor.hasMarkedText() && (writingKey != controller.composeKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
+                editor.editor.breakUndoCoalescing(); editor.editor.undoManager?.removeAllActions()
+                editor.editor.textStorage?.setAttributedString(MessageFormat.editor(draft.text,bodySize:ChatMetrics.bodyFont))
+                editor.editor.typingAttributes=MessageFormat.Style(size:ChatMetrics.bodyFont).attributes;editorFontSize=ChatMetrics.bodyFont;editor.measure()
             }
-            let old=attachmentURLs
-            for (index,file) in draft.attachments.enumerated() where !old.contains(file) {
-                let chip=AttachmentChip(name:file.lastPathComponent){ [weak self] in self?.controller.removeAttachment(file) };chip.wantsLayer=true;attachments.insertArrangedSubview(chip,at:min(index,attachments.arrangedSubviews.count))
-                if !reduceMotion(){let opacity=CABasicAnimation(keyPath:"opacity");opacity.fromValue=0;opacity.toValue=1;opacity.duration=0.24;opacity.timingFunction=SidebarMotion.curve;chip.layer?.add(opacity,forKey:"attachment-opacity");let position=CABasicAnimation(keyPath:"transform.translation.y");position.fromValue=30;position.toValue=0;position.duration=0.24;position.timingFunction=SidebarMotion.curve;chip.layer?.add(position,forKey:"attachment-position")}
-            };attachmentURLs=draft.attachments
+            displayedKey=selected;writingKey=controller.composeKey;writingPlace=placeNamespace
+            draftHint.stringValue=composerPrompt
+            draftHint.isHidden = !editor.editor.string.isEmpty; editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
+            if attachmentURLs != draft.attachments {
+                let removed=attachments.arrangedSubviews.filter{view in guard let index=attachments.arrangedSubviews.firstIndex(of:view),attachmentURLs.indices.contains(index) else{return true};return !draft.attachments.contains(attachmentURLs[index])}
+                for view in removed {attachments.removeArrangedSubview(view)
+                    if reduceMotion(){view.removeFromSuperview()}else{NSAnimationContext.runAnimationGroup({ctx in ctx.duration=0.24;ctx.timingFunction=SidebarMotion.curve;view.animator().alphaValue=0;view.animator().setFrameOrigin(view.frame.origin.applying(CGAffineTransform(translationX:0,y:30)))},completionHandler:{view.removeFromSuperview()})}
+                }
+                let old=attachmentURLs
+                for (index,file) in draft.attachments.enumerated() where !old.contains(file) {
+                    let chip=AttachmentChip(name:file.lastPathComponent){ [weak self] in self?.controller.removeAttachment(file) };chip.wantsLayer=true;attachments.insertArrangedSubview(chip,at:min(index,attachments.arrangedSubviews.count))
+                    if !reduceMotion(){let opacity=CABasicAnimation(keyPath:"opacity");opacity.fromValue=0;opacity.toValue=1;opacity.duration=0.24;opacity.timingFunction=SidebarMotion.curve;chip.layer?.add(opacity,forKey:"attachment-opacity");let position=CABasicAnimation(keyPath:"transform.translation.y");position.fromValue=30;position.toValue=0;position.duration=0.24;position.timingFunction=SidebarMotion.curve;chip.layer?.add(position,forKey:"attachment-position")}
+                };attachmentURLs=draft.attachments
+            }
+            chipMotion.target(draft.attachments.isEmpty ? 0:1,now:motionTime(),immediate:reduceMotion())
+            editor.editor.isEditable=selected != nil
+            sendButton.isEnabled=selected != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
+            attachButton.isEnabled=selected != nil
+            replyButton.isEnabled = model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
+            replyButton.isEnabled = replyButton.isEnabled && !replyMode;newButton.isEnabled=replyMode
+            replyButton.chosen=replyMode;newButton.chosen = !replyMode;newButton.title=model.isHome ? "새 대화":"새 글"
+            replyButton.setAccessibilityLabel("답글"+(replyMode ? ", 선택됨":""));newButton.setAccessibilityLabel(newButton.title+(!replyMode ? ", 선택됨":""))
+            for button in [replyButton,newButton,sendButton] { button.needsDisplay=true }
+            modeMotion.target(replyMode ? 1:0,now:motionTime(),immediate:reduceMotion())
+            notice.stringValue=controller.notice
+            ThreeTapDiagnostics.endSpan("refresh_composer", phase); phase = ThreeTapDiagnostics.startSpan()
+            refreshWorkspaceBars();scheduleSearch()
+            ThreeTapDiagnostics.endSpan("refresh_workspace", phase); phase = ThreeTapDiagnostics.startSpan()
+            var islandInput=controller.islandInput;islandInput.drawerOpen=controller.drawerOpen
+            islandInput.title=model.selected == nil ? "HEJO.":model.header(model.selectionIdentity).title
+            islandInput.todoTotal=controller.drawerSnapshot.total
+            islandModel.update(islandInput);tickIsland(updateDrawer:false)
+            ThreeTapDiagnostics.endSpan("refresh_island", phase); phase = ThreeTapDiagnostics.startSpan()
+            if controller.drawerVisible {todoDrawer.show(controller.drawerSnapshot,filter:controller.drawerFilter,selected:drawerSelectedID)}
+            ThreeTapDiagnostics.endSpan("refresh_drawer", phase); phase = ThreeTapDiagnostics.startSpan()
+            onUnread?(model.visibleUnreadTotal)
+            reportOpenHeight()
+            startWorkspaceMotion();needsLayout=true; needsDisplay=true
+            ThreeTapDiagnostics.endSpan("refresh_finish", phase)
         }
-        chipMotion.target(draft.attachments.isEmpty ? 0:1,now:motionTime(),immediate:reduceMotion())
-        editor.editor.isEditable=selected != nil
-        sendButton.isEnabled=selected != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
-        attachButton.isEnabled=selected != nil
-        replyButton.isEnabled = !model.homeThreads.isEmpty && model.isHome || !model.isHome && newest(model.selectionIdentity) != nil
-        replyButton.isEnabled = replyButton.isEnabled && !replyMode;newButton.isEnabled=replyMode
-        replyButton.chosen=replyMode;newButton.chosen = !replyMode;newButton.title=model.isHome ? "새 대화":"새 글"
-        replyButton.setAccessibilityLabel("답글"+(replyMode ? ", 선택됨":""));newButton.setAccessibilityLabel(newButton.title+(!replyMode ? ", 선택됨":""))
-        for button in [replyButton,newButton,sendButton] { button.needsDisplay=true }
-        modeMotion.target(replyMode ? 1:0,now:motionTime(),immediate:reduceMotion())
-        notice.stringValue=controller.notice
-        ThreeTapDiagnostics.endSpan("refresh_composer", phase); phase = ThreeTapDiagnostics.startSpan()
-        refreshWorkspaceBars();scheduleSearch()
-        ThreeTapDiagnostics.endSpan("refresh_workspace", phase); phase = ThreeTapDiagnostics.startSpan()
-        var islandInput=controller.islandInput;islandInput.drawerOpen=controller.drawerOpen
-        islandInput.title=model.selected == nil ? "HEJO.":model.header(model.selectionIdentity).title
-        islandInput.todoTotal=controller.drawerSnapshot.total
-        islandModel.update(islandInput);tickIsland(updateDrawer:false)
-        ThreeTapDiagnostics.endSpan("refresh_island", phase); phase = ThreeTapDiagnostics.startSpan()
-        if controller.drawerVisible {todoDrawer.show(controller.drawerSnapshot,filter:controller.drawerFilter,selected:drawerSelectedID)}
-        ThreeTapDiagnostics.endSpan("refresh_drawer", phase); phase = ThreeTapDiagnostics.startSpan()
-        onUnread?(model.visibleUnreadTotal)
-        reportOpenHeight()
-        startWorkspaceMotion();needsLayout=true; needsDisplay=true
-        ThreeTapDiagnostics.endSpan("refresh_finish", phase)
     }
     override func layout() {
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()

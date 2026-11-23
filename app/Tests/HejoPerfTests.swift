@@ -4,7 +4,7 @@ import Darwin
 
 /// TASK-01A observes unmodified production paths. Expected results live in a frozen fixture;
 /// this harness never creates or updates the expected file.
-@MainActor func hejoPerf(input: URL, output: URL, measure: Bool) async throws {
+@MainActor func hejoPerf(input: URL, output: URL, measure: Bool, startInHome: Bool = false) async throws {
     let fm = FileManager.default
     guard let home = ProcessInfo.processInfo.environment["HERMES_HOME"],
           fm.fileExists(atPath: home + "/hejo-perf-isolated") else {
@@ -85,7 +85,7 @@ import Darwin
     try fm.createDirectory(at: output, withIntermediateDirectories: true)
     try perfWrite(["input_sha256": perfSHA(data), "snapshots": snapshots], output.appendingPathComponent("observed.json"))
     print("HEJO_PERF_SEMANTIC_OBSERVED steps=\(snapshots.count)"); fflush(stdout)
-    if measure { try await hejoPerfMeasure(fixture["workload"] as! [String: Any], home: directory, output: output) }
+    if measure { try await hejoPerfMeasure(fixture["workload"] as! [String: Any], home: directory, output: output, startInHome: startInHome) }
 }
 
 private func perfSHA(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
@@ -99,7 +99,7 @@ private func perfCPU() -> Double {
     return Double(value.ru_utime.tv_sec + value.ru_stime.tv_sec) + Double(value.ru_utime.tv_usec + value.ru_stime.tv_usec) / 1_000_000
 }
 
-@MainActor private func hejoPerfMeasure(_ config: [String: Any], home: URL, output: URL) async throws {
+@MainActor private func hejoPerfMeasure(_ config: [String: Any], home: URL, output: URL, startInHome: Bool = false) async throws {
     let rooms = config["rooms"] as! Int, count = config["threads_per_room"] as! Int, posts = config["posts_per_thread"] as! Int
     let now = Date(timeIntervalSince1970: config["now"] as! Double)
     let formatter = ISO8601DateFormatter()
@@ -138,7 +138,8 @@ private func perfCPU() -> Double {
         let controller = try testConversation(client: client)
         controller.stop(); controller.clock = { now }
         for frame in frames { _ = try await client.receive(frame) }
-        controller.model.select(ConversationKey(employee: "fixture-0", thread: uuid(1)))
+        if startInHome { controller.model.selectHome() }
+        else { controller.model.select(ConversationKey(employee: "fixture-0", thread: uuid(1))) }
         let view = ConversationView(controller: controller, clipboardArea: store.directory.appendingPathComponent("clipboard"), islandModel: IslandModel(clock: { now }))
         view.frame = CGRect(x: 0, y: 0, width: 840, height: 760)
         view.reduceMotion = { true }

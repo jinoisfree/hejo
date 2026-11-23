@@ -32,8 +32,15 @@ final class MemoryCredentials: GateCredentialStore {
         Task { @MainActor in
             do {
                 let args = CommandLine.arguments
-                if args.count == 5 && args[1] == "--hejo-perf" {
-                    try await hejoPerf(input: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]), measure: args[4] == "measure")
+                if args.count == 3 && args[1] == "--hejo-perf-regression" {
+                    #if HEJO_PERF_TESTING
+                    try await hejoPerfRegressionTests()
+                    try conversationUpdateTests(resourceDirectory: URL(fileURLWithPath: args[2]))
+                    #else
+                    throw TestFailure.assertion("HEJO_PERF_TESTING is required")
+                    #endif
+                } else if args.count == 5 && args[1] == "--hejo-perf" {
+                    try await hejoPerf(input: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]), measure: args[4] == "measure" || args[4] == "home", startInHome: args[4] == "home")
                 } else if args.contains("--ui-clean-polish-probe") {
                     try await uiCleanPolishTests(resourceDirectory:URL(fileURLWithPath:args.last!),diagnoseOnly:true)
                 } else if args.contains("--ui-clean-polish") {
@@ -168,6 +175,9 @@ final class MemoryCredentials: GateCredentialStore {
         }
     }
     func unit() async throws {
+        #if HEJO_PERF_TESTING
+        try await hejoPerfRegressionTests()
+        #endif
         try await telegramTests()
         try workMonitorTests();try await dashboardTests()
         try await calendarTests()

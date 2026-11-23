@@ -59,7 +59,7 @@ import Foundation
                 for id in notice.messages {
                     guard let message=model.messages[id],!muted.contains(message.key.employee),seen.insert(id).inserted else{continue}
                     let kind: Filter = notice.questions ? .question:.alert
-                    let stamp=ThreadTools.date(message.timestamp),minutes=max(0,Int(now.timeIntervalSince(stamp)/60))
+                    let stamp=model.date(message.timestamp),minutes=max(0,Int(now.timeIntervalSince(stamp)/60))
                     let relative=minutes<1 ? "방금" : minutes<60 ? "\(minutes)분" : minutes<1440 ? "\(minutes/60)시간":"\(calendar.component(.month,from:stamp))/\(calendar.component(.day,from:stamp))"
                     cards.append(Card(id:id,kind:kind,title:IslandModel.firstLine(message.text,limit:300),employee:message.speaker,
                         name:model.name(message.speaker),status:notice.questions ? "답을 기다려요":"알림",statusUrgent:notice.questions,trailing:relative,key:message.key,messageID:id,
@@ -80,7 +80,7 @@ import Foundation
                 let status=dateStatus+(item.origin.map{" · "+$0} ?? "")+(linked ? "":" · 연결된 대화 없음")
                 var text="\(bits[1])/\(bits[2])"
                 if days==0,let at=item.deadlineAt {
-                    let stamp=ThreadTools.date(at)
+                    let stamp=model.date(at)
                     text=String(format:"%02d:%02d",calendar.component(.hour,from:stamp),calendar.component(.minute,from:stamp))
                 }
                 cards.append(Card(id:id,kind:.deadline,title:item.title,employee:item.employee,
