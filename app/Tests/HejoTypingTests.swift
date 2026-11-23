@@ -122,3 +122,114 @@ import AppKit
     controller.setText("");view.refresh()
     print("AT-HT-02 CONNECTED BUTTONS PASS");fflush(stdout)
 }
+
+
+/// Exercises input boundaries with no transport and no production account.
+@MainActor func hejoTypingBoundaryTests(manual: Bool = false) async throws {
+    guard let home=ProcessInfo.processInfo.environment["HERMES_HOME"],
+          FileManager.default.fileExists(atPath:home+"/hejo-perf-isolated") else {
+        throw TestFailure.assertion("Typing checks require an isolated home")
+    }
+    let directory=URL(fileURLWithPath:home).appendingPathComponent(UUID().uuidString)
+    defer {try? FileManager.default.removeItem(at:directory)}
+    let client=GateClient(store:try LocalStore(directory:directory),credentials:MemoryCredentials())
+    let controller=try testConversation(client:client)
+    controller.stop()
+    defer {controller.stop();client.stop()}
+    controller.receive(["type":"welcome","employees":[["id":"alpha","name":"직원 A","aliases":[]]],"head_seq":0])
+    for index in 1...12 {
+        controller.receive(["v":1,"type":"message","seq":index,"msg_id":"fixture-message-\(index)","employee":"alpha","thread":"fixture-thread-\(index)","role":"employee","text":"입력 시험용 대화 \(index)","ts":"2026-11-15T00:00:00Z","files":[],"buttons":[]])
+    }
+    let view=ConversationView(controller:controller)
+    view.frame=CGRect(x:0,y:0,width:840,height:760)
+    view.reduceMotion={true}
+    let window=NSWindow(contentRect:view.frame,styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed=false
+    window.contentView=view
+    view.chooseHome();view.createThread();view.layoutSubtreeIfNeeded()
+    let editor=view.editor.editor
+    let send=try homeRequire(homeDescendants(view,ComposerButton.self).first{$0.title=="보내기"},"boundary send button")
+    func replace(_ text:String) {editor.insertText(text,replacementRange:NSRange(location:0,length:(editor.string as NSString).length))}
+    replace("a");view.layoutSubtreeIfNeeded();view.needsLayout=false
+    replace("b")
+    try check(!view.needsLayout,"AT-HT-01 same-height input does not invalidate whole layout")
+    let board=NSPasteboard.withUniqueName()
+    defer {board.releaseGlobally()}
+    board.setString("붙여넣기\n둘째 줄",forType:.string)
+    replace("");editor.pastePlain(from:board)
+    try check(editor.string=="붙여넣기\n둘째 줄" && controller.draft.text==editor.string,"AT-HT-02 real plain paste path updates draft")
+    replace("@직원")
+    var selection=0
+    let range=editor.rangeForUserCompletion
+    let matches=editor.completions(forPartialWordRange:range,indexOfSelectedItem:&selection) ?? []
+    try check(matches.contains("@직원 A"),"AT-HT-02 mention completion candidates")
+    editor.insertCompletion("@직원 A",forPartialWordRange:range,movement:NSReturnTextMovement,isFinal:true)
+    try check(editor.string=="@직원 A" && controller.draft.text==editor.string,"AT-HT-02 completion updates draft")
+    replace("작성 중")
+    controller.receive(["type":"typing","employee":"alpha","thread":"fixture-thread-1","on":true,"ttl_seconds":10])
+    try check(controller.model.typing[.init(employee:"alpha",thread:"fixture-thread-1")] != nil && editor.string=="작성 중","AT-HT-03 typing update keeps draft")
+    controller.receive(["v":1,"type":"delete","seq":13,"scope":"thread","room":"alpha","thread":"fixture-thread-1","msg_id":"fixture-message-1"])
+    try check(controller.model.timeline(.init(employee:"alpha",thread:"fixture-thread-1")).isEmpty && editor.string=="작성 중","AT-HT-03 deletion updates model without losing draft")
+    let file=directory.appendingPathComponent("attachment.txt")
+    try Data("fixture".utf8).write(to:file)
+    for attached in [false,true] {
+        if attached {controller.addAttachments([file])}
+        for text in [""," ","\n","body"] {
+            replace(text)
+            try check(!send.isEnabled,"AT-HT-02 disconnected button after editing")
+            view.refresh();try check(!send.isEnabled,"AT-HT-02 disconnected button after refresh")
+        }
+        if attached {controller.removeAttachment(file)}
+    }
+    controller.model.resetReplica()
+    for text in [""," ","\n","body"] {
+        replace(text);view.refresh()
+        try check(controller.model.selected==nil && !send.isEnabled,"AT-HT-02 no selection stays disabled")
+    }
+    print("AT-HT-01/02/03 BOUNDARIES PASS");fflush(stdout)
+    if manual {
+        controller.receive(["type":"welcome","employees":[["id":"alpha","name":"직원 A","aliases":[]]],"head_seq":13])
+        for index in 1...12 {
+            controller.receive(["v":1,"type":"message","seq":13+index,"msg_id":"manual-message-\(index)","employee":"alpha","thread":"manual-thread-\(index)","role":"employee","text":"입력 시험용 대화 \(index)","ts":"2026-11-15T00:00:00Z","files":[],"buttons":[]])
+        }
+        controller.model.selectHome();view.createThread();replace("")
+        window.title="hejo 한글 입력 시험 · 서버 연결 없음 · 닫으면 종료"
+        NSApp.setActivationPolicy(.regular)
+        window.center();window.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
+        window.makeFirstResponder(editor)
+        print("MANUAL_TYPING_READY timeout=300");fflush(stdout)
+        let deadline=Date().addingTimeInterval(300)
+        while window.isVisible && Date()<deadline {await pause(0.2)}
+        print("MANUAL_TYPING_CLOSED · user observation required; no automatic pass");fflush(stdout)
+    }
+    window.close()
+}
+
+/// Last check in the connected fixture; resetting the replica is deliberately terminal.
+@MainActor func hejoTypingNoSelectionChecks(view:ConversationView,controller:ConversationController) throws {
+    try check(controller.canSend,"AT-HT-02 no-selection connected prerequisite")
+    let key=controller.composeKey!,editor=view.editor.editor
+    let send=try homeRequire(homeDescendants(view,ComposerButton.self).first{$0.title=="보내기"},"no-selection send button")
+    let file=controller.client.store.directory.appendingPathComponent("no-selection.txt")
+    try Data("fixture".utf8).write(to:file)
+    defer {try? FileManager.default.removeItem(at:file)}
+    for attached in [false,true] {
+        controller.model.select(key);controller.composeKey=key
+        if attached {controller.addAttachments([file])}
+        controller.model.resetReplica();controller.composeKey=key
+        for text in [""," ","\n","body"] {
+            controller.setText(text,for:key)
+            view.textDidChange(Notification(name:NSText.didChangeNotification,object:editor))
+            try check(!send.isEnabled,"AT-HT-02 connected with no target disables send")
+            view.refresh();try check(!send.isEnabled,"AT-HT-02 target absence agrees after refresh")
+            controller.composeKey=key
+        }
+        if attached {controller.removeAttachment(file)}
+    }
+    do {
+        controller.model.select(key);controller.composeKey=key;controller.setText("disconnect draft");view.refresh()
+        controller.client.stop();view.refresh()
+        try check(!controller.canSend && !send.isEnabled && controller.draft.text=="disconnect draft","AT-HT-03 disconnect preserves draft and disables send")
+    }
+    print("AT-HT-02 NO TARGET / DISCONNECT PASS")
+}

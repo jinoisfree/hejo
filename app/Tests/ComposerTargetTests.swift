@@ -134,5 +134,6 @@ import AppKit
     do{_=try await controller.files.upload(changed,employee:"alpha",expectedSize:1);throw TestFailure.assertion("AT88 changed file accepted")}
     catch let error as OutgoingFileProblem {try check(error.message=="보내는 사이 파일이 바뀌었어요. 다시 보내 주세요: changed.txt","AT88 real loader reports changed filename")}
     try check(echo.clientMessageID != nil,"AT88 echo uses actual confirmation identity")
+    try hejoTypingNoSelectionChecks(view:ui,controller:controller)
     print("AT-HF-88 NETWORK PASS")
 }
