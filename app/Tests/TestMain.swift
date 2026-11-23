@@ -32,7 +32,9 @@ final class MemoryCredentials: GateCredentialStore {
         Task { @MainActor in
             do {
                 let args = CommandLine.arguments
-                if args.contains("--ui-clean-polish-probe") {
+                if args.count == 5 && args[1] == "--hejo-perf" {
+                    try await hejoPerf(input: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]), measure: args[4] == "measure")
+                } else if args.contains("--ui-clean-polish-probe") {
                     try await uiCleanPolishTests(resourceDirectory:URL(fileURLWithPath:args.last!),diagnoseOnly:true)
                 } else if args.contains("--ui-clean-polish") {
                     try await uiCleanPolishTests(resourceDirectory:URL(fileURLWithPath:args.last!))
