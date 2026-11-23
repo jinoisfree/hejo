@@ -91,6 +91,7 @@ import AppKit
     try client.pair(address:args[3],code:"test_code-12",device:"fake composer")
     try await waitFor{controller.canSend && controller.model.messages.count==1}
     let ui=ConversationView(controller:controller);ui.frame=CGRect(x:0,y:0,width:820,height:640);ui.chooseEmployee("alpha")
+    try hejoTypingConnectedChecks(view:ui,controller:controller)
     let key=controller.model.selected!;try await waitFor{controller.model.typing[key] != nil};controller.setText("delay");ui.refresh()
     await controller.sendCurrent();ui.refresh()
     let echo=try homeRequire(controller.timeline(key).first{$0.pending},"AT88 optimistic echo exists before confirmation")
