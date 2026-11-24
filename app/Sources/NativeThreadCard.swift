@@ -121,6 +121,9 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         return size
     }
     private static func layoutSize(_ text: NSAttributedString, width: CGFloat) -> NSSize {
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.measured(text)
+        #endif
         let storage = NSTextStorage(attributedString: text)
         let manager = NSLayoutManager()
         let container = NSTextContainer(containerSize: NSSize(width: max(1, width), height: .greatestFiniteMagnitude))

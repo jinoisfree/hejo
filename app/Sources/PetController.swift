@@ -258,10 +258,18 @@ final class PetController: NSObject {
         if expanded {outsideMonitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown]){[weak self] event in self?.handleOutsideClick(event);return event}}
         if reducedMotion() {transitionProgress=expanded ? 1:0;pet.endGenie(expanded:expanded);apply(target);ThreeTapDiagnostics.moved();ThreeTapDiagnostics.finished();if expanded {onFocus?()};return}
         apply(open)
-        if !continuing && expanded {ThreeTapDiagnostics.mark("capture_start");pet.captureGenie();ThreeTapDiagnostics.mark("capture_end")}
+        if !continuing && expanded {
+            #if HEJO_PERF_TESTING
+            HejoSmoothProbe.snapshot?()
+            #endif
+            ThreeTapDiagnostics.mark("capture_start");pet.captureGenie();ThreeTapDiagnostics.mark("capture_end")
+        }
         pet.updateGenie(open,progress:start)
         transitionStart=clock();genieStart=start
         ThreeTapDiagnostics.mark("timer_start")
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.beginTransition()
+        #endif
         let t=Timer(timeInterval:1.0/60,repeats:true){[weak self] _ in ThreeTapDiagnostics.firstTick(); self?.stepTransition()}
         timer=t;RunLoop.main.add(t,forMode:.common);show();ThreeTapDiagnostics.mark("transition_setup_end")
         // Preserve the synchronous starting pose, then submit the first elapsed-time
@@ -273,6 +281,9 @@ final class PetController: NSObject {
         }
     }
     func stepTransition(){
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.transitionSteps.append(ProcessInfo.processInfo.systemUptime)
+        #endif
         ThreeTapDiagnostics.markFirst("step_start")
         let fraction=min(1,max(0,(clock()-transitionStart)/ChatMorph.genieDuration))
         transitionProgress=ChatMorph.genieProgress(from:genieStart,opening:chatExpanded,fraction:fraction);transitionSteps+=1
@@ -287,6 +298,9 @@ final class PetController: NSObject {
             }
             if chatExpanded {onFocus?()}
             ThreeTapDiagnostics.finished()
+            #if HEJO_PERF_TESTING
+            HejoSmoothProbe.transitionEnd = ProcessInfo.processInfo.systemUptime
+            #endif
         }
     }
     func handleOutsideClick(_ event:NSEvent){

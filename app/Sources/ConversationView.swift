@@ -576,6 +576,11 @@ import UniformTypeIdentifiers
     func refresh() {
         if controller.isUpdating { controller.notifyChange(); return }
         guard !rendering else { return }; rendering=true
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.refreshes += 1
+        let smoothRefreshStart = ProcessInfo.processInfo.systemUptime
+        defer { HejoSmoothProbe.phases["refresh", default: []].append(ProcessInfo.processInfo.systemUptime - smoothRefreshStart) }
+        #endif
         defer {
             rendering=false
             if let thread = pendingRevealScroll { pendingRevealScroll=nil; history.scrollTo(thread) }
@@ -1006,6 +1011,9 @@ import UniformTypeIdentifiers
         let foldable = !mine && !streaming && LongReply.needsFolding(message.text), folded=foldable && !expandedMessages.contains(message.id) && searchHighlightThread != message.key
         let shown=folded ? LongReply.preview(received):received,body=CardText.fittedRules(mine ? shown:shown.trimmingCharacters(in:.newlines)),stripped=TextLayout.strip(body)
         let palette=controller.palette(message.speaker,dark:dark)
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.bodies[message.id, default: 0] += 1
+        #endif
         let text=NSMutableAttributedString(attributedString:CardText.linkifiedNative(MessageFormat.renderNative(mine ? body : stripped.source,bodySize:ChatMetrics.bodyFont)))
         let all=NSRange(location:0,length:text.length), paragraph=NSMutableParagraphStyle(); paragraph.lineSpacing=mine ? 0 : 2
         text.addAttribute(.paragraphStyle,value:paragraph,range:all)
@@ -1036,6 +1044,9 @@ import UniformTypeIdentifiers
                 index+=1;offset+=length
             }
         }
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.identify(text, id: message.id)
+        #endif
         var post=NativeThreadCard.Post(id:message.id,mine:mine,text:text,speaker:mine ? "나" : controller.model.name(message.speaker),time:message.pending ? "보내는 중":displayTime(message.timestamp),avatar:controller.avatar(message.speaker),nameColor:mine ? .labelColor:palette.name.nsColor,
             conversational:conversational && !mine && !streaming && message.files.isEmpty && ThreadAppearance.isConversational(message.text),pending:message.pending,streaming:streaming,
             marks:[],foldTitle:foldable ? (folded ? "더 보기" : "접기") : nil,fold:{ [weak self] in guard let self else { return }; if self.expandedMessages.contains(message.id) { self.expandedMessages.remove(message.id);self.longReplyBases[message.id]=nil;if self.longReplyBases.isEmpty {self.longReplyWindowBase=nil} } else { if self.longReplyWindowBase==nil {self.longReplyWindowBase=self.bounds.height};self.longReplyBases[message.id]=self.history.layouts.lazy.flatMap(\.placed).first{if case .post(let p)=$0.piece{return p.id==message.id};return false}?.frame.height;self.expandedMessages.insert(message.id) }; self.refresh() },textHelp:!message.files.isEmpty && text.string.contains(where:{$0=="☐" || $0=="☑"}) ? "체크박스를 누르면 내 확인 상태를 저장합니다.":nil,openLink:{ [weak self] url in
