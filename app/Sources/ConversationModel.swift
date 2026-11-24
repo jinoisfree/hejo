@@ -153,6 +153,7 @@ struct ConversationThread: Identifiable {
         var notices: [NoticeKey:[RoomNotice]]=[:]
         var homeThreads: [ConversationThread]?
         var sidebar: SidebarLayout?
+        var assessments: [ConversationKey:ThreadAssessment.Result] = [:]
         lazy var fractional: ISO8601DateFormatter = {
             let value=ISO8601DateFormatter();value.formatOptions=[.withInternetDateTime,.withFractionalSeconds];return value
         }()
@@ -568,13 +569,21 @@ struct ConversationThread: Identifiable {
         #endif
     }
     func assessment(_ key:ConversationKey)->ThreadAssessment.Result {
+        if let result=renderValues?.assessments[key] {return result}
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.assessmentInputs[key.readKey,default:0]+=1
+        #endif
         let lines=timeline(key),checked=Set(lines.filter{confirmed($0.id)}.map(\.id))
-        if let cached=assessmentValues[key],assessmentMatches(cached,lines,checked) {return cached.result}
+        if let cached=assessmentValues[key],assessmentMatches(cached,lines,checked) {
+            renderValues?.assessments[key]=cached.result
+            return cached.result
+        }
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.assessments[key.readKey,default:0]+=1
         onDerive?("assessment", key.readKey)
         #endif
         let result=ThreadAssessment.assess(lines,confirmed:checked)
+        renderValues?.assessments[key]=result
         if !lines.isEmpty {
             if assessmentValues[key]==nil {
                 if assessmentOrder.count>=Self.assessmentCapacity {assessmentValues[assessmentOrder.removeFirst()]=nil}

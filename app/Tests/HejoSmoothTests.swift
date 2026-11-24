@@ -462,6 +462,48 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     print("AT-SM-10 PASS");fflush(stdout)
 }
 
+/// Exercise durable local edits, acknowledgements, remote snapshots and both account paths.
+@MainActor private func smoothMemberState(_ frames:[[String:Any]],output:URL) async throws {
+    let f=try SmoothFixture([frames[0]]+Array(frames.dropFirst().prefix(4)));defer{f.dispose()}
+    let state=f.controller.model.memberState,post=smoothMessage(0,0,3)
+    var rows:[[String:Any]]=[]
+    func observe(_ label:String)throws {
+        let direct=MemberState.merge(state.document.items,state.pending)
+        let reopened=try LocalStore(directory:f.directory)
+        let fresh=MemberState(store:reopened)
+        try check(state.items==direct && state.items==fresh.items,"AT-SM-10 state merge "+label)
+        for key in Set(direct.keys).union(["confirm:"+post,"thread:fixture-0/"+smoothThread(0,0).thread]) {
+            try check(state.value(key)==fresh.value(key) && state.read(key)==fresh.read(key),"AT-SM-10 state query "+label)
+        }
+        try check(f.controller.model.confirmed(post)==(direct["confirm:"+post]?.v != nil),"AT-SM-10 confirmed "+label)
+        HejoSmoothProbe.reset()
+        for _ in 0..<20 {_=state.items;_=state.value("confirm:"+post)}
+        try check(HejoSmoothProbe.memberMerges==0,"AT-SM-10 unchanged merge "+label)
+        f.view.refresh();f.layout()
+        try check(HejoSmoothProbe.assessmentInputs.values.allSatisfy{$0<=1},"AT-SM-10 render input collection once "+label)
+        try smoothCompare(f,"state "+label)
+        rows.append(["change":label,"items":direct.count,"unchanged_merges":0])
+    }
+    try observe("initial")
+    try state.set(["confirm:"+post:"1","thread:fixture-0/"+smoothThread(0,0).thread:"4"],at:10)
+    try observe("pending local edit")
+    try state.set(["confirm:"+post:nil],at:11);try observe("pending replaced")
+    var remote=StateDocument(rev:1,items:state.pending)
+    state.fetch={_ in remote};state.push={sent in remote.rev+=1;remote.items=MemberState.merge(remote.items,sent);return remote}
+    await state.sync()
+    try check(state.pending.isEmpty,"AT-SM-10 acknowledged queue removed");try observe("send acknowledgement")
+    remote.rev+=1;remote.items["confirm:"+post]=StateEntry(v:"1",at:12,dev:"remote-fixture")
+    await state.sync();try observe("remote receive")
+    try state.join(member:"fixture-b",hub:"fixture-hub",legacy:[:]);try observe("account join")
+    try state.set(["confirm:"+post:"1"],at:20);try observe("other account pending")
+    try f.store.update{$0.stateAccount=""};try observe("account restore via store update")
+    try f.store.select(address:"fixture.invalid",device:"fixture");try observe("store select clears account")
+    let reloaded=try LocalStore(directory:f.directory), replica=MemberState(store:reloaded)
+    try check(replica.items==MemberState.merge(replica.document.items,replica.pending),"AT-SM-10 store reload")
+    try smoothWrite(rows,output.appendingPathComponent("member-state.json"))
+    print("AT-SM-10 MEMBER_STATE PASS");fflush(stdout)
+}
+
 @MainActor private func smoothMutations(_ frames:[[String:Any]],output:URL)throws {
     defer{HejoSmoothProbe.mutation="";ChatAppearance.bind(nil)}
     var rows:[[String:Any]]=[]
@@ -619,7 +661,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     if mode == "manual" {try await smoothManual(frames,output:output,resources:resources);return}
     if mode == "transitions" {try await smoothTransitions(frames,output:output,resources:resources,checking:true);try await smoothTransitionBoundaries(frames,output:output,resources:resources);return}
     if mode == "cards" {try await smoothInvalidation(frames);return}
-    if mode == "derived" {try smoothDerived(frames,output:output);return}
+    if mode == "derived" {try smoothDerived(frames,output:output);try await smoothMemberState(frames,output:output);return}
     if mode == "cache" || mode == "check" { try smoothReuse(frames); try await smoothInvalidation(frames) }
     _ = try smoothMeasure(frames, output: output)
     try smoothStream(frames, output: output, checking: mode != "baseline")

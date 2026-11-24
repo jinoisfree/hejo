@@ -4,6 +4,8 @@ import AppKit
 /// Test-only observations of production rendering and the actual transition timer.
 enum HejoSmoothProbe {
     static var mutation=""
+    static var memberMerges=0
+    static var assessmentInputs:[String:Int]=[:]
     static var bodies: [String: Int] = [:]
     static var thinking:[String:Int]=[:],times:[String:Int]=[:]
     static var assessments: [String:Int] = [:]
@@ -19,6 +21,7 @@ enum HejoSmoothProbe {
     static var snapshot: (() -> Void)?
     static var started: (() -> Void)?
     static func reset() {
+        memberMerges=0;assessmentInputs=[:]
         bodies = [:]; heights = [:]; calendars = [:]; assessments = [:]; thinking=[:]; times=[:]; bodyIDs = [:]; refreshes = 0; scrollStarts = 0; phases = [:]
     }
     static func identify(_ text: NSAttributedString, id: String) { bodyIDs[ObjectIdentifier(text)] = (text, id) }

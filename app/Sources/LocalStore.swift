@@ -63,7 +63,13 @@ struct LocalSettings: Codable {
 /// A query replica, never a second conversation authority. Recover applied from the durable cache.
 final class LocalStore {
     let directory: URL
-    private(set) var settings: LocalSettings
+    /// In-memory invalidation token for derived member-state queries; never persisted.
+    private(set) var memberStateRevision: UInt64 = 0
+    private(set) var settings: LocalSettings { didSet {
+        if oldValue.stateAccount != settings.stateAccount || oldValue.memberStates != settings.memberStates || oldValue.pendingState != settings.pendingState {
+            memberStateRevision &+= 1
+        }
+    } }
     private(set) var records: [[String: Any]] = []
     var settingsURL: URL { directory.appendingPathComponent("hejo-local.json") }
     var cacheURL: URL { directory.appendingPathComponent("cache/frames.jsonl") }
