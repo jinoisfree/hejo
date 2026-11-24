@@ -66,7 +66,8 @@ final class LocalStore {
     /// In-memory invalidation token for derived member-state queries; never persisted.
     private(set) var memberStateRevision: UInt64 = 0
     private(set) var settings: LocalSettings { didSet {
-        if oldValue.stateAccount != settings.stateAccount || oldValue.memberStates != settings.memberStates || oldValue.pendingState != settings.pendingState {
+        let oldAccount=oldValue.stateAccount ?? "", account=settings.stateAccount ?? ""
+        if oldAccount != account || oldValue.memberStates?[oldAccount]?.items != settings.memberStates?[account]?.items || oldValue.pendingState?[oldAccount] != settings.pendingState?[account] {
             memberStateRevision &+= 1
         }
     } }

@@ -464,13 +464,26 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
 
 /// Exercise durable local edits, acknowledgements, remote snapshots and both account paths.
 @MainActor private func smoothMemberState(_ frames:[[String:Any]],output:URL) async throws {
-    let f=try SmoothFixture([frames[0]]+Array(frames.dropFirst().prefix(4)));defer{f.dispose()}
+    let seed=[frames[0]]+Array(frames.dropFirst().prefix(4))
+    let f=try SmoothFixture(seed);defer{f.dispose()}
     let state=f.controller.model.memberState,post=smoothMessage(0,0,3)
     var rows:[[String:Any]]=[]
     func observe(_ label:String)throws {
         let direct=MemberState.merge(state.document.items,state.pending)
         let reopened=try LocalStore(directory:f.directory)
         let fresh=MemberState(store:reopened)
+        let replay=try SmoothFixture(seed);defer{replay.dispose()}
+        try replay.store.update{$0.memberStates=f.store.settings.memberStates;$0.pendingState=f.store.settings.pendingState;$0.stateAccount=f.store.settings.stateAccount}
+        let x=f.controller.model,y=replay.controller.model
+        try check(x.sidebar.items==y.sidebar.items && x.sidebar.rows.map{$0.stableID}==y.sidebar.rows.map{$0.stableID},"AT-SM-10 state sidebar "+label)
+        for room in x.rooms.map(\.id) {
+            try check(x.notices(room)==y.notices(room),"AT-SM-10 state notices "+label)
+            for thread in x.threads(employee:room) {
+                let a=x.assessment(thread.key),b=y.assessment(thread.key)
+                try check(a.request==b.request && a.pending==b.pending && a.buttons==b.buttons && a.working==b.working && a.settled==b.settled && a.approved==b.approved && x.bell(thread.key)==y.bell(thread.key),"AT-SM-10 state assessment "+label)
+            }
+        }
+        try check(f.controller.drawerSnapshot.counts==replay.controller.drawerSnapshot.counts,"AT-SM-10 state drawer "+label)
         try check(state.items==direct && state.items==fresh.items,"AT-SM-10 state merge "+label)
         for key in Set(direct.keys).union(["confirm:"+post,"thread:fixture-0/"+smoothThread(0,0).thread]) {
             try check(state.value(key)==fresh.value(key) && state.read(key)==fresh.read(key),"AT-SM-10 state query "+label)
@@ -485,6 +498,14 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
         rows.append(["change":label,"items":direct.count,"unchanged_merges":0])
     }
     try observe("initial")
+    _=state.items;HejoSmoothProbe.reset()
+    try f.store.update {let key=$0.stateAccount ?? "";if $0.memberStates==nil {$0.memberStates=[:]};var doc=$0.memberStates?[key] ?? StateDocument();doc.rev+=1;$0.memberStates?[key]=doc}
+    // A revision-only receipt leaves the merge inputs unchanged (nil/empty representation may differ).
+    _=state.items
+    HejoSmoothProbe.reset()
+    try f.store.update {let key=$0.stateAccount ?? "";$0.memberStates?[key]?.rev+=1}
+    _=state.items
+    try check(HejoSmoothProbe.memberMerges==0,"AT-SM-10 revision only no remerge")
     try state.set(["confirm:"+post:"1","thread:fixture-0/"+smoothThread(0,0).thread:"4"],at:10)
     try observe("pending local edit")
     try state.set(["confirm:"+post:nil],at:11);try observe("pending replaced")
