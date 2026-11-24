@@ -28,7 +28,7 @@
     - B-3 분류: 기존 불안정 시험(다른 작업 보고에서 기준판 재현·간헐 통과 기록). AT-UC-32와 판정 단추 코드를 고치지 않는다. 해시 갱신 뒤 `bash scripts/test.sh`를 다시 실행하고, 앱 단계가 AT-UC-32에서만 멈추면 (가) base_commit 빌드에서 `app-tests --ui-clean-polish`가 같은 단언으로 실패함을 보이고 (나) `app/scripts/test.sh`의 나머지 단계(다른 unit 진입점, 모든 fixture, test_hooks)를 하나씩 실행해 종료 코드를 남긴다. AT-UC-32 외 실패가 하나라도 있으면 멈추고 보고한다.
     - 위 조건을 채우면 커밋한다(자기 경로만 `git commit --only`). "전체 검사 모두 통과"가 아니어도 되며, 보고서에 B-2·B-3 예외를 그대로 적는다.
 
-9-3. 보완(검증 3회, [verdict.md](verdict.md) 3회 절): F-1 — `gate/discord.py`의 발신에서 대체 발신(`thread_name`)까지 `NotFound`면 그 채널의 웹후크 캐시 항목을 버린다(design 5절). 처음부터 새 포럼 글로 보내다 `NotFound`가 난 경우도 같다. 그 글은 재시도하지 않고 기존처럼 로그만 남긴다. `tests/acceptance/test_discord.py`에 "웹후크가 지워진 뒤 첫 글은 실패(로그), 다음 글은 웹후크를 다시 만들어 전달"을 확인하는 시험을 더한다(AT-HD 번호를 새로 만들지 않고 발신 실패 시험 옆에 둔다). 기준 브랜치에 mockup 정리가 들어오면 그 기준을 worktree 브랜치에 merge하고 전체 검사 3종을 다시 실행해 `scan_private.py` 종료 0을 확인한다.
+9-3. 보완(검증 3회, [verdict.md](verdict.md) 3회 절): F-1 — `gate/discord.py`의 발신에서 대체 발신(`thread_name`)까지 `NotFound`면 그 채널의 웹후크 캐시 항목을 버린다(design 5절). 처음부터 새 포럼 글로 보내다 `NotFound`가 난 경우도 같다. 그 글은 재시도하지 않고 기존처럼 로그만 남긴다. `tests/acceptance/test_discord.py`에 "웹후크가 지워진 뒤 첫 글은 실패(로그), 다음 글은 웹후크를 다시 만들어 전달"을 확인하는 시험을 더한다(AT-HD 번호를 새로 만들지 않고 발신 실패 시험 옆에 둔다). mockup 정리는 main `20f1f7cf30cd046e19201c153d7c217ed66f1925`에 커밋됐다(계획 담당이 그 커밋 단독 트리로 `scan_private.py` 종료 0 확인). 구현 담당은 main을 worktree 브랜치에 merge(충돌 시 멈추고 보고)한 뒤 F-1을 고치고, 전체 검사 3종(`scripts/test.sh`, `app/scripts/build.sh`, `scan_private.py`)을 모두 종료 0으로 다시 실행한다.
 
 10. 가정·미확정:
     - [가정] `commands.Bot.add_listener`가 `@client.event` 처리기와 함께 불린다 — AT-HD-01을 실제 discord.py 없이 가짜로 시험하므로, 구현 중 discord.py 2.7.1 소스(설치하지 말고 내려받은 원본 읽기 또는 공개 문서)로 확인해 impl-report에 근거를 적는다. 틀리면 멈추고 보고.
