@@ -67,6 +67,7 @@ def main():
     p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "transitions", "mutations"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
+    p.add_argument("--probe", type=Path, help="Use an independently preserved compatible build")
     args = p.parse_args()
     output = (args.output or ROOT / args.mode).resolve()
     output.relative_to(ROOT.resolve())
@@ -75,7 +76,8 @@ def main():
     baseline = ROOT / "baseline"
     if args.mode != "baseline":
         assert (baseline / "execution.json").is_file(), "Baseline must be frozen first"
-    hejo_perf.EVIDENCE = ROOT / "probe"
+    hejo_perf.EVIDENCE = (args.probe or ROOT / "probe").resolve()
+    hejo_perf.EVIDENCE.relative_to(ROOT.resolve())
     hejo_perf.EVIDENCE.mkdir(parents=True, exist_ok=True)
     binary = hejo_perf.build(args.no_build)
     output.mkdir(parents=True)
@@ -94,7 +96,7 @@ def main():
         print(json.dumps(summary, ensure_ascii=False))
     if code or timed_out:
         raise RuntimeError("AppKit probe failed; see run.log and execution.json")
-    if args.mode in {"derived","cards","mutations"}:
+    if args.mode in {"derived","cards","mutations","manual"}:
         print("HEJO_SMOOTH_"+args.mode.upper()+"_RECORDED"); return
     if args.mode != "baseline":
         compare(output, baseline)

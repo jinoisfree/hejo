@@ -539,6 +539,54 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     print("HEJO_SMOOTH_MUTATIONS_RECORDED");fflush(stdout)
 }
 
+/// AT-SM-09 preparation only. These controls drive the product Views with local synthetic frames.
+@MainActor private func smoothManual(_ frames:[[String:Any]],output:URL,resources:URL) async throws {
+    let f=try SmoothFixture(frames)
+    let pet=PetController(store:f.store,atlas:try SpriteAtlas(resourceDirectory:resources))
+    let controls=NSWindow(contentRect:CGRect(x:0,y:0,width:660,height:120),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+    controls.isReleasedWhenClosed=false
+    defer{controls.orderOut(nil);disposeDrawerFixture(pet,f.controller,f.view);f.dispose()}
+    pet.preferredChatSize=CGSize(width:840,height:760);pet.pet.installConversation(f.view);pet.installDrawer(f.view)
+    pet.onExpansionChanged={expanded in if !expanded {f.view.folded()};f.controller.model.setVisible(expanded)}
+    f.view.reduceMotion={false};f.view.history.reduceMotion={false};f.view.history.automaticallyTicks=true
+    f.view.motionTime={ProcessInfo.processInfo.systemUptime};f.view.history.clock={ProcessInfo.processInfo.systemUptime}
+    NSApp.setActivationPolicy(.regular)
+    pet.showChat{f.view.openFromBubble(smoothThread(0,99))}
+    let panel=NSView(frame:CGRect(x:0,y:0,width:660,height:120));controls.contentView=panel
+    let help=NSTextField(labelWithString:"각 동작을 10번 관측하세요. 멈춤·튐·늦은 따라오기를 기록하세요.")
+    help.frame=CGRect(x:12,y:84,width:636,height:22);panel.addSubview(help)
+    let status=NSTextField(labelWithString:"서버 연결·전송 없음 · 닫으면 종료 · 자동 합격 판정 없음")
+    status.frame=CGRect(x:12,y:8,width:636,height:22);panel.addSubview(status)
+    let names=["스레드 선택","새 글 쓰기","알림 이동","답변 수신","방 전환","스크롤"]
+    var counts=Array(repeating:0,count:names.count),records:[[String:Any]]=[]
+    for (index,name) in names.enumerated() {
+        let button=FileChip(title:name+" 0/10");button.frame=CGRect(x:12+index*106,y:42,width:102,height:30);panel.addSubview(button)
+        button.invoke={
+            Task { @MainActor in
+                counts[index]+=1;let n=counts[index]
+                do {
+                    switch index {
+                    case 0:f.view.chooseThread(smoothThread(0,90+n%10))
+                    case 1:f.view.createThread();f.view.editor.editor.insertText("합성 관측 초안 \(n)",replacementRange:NSRange(location:NSNotFound,length:0))
+                    case 2:pet.collapseChat();await pause(0.4);pet.showChat{f.view.openFromBubble(smoothThread(n%2,10+n%80))}
+                    case 3:f.view.chooseEmployee("fixture-0");try f.edit(smoothMessage(0,99,3),String(repeating:"합성 수신 \(n)\n",count:10+n),final:n%2==0)
+                    case 4:f.view.chooseEmployee("fixture-\(n%8)")
+                    default:f.view.history.readerInput(wheel:true);let y=max(0,f.view.history.contentView.bounds.minY-60);f.view.history.contentView.scroll(to:CGPoint(x:0,y:y));f.view.history.reflectScrolledClipView(f.view.history.contentView)
+                    }
+                    f.layout();button.title=name+" \(n)/10"
+                    records.append(["action":name,"iteration":n,"time":ProcessInfo.processInfo.systemUptime])
+                    try smoothWrite(["counts":counts,"actions":records,"human_observation":"pending"],output.appendingPathComponent("manual-actions.json"))
+                } catch {status.stringValue="관측 실행 실패: \(error)"}
+            }
+        }
+    }
+    controls.title="hejo 합성 관측 · 설치 앱과 별개";controls.center();controls.makeKeyAndOrderFront(nil);NSApp.activate(ignoringOtherApps:true)
+    print("AT-SM-09 READY window=\(pet.panel.windowNumber) controls=\(controls.windowNumber) timeout=300");fflush(stdout)
+    try smoothWrite(["prepared":true,"executed":false,"human_observation":"pending","actions":names,"required_per_action":10],output.appendingPathComponent("manual-preparation.json"))
+    let deadline=Date().addingTimeInterval(300)
+    while controls.isVisible && Date()<deadline {await pause(0.2)}
+}
+
 @MainActor func hejoSmooth(mode: String, output: URL, resources: URL) async throws {
     guard ProcessInfo.processInfo.environment["HERMES_HOME"]?.contains("hejo-sm-") == true else { throw TestFailure.assertion("SM requires isolated HERMES_HOME") }
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -547,6 +595,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
     if mode == "mutations" {try smoothMutations(frames,output:output);return}
+    if mode == "manual" {try await smoothManual(frames,output:output,resources:resources);return}
     if mode == "transitions" {try await smoothTransitions(frames,output:output,resources:resources,checking:true);try await smoothTransitionBoundaries(frames,output:output,resources:resources);return}
     if mode == "cards" {try await smoothInvalidation(frames);return}
     if mode == "derived" {try smoothDerived(frames,output:output);return}
