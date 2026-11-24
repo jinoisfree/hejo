@@ -90,7 +90,7 @@ def main():
             code, timed_out = hejo_perf.run_probe(command, env, log, 600)
     write(output / "execution.json", {"command": "--hejo-smooth " + args.mode, "exit_code": code, "timeout": timed_out,
         "head": hejo_perf.git("rev-parse", "HEAD"), "product_diff": hejo_perf.git("diff", "HEAD", "--", "app/Sources"),
-        "binary_sha256": hejo_perf.digest(binary), "build_receipt": "app/.build/hejo-smooth/probe/build.json"})
+        "binary_sha256": hejo_perf.digest(binary), "build_receipt": str((hejo_perf.EVIDENCE / "build.json").relative_to(REPO))})
     if (output / "performance.json").exists():
         summary = summarize(output, baseline if args.mode != "baseline" else output)
         print(json.dumps(summary, ensure_ascii=False))
