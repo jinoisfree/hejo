@@ -29,7 +29,8 @@ final class PetController: NSObject {
     private var onDrawerWidth: ((CGFloat)->Void)?
     private(set) var drawerOpen = false
     private var onDrawerStateChanged: ((Bool,Bool)->Void)?
-    private var updateConversation: ((() -> Void) -> Void)?
+    private var updateConversation: ((Bool, () -> Void) -> Void)?
+    private var finishConversationEntry:(() -> Void)?
     func toggleDrawer(){setDrawerOpen(!drawerOpen)}
     func setDrawerOpen(_ open:Bool) {
         guard drawerOpen != open else{return}
@@ -44,9 +45,10 @@ final class PetController: NSObject {
     @MainActor func installDrawer(_ view:ConversationView) {
         onDrawerWidth={ [weak view] width in view?.drawerShownWidth=width }
         view.drawerShownWidth=shownDrawer
-        updateConversation={ [weak view] updates in
-            if let view { view.performUpdates(updates) } else { updates() }
+        updateConversation={ [weak view] opening,updates in
+            if let view { view.performUpdates(updates,opening:opening) } else { updates() }
         }
+        finishConversationEntry={ [weak view] in view?.finishOpeningEntry() }
         view.onToggleDrawer={ [weak self] in self?.toggleDrawer() }
         onDrawerStateChanged={ [weak view] open,expanded in view?.setDrawerState(open:open,chatExpanded:expanded) }
         view.setDrawerState(open:drawerOpen,chatExpanded:chatExpanded)
@@ -218,7 +220,7 @@ final class PetController: NSObject {
         guard expanded || canCollapse(), web?.presenting != true,
               expanded != chatExpanded, let old=placementTarget else {
             if let preparing {
-                if let updateConversation { updateConversation(preparing) } else { preparing() }
+                if let updateConversation { updateConversation(false,preparing) } else { preparing() }
             }
             return
         }
@@ -245,7 +247,7 @@ final class PetController: NSObject {
             self.onExpansionChanged?(expanded)
         }
         // Flush the final conversation synchronously, before layout and the opening snapshot.
-        if let updateConversation { updateConversation(updates) } else { updates() }
+        if let updateConversation { updateConversation(expanded,updates) } else { updates() }
         ThreeTapDiagnostics.mark("callbacks_end")
         placePet(at:reopeningAnchor ?? old.anchorOrigin)
         ThreeTapDiagnostics.mark("placement_end")
@@ -256,8 +258,9 @@ final class PetController: NSObject {
         else {panel.makeFirstResponder(nil);panel.resignKey()}
         if let outsideMonitor {NSEvent.removeMonitor(outsideMonitor);self.outsideMonitor=nil}
         if expanded {outsideMonitor=NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown]){[weak self] event in self?.handleOutsideClick(event);return event}}
-        if reducedMotion() {transitionProgress=expanded ? 1:0;pet.endGenie(expanded:expanded);apply(target);ThreeTapDiagnostics.moved();ThreeTapDiagnostics.finished();if expanded {onFocus?()};return}
+        if reducedMotion() {transitionProgress=expanded ? 1:0;pet.endGenie(expanded:expanded);apply(target);if expanded {finishConversationEntry?()};ThreeTapDiagnostics.moved();ThreeTapDiagnostics.finished();if expanded {onFocus?()};return}
         apply(open)
+        if expanded {finishConversationEntry?()}
         if !continuing && expanded {
             #if HEJO_PERF_TESTING
             HejoSmoothProbe.snapshot?()

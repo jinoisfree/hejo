@@ -189,11 +189,43 @@ private func smoothFrames() -> [[String: Any]] {
         try smoothWrite(results, output.appendingPathComponent("transitions.json"))
         HejoSmoothProbe.snapshot = nil; HejoSmoothProbe.started = nil
         disposeDrawerFixture(pet, f.controller, f.view); f.dispose()
-        if checking && run > 0 {
-            try check(valid, "AT-SM-06 transition sample \(run) fails (missing/late/insufficient frames)")
-            try check(before <= 1 && placement && duringRefresh == 0 && duringScroll == 0, "AT-SM-04 snapshot placement or transition overlap \(run)")
-        }
+        // Preserve all five samples even when one fails; the runner rejects every failed sample.
+
     }
+}
+
+@MainActor private func smoothTransitionBoundaries(_ frames:[[String:Any]],output:URL,resources:URL) async throws {
+    let f=try SmoothFixture(frames)
+    let pet=PetController(store:f.store,atlas:try SpriteAtlas(resourceDirectory:resources))
+    defer{disposeDrawerFixture(pet,f.controller,f.view);f.dispose()}
+    pet.displays={ [PetDisplay(frame:CGRect(x:0,y:0,width:2400,height:2200),visible:CGRect(x:0,y:40,width:2400,height:2100))] }
+    pet.preferredChatSize=CGSize(width:840,height:760);pet.pet.installConversation(f.view);pet.installDrawer(f.view)
+    pet.onExpansionChanged={f.controller.model.setVisible($0)}
+    pet.reducedMotion={false};f.view.reduceMotion={true};f.view.history.reduceMotion={false}
+    f.view.history.clock={ProcessInfo.processInfo.systemUptime}
+    pet.showChat{f.view.openFromBubble(smoothThread(0,99))}
+    await pause(0.05)
+    let before=HejoSmoothProbe.refreshes
+    let id=smoothMessage(0,99,3),text="전환 중 수신한 합성 답변"
+    try f.edit(id,text,final:true)
+    let received=HejoSmoothProbe.refreshes-before
+    try check(received>0 && smoothPosts(f.view).first{$0.id==id}?.text.string==text,"AT-SM-04 actual receive remains visible during transition")
+    await waitForTransition(pet,progress:1);await pause(0.5)
+    HejoSmoothProbe.reset()
+    pet.showChat{f.view.openFromBubble(smoothThread(0,60))}
+    await pause(0.03)
+    let openScrolls=HejoSmoothProbe.scrollStarts
+    try check(openScrolls>0,"AT-SM-04 already-open scroll remains animated")
+    await pause(0.8)
+    pet.reducedMotion={true};f.view.history.reduceMotion={true}
+    pet.collapseChat();HejoSmoothProbe.reset()
+    let target=smoothThread(1,60)
+    pet.showChat{f.view.openFromBubble(target)};f.layout()
+    let rect=f.view.history.frame(for:target.thread)!
+    let expected=min(max(0,rect.midY-f.view.history.contentView.bounds.height/2),max(0,f.view.history.table.bounds.height-f.view.history.contentView.bounds.height))
+    let difference=abs(f.view.history.contentView.bounds.minY-expected)
+    try check(difference<1 && HejoSmoothProbe.scrollStarts==0,"AT-SM-04 reduced motion immediate placement")
+    try smoothWrite(["receive_refreshes":received,"received_text":text,"already_open_scrolls":openScrolls,"reduced_position_difference":Double(difference),"pass":true],output.appendingPathComponent("transition-boundaries.json"))
 }
 
 /// AT-SM-01: calls and counts are the contract; unchanged visible posts must do no text work.
@@ -515,12 +547,14 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
     if mode == "mutations" {try smoothMutations(frames,output:output);return}
+    if mode == "transitions" {try await smoothTransitions(frames,output:output,resources:resources,checking:true);try await smoothTransitionBoundaries(frames,output:output,resources:resources);return}
     if mode == "cards" {try await smoothInvalidation(frames);return}
     if mode == "derived" {try smoothDerived(frames,output:output);return}
     if mode == "cache" || mode == "check" { try smoothReuse(frames); try await smoothInvalidation(frames) }
     _ = try smoothMeasure(frames, output: output)
     try smoothStream(frames, output: output, checking: mode != "baseline")
     if mode != "cache" { try await smoothTransitions(frames, output: output, resources: resources, checking: mode != "baseline") }
+    if mode == "check" {try await smoothTransitionBoundaries(frames,output:output,resources:resources)}
     print("HEJO_SMOOTH_\(mode.uppercased())_RECORDED"); fflush(stdout)
 }
 #endif

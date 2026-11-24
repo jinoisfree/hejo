@@ -32,12 +32,20 @@ def summarize(output, baseline):
         summary[name] = {"raw": samples, "median": statistics.median(samples), "max": max(samples),
             "median_limit": limit, "pass": statistics.median(samples) <= limit and (name == "room_first" or max(samples) <= .100)}
     scroll = [v for r in runs for v in r["scroll_seconds"]]
-    summary["scroll_observation_only"] = {"samples": len(scroll), "median": statistics.median(scroll), "max": max(scroll)}
+    summary["scroll_observation_only"] = {"samples": len(scroll), "median": statistics.median(scroll), "max": max(scroll), "pass":statistics.median(scroll)<=.0167 and max(scroll)<=.050}
     write(output / "summary.json", summary)
     return summary
 
 def compare(output, baseline):
     assert (output / "workload-frames.json").read_bytes() == (baseline / "workload-frames.json").read_bytes(), "Frozen workload changed"
+    if not (output / "stream.json").exists():
+        observed=json.loads((output/"transitions.json").read_text())
+        expected=json.loads((baseline/"transitions.json").read_text())
+        assert len(observed)==len(expected)==6
+        for a,b in zip(observed[1:],expected[1:]):
+            assert a["frame_pass"] and a["placement_pass"] and a["before_refreshes"]<=1 and a["during_refreshes"]==0 and a["during_scroll_starts"]==0,"AT-SM-04/06 transition failure"
+            assert abs(a["final_y"]-b["final_y"])<1,"AT-SM-04 final position"
+        return
     left = json.loads((output / "stream.json").read_text())["observations"]
     right = json.loads((baseline / "stream.json").read_text())["observations"]
     assert len(left) == len(right)
@@ -51,12 +59,12 @@ def compare(output, baseline):
     right = json.loads((baseline / "transitions.json").read_text())
     assert len(left) == len(right) == 6
     for observed, expected in zip(left[1:], right[1:]):
-        assert observed["frame_pass"] and observed["placement_pass"], "AT-SM-04/06 transition failure"
+        assert observed["frame_pass"] and observed["placement_pass"] and observed["before_refreshes"]<=1 and observed["during_refreshes"]==0 and observed["during_scroll_starts"]==0, "AT-SM-04/06 transition failure"
         assert abs(observed["final_y"] - expected["final_y"]) < 1, "AT-SM-04 final position differs from baseline"
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "mutations"])
+    p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "transitions", "mutations"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
     args = p.parse_args()
@@ -87,7 +95,7 @@ def main():
     if code or timed_out:
         raise RuntimeError("AppKit probe failed; see run.log and execution.json")
     if args.mode in {"derived","cards","mutations"}:
-        print("HEJO_SMOOTH_DERIVED_OK"); return
+        print("HEJO_SMOOTH_"+args.mode.upper()+"_RECORDED"); return
     if args.mode != "baseline":
         compare(output, baseline)
         assert all(v["pass"] for k, v in summary.items() if k != "scroll_observation_only"), "AT-SM-05 budget missed"

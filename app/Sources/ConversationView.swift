@@ -427,12 +427,25 @@ import UniformTypeIdentifiers
         if openThread==key {history.scrollTo(key.thread,bottom:true)}
     }
     private var pendingRevealScroll: String?
-    func performUpdates(_ updates: () -> Void) { controller.performUpdates(updates) }
+    private var preparingOpening=false
+    private var openingEntry:String?
+    func performUpdates(_ updates: () -> Void,opening:Bool=false) {
+        let previous=preparingOpening;preparingOpening=opening
+        defer{preparingOpening=previous}
+        controller.performUpdates(updates)
+    }
+    func finishOpeningEntry() {
+        guard let thread=openingEntry else{return}
+        openingEntry=nil
+        layoutSubtreeIfNeeded();history.layoutSubtreeIfNeeded()
+        history.enter(thread)
+    }
     func openFromBubble(_ key: ConversationKey) {
         reveal(key,inHome:controller.model.isHome && controller.model.selected==key)
-        if controller.isUpdating { pendingRevealScroll = key.thread }
+        if preparingOpening {openingEntry=key.thread}
+        else if controller.isUpdating { pendingRevealScroll = key.thread }
         refresh()
-        if !controller.isUpdating { history.scrollTo(key.thread) }
+        if !controller.isUpdating && !preparingOpening { history.scrollTo(key.thread) }
     }
     @discardableResult func closeSearchIfOpen() -> Bool {
         guard searchOpen else { return false }
@@ -583,6 +596,7 @@ import UniformTypeIdentifiers
         #endif
         defer {
             rendering=false
+            if let thread=openingEntry {history.enter(thread)}
             if let thread = pendingRevealScroll { pendingRevealScroll=nil; history.scrollTo(thread) }
         }
         controller.model.withStableRenderValues {
