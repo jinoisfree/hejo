@@ -177,12 +177,12 @@ private func smoothFrames() -> [[String: Any]] {
         let observer=HejoSmoothProbe.profiling ? CFRunLoopObserverCreateWithHandler(nil,CFRunLoopActivity.allActivities.rawValue,true,0) {_,activity in
             HejoSmoothProbe.event("runloop_\(activity.rawValue)",ProcessInfo.processInfo.systemUptime)
         }:nil
-        if let observer {CFRunLoopAddObserver(CFRunLoopGetMain(),observer,kCFRunLoopCommonModes)}
+        if let observer {CFRunLoopAddObserver(CFRunLoopGetMain(),observer,.commonModes)}
         if HejoSmoothProbe.profiling {print("SM_PROFILE_ACTIVE run=\(run)");fflush(stdout)}
         pet.showChat { f.view.openFromBubble(target) }
         let deadline = ProcessInfo.processInfo.systemUptime + 1
         while HejoSmoothProbe.transitionEnd == nil && ProcessInfo.processInfo.systemUptime < deadline { await pause(0.005) }
-        if let observer {CFRunLoopRemoveObserver(CFRunLoopGetMain(),observer,kCFRunLoopCommonModes)}
+        if let observer {CFRunLoopRemoveObserver(CFRunLoopGetMain(),observer,.commonModes)}
         if HejoSmoothProbe.profiling {try smoothWrite(HejoSmoothProbe.events,output.appendingPathComponent("profile-\(run).json"))}
         duringRefresh = HejoSmoothProbe.refreshes; duringScroll = HejoSmoothProbe.scrollStarts
         let start = HejoSmoothProbe.transitionStart, steps = HejoSmoothProbe.transitionSteps, end = HejoSmoothProbe.transitionEnd
