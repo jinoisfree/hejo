@@ -1,0 +1,48 @@
+## 검증 판정: HEJO-DISCORD-20261124 / 디스코드 창 (TASK-01·02) — 검증 1회
+
+1. 판정: **미완료** (구현 담당의 2절 멈춤 보고에 대한 판정. TASK-01 초안, TASK-02 미착수, 커밋 없음)
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 검토한 코드 상태: 구현 worktree `role-workflow/37-cdc4976c`, HEAD `236b0177468b90d9ea23a1b1190e996db78a0694` + 미커밋 초안(`gate/discord.py`·`tests/acceptance/test_discord.py` 신규, `gate/__init__.py`·`adapter.py`·`server.py`·`README.md`·`schemas/hejo-wire-v1.json` 수정).
+3. 설계 적합성(4.2): 설계 2절에 결함이 있었다. 방 레코드가 `_record`를 지난다고 전제했지만 실제로는 `gate/rooms.py` `room_command`(51~85행)가 직접 기록·방송하고 텔레그램 다리에만 알린다. 이 전제로는 REQ-HD-03.AC-02(AT-HD-14)를 충족할 수 없다. 나머지 설계(수신 듣기, 닫힘 확인, 발신·정착)는 초안과 어긋남이 확인되지 않았다. 설계를 보완했다(6번).
+4. 직접 확인한 것(증거 수준 1, 읽기): `gate/rooms.py` 51~85행 원문, 초안 diff(`adapter.py`·`server.py`·`__init__.py`), `gate/discord.py`의 `recorded`가 room 레코드에서 동기화를 요청함, 구현 로그 `room-dispatch-probe.log`(1 failed, 방 생성 뒤 채널 없음)·`discord-tests.log`(19 passed / 1 failed, AT-HD-22 초안), `app/Sources/PetSettingsWindow.swift` 7·114행(텔레그램 구역 소유), `app/Tests/TelegramTests.swift` 43행(기능 목록 정확 비교). 시험을 직접 다시 실행하지는 않았다(초안이 실패 상태이고 코드가 바뀔 예정).
+5. 지적 목록과 처분 상태:
+   - V-1 / 위치: design 2절, `gate/rooms.py` `room_command` / 위반 기준: REQ-HD-03.AC-02 / 근거: 위 3번, 재현 로그 / 등급: 차단 / 보낼 곳: 기획설계 → **수정함**(design 2절, tasks TASK-01에 `gate/rooms.py` 추가, handoff 9-1)
+   - V-2 / 위치: tasks TASK-02 파일 목록 / 위반 기준: REQ-HD-08.AC-01(AT-HD-53) / 근거: 설정 페이지 구성은 `PetSettingsWindow.swift`가 소유 / 등급: 차단 / 보낼 곳: 기획설계 → **수정함**(tasks, handoff 9-1)
+   - V-3 / 위치: `app/Tests/TelegramTests.swift:43` / 위반 기준: REQ-HD-08.AC-02(AT-HD-52)와 AT-HT-51 정확 비교의 충돌 / 등급: 차단 / 보낼 곳: 기획설계 → **수정함**(세 기능 목록으로 갱신 허가, 수락 시험 명세 보충)
+   - V-4 / 위치: `tests/acceptance/test_discord.py` 초안의 AT-HD-22·AT-HD-14 / 위반 기준: 30-verification 4.5(관측이 요구를 검증하지 않음) / 근거: AT-HD-22가 행 `employee`를 봄, AT-HD-14가 초기 ready 경쟁·수동 sync에 기댐(구현 보고) / 등급: 차단 / 보낼 곳: 구현 → 미처분(관측 방법을 수락 시험 명세에 보충)
+6. 기획설계로 넘긴 것: V-1~3. 모두 이번 회차에 문서로 반영(design.md 2절, tasks.md, handoff.md 9-1, tests/acceptance/HEJO-DISCORD.md 관측 방법 보충). 수락 기준·기대값 변경 없음.
+7. 미검증 범위와 남은 위험: 초안 전체(653줄)의 코드 검토, AT-HD 뒤쪽 시험, AT-HD-30 실제 어댑터 통합, 정착 수준 3, mutation, 앱 전체, `scripts/test.sh`·`app/scripts/build.sh`·`scan_private.py` — 모두 미실행·미검토. discord.py 두 가정은 구현 담당이 v2.7.1 원본으로 확인했다고 보고(사본 `.build/discord-evidence/`), 계획 담당은 사본 내용을 아직 대조하지 않았다.
+8. 미완료 원인 분류: **설계 오류**(실제 호출 경로·소유 파일 누락: V-1~3) + 시험 코드 초안 미완(V-4, 구현 진행 중). 완료까지 남은 조건: TASK-01 완성(AT-HD 문 43개 통과, 정착 3, mutation), TASK-02 구현(AT-HD-50~53), 전체 검사 3종 통과, 커밋, 계획 담당 재검증.
+
+## 검증 판정: HEJO-DISCORD-20261124 — 검증 2회 (2026-11-25, 구현 담당의 차단 보고 B-1~3)
+
+1. 판정: **미완료** (기능 코드·자체 시험은 작성됐으나 커밋 없음, 전체 검사 미통과, 계획 담당 코드 검토 전)
+2. 검증 조건: 교차 모델, 다른 대화. 검토한 코드 상태: 구현 worktree `role-workflow/37-cdc4976c`, HEAD `236b0177468b90d9ea23a1b1190e996db78a0694` + staging된 18개 파일(미커밋).
+3. 설계 적합성(4.2): V-1~4 반영을 보고서와 변경 목록으로 확인. 새 설계 결함은 발견되지 않았다. `gate/discord.py`는 앞 330줄만 읽었고 전체 코드 검토는 커밋 뒤에 한다.
+4. 직접 확인한 것: (가) 규격 파일을 base와 JSON으로 직접 비교 — 기존 정의 변경·삭제 0, 추가는 `$defs` 6종과 세 `oneOf` 목록의 뒤 추가뿐, SHA-256 `c91a7a4f…4bec` 일치(수준 1). (나) `python scripts/scan_private.py`를 Hermes venv로 main 작업 폴더에서 실행 → 종료 0(main의 미커밋 mockup 정리 포함 상태), 구현 worktree 로그는 roster 28·vault 2 검출. (다) `app-checks.log` 163행 AT-UC-32 실패 원문, 다른 작업 보고서(HEJO-SMOOTH 등)의 같은 시험 기준판 재현·간헐 통과 기록. (라) 증거 종료 코드 파일. 시험 재실행은 하지 않았다.
+5. 지적 목록과 처분 상태:
+   - B-1 / `tests/acceptance/test_slack_move_gate.py:61` / AT-SM-02 고정 해시와 승인된 규격 추가의 충돌 / 등급: 차단 / 보낼 곳: 기획설계 → **수정함**(해시 갱신 허가, handoff 9-2)
+   - B-2 / 기존 mockup HTML 14개 / NFR-HD-03·AT-HD-45 / 근거: base 추적 파일 그대로, 이번 변경 파일 검출 0(구현 보고), main 미커밋 정리로 main은 종료 0 / 등급: 기술 부채(이 작업 밖) — 단 AT-HD-45 최종 확인과 푸시 전에 정리가 기준 브랜치에 들어와야 함 / 보낼 곳: 기획설계·사용자
+   - B-3 / `app/Tests/UICleanPolishTests.swift:94` AT-UC-32 / 기존 불안정 시험 / 등급: 기술 부채 — 이번에는 기준판 재현과 나머지 단계 개별 실행으로 대체 확인 / 보낼 곳: 구현(증거), 원인 규명은 별도 작업
+   - V-1~4: 구현 담당 처분 "수정" — 커밋 뒤 코드로 확인 예정(미수락)
+6. 기획설계로 넘긴 것: B-1(반영), B-2·B-3의 조건 정의(handoff 9-2, 수락 시험 명세 보충).
+7. 미검증 범위와 남은 위험: `gate/discord.py` 전체·앱 코드 검토, 46개 문 시험과 mutation의 직접 재실행, AT-HD-30 통합 시험 내용 대조, discord.py 원본 사본 대조. main의 mockup 정리는 미커밋이라 누가 언제 커밋하는지 정해지지 않았다.
+8. 미완료 원인 분류: 시험 오류(B-1: 기존 고정 해시가 승인된 추가를 막음) + 환경·외부 요인(B-2 기존 검출, B-3 기존 불안정 시험). 남은 조건: handoff 9-2대로 재실행·커밋 → 계획 담당 코드·시험 직접 검증 → mockup 정리가 기준에 반영된 뒤 merge·검사 종료 0.
+
+## 검증 판정: HEJO-DISCORD-20261124 — 검증 3회 (2026-11-25, 커밋 `f6ec80026fded21b46fe6ea62a45eeee08a39c22`)
+
+1. 판정: **부분 완료** (TASK-01·02 기능과 자동 수락 시험은 충족. 남은 조건 2개: F-1 수정, AT-HD-45 개인값 검사 종료 0)
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 검토한 코드 상태: 구현 worktree 브랜치 `role-workflow/37-cdc4976c`, 커밋 `f6ec80026fded21b46fe6ea62a45eeee08a39c22`(부모 `236b017`), 추적 작업 트리 깨끗함.
+3. 설계 적합성(4.2): 충족. 수신은 독립 듣기 한 경로(원래 처리기 감싸기 없음), 글마다 닫힘 확인 후 열려 있으면 기록 0·`core_open` 방송, 짝짓기는 1회용 코드·금고 잠금 안 재확인, 중복은 `client_msg_id`, 발신은 `_record`/`room_command` → 정착 → 현재 채널 글 묶음 선택 → 웹후크(멘션 해제, `wait=True`), 웹후크 토큰 미저장, `claims_external`·기록장 종류·텔레그램 코드 무변경. 설계 결함 1건(F-1, 웹후크 캐시 복구 누락)을 이번에 보완.
+4. 직접 확인한 것:
+   - 코드 읽기(수준 1): `gate/discord.py` 661줄 전체, `gate/rooms.py`·`adapter.py`·`server.py`·`__init__.py` diff, `app/Sources/DiscordState.swift` 전체와 `GateClient`·`AppDelegate`·`ConversationController`·`PetSettingsWindow` diff, `test_slack_move_gate.py`·`TelegramTests.swift`·`legacy_feature_fixture.py` diff(허가한 줄만 바뀜).
+   - 직접 실행(수준 2): 구현 worktree, Hermes venv, `python -m pytest tests/acceptance gate/tests -q -p no:cacheprovider` → 종료 0, **473 passed**(test_discord 46개·test_telegram 무수정 포함). 로그 `.build/verify3/pytest-all.log`, 커밋 기록 `.build/verify3/commit.txt`.
+   - 구현 로그 대조: `review2-full.log`(test.sh 종료 0, 473 passed, AT-HD-50~53 PASS, AT-UC-30..35 PASS, APP_TEST_OK 다수), `review2-mutation.exit` 0, `review2-scan.exit` 1과 `review2-scan-compare.json`(검출 14개 파일이 기존 mockup과 동일), 규격 JSON 직접 비교(검증 2회).
+   - 수락 시험 코드가 AT-HD-01~17·20~43을 모두 이름에 담고 있음(grep). 앱 빌드·앱 시험·mutation·정착 3 측정은 직접 재실행하지 않고 로그로 확인.
+5. 지적 목록과 처분 상태:
+   - V-1~4: 수정 확인, **수락**. B-1: 수정 확인, **수락**. B-3: 이번 실행과 기준판 모두 통과(재현 안 됨) — 기술 부채로 기록만.
+   - B-2 / AT-HD-45 / `scan_private.py` 종료 1(기존 mockup 14개, 이번 변경 파일 0) / 등급: 차단(완료·푸시 조건) / 보낼 곳: 사용자·기획설계 — main의 미커밋 mockup 정리를 기준 브랜치에 넣을 주체가 정해지지 않음.
+   - F-1 / `gate/discord.py` `webhook`·`_send_message` / 위반 기준: REQ-HD-05.AC-01 지속성(웹후크가 지워지면 캐시가 남아 그 채널 발신이 재시작 전까지 계속 실패) / 근거: `_webhooks`는 짝짓기 때만 비워지고 `NotFound` 뒤에도 유지됨(코드 읽기, 시험 없음) / 등급: 비차단(이번 변경에서 수정) / 보낼 곳: 기획설계(설계 누락) → design 5절·handoff 9-3 보완, 구현 수정 대기.
+   - 메모(지적 아님): 수신의 `channel.starter` 판독은 시험 대역용이며 실물은 `message.id == 글 묶음 id` 조건으로 동작한다. 실물 M2에서 확인.
+6. 기획설계로 넘긴 것: F-1(반영함), B-2의 사용자 결정 요청.
+7. 미검증 범위와 남은 위험: 실물 디스코드 전부(TASK-03 M1~M10·M6b), 보관 글 묶음 재열림, 파일 한도, AT-HD-30 통합 시험의 대역 충실도(시험 통과만 확인), 앱 화면 실물.
+8. 원인 분류와 남은 조건: 설계 오류(F-1) + 환경·외부 요인(B-2). 남은 조건: ① mockup 정리가 기준 브랜치에 커밋됨 → worktree에 merge → `scan_private.py` 종료 0과 전체 검사 재통과 ② F-1 수정·시험 ③ 계획 담당 재확인 → 완료 판정 → 현재 명세 반영(ARCHITECTURE·gate README) → 푸시 승인 요청. TASK-03은 그 뒤 별도 인계.
