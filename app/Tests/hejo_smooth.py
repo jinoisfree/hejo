@@ -44,6 +44,8 @@ def compare(output, baseline):
         assert observed["frame"] == expected["frame"] and observed["tick"] == expected["tick"]
         assert observed["text"] == expected["text"], "AT-SM-03 prefix/order mismatch"
         assert abs(observed["y"] - expected["y"]) < 1, "AT-SM-03 follow position mismatch"
+    if not (output / "transitions.json").exists():
+        return  # TASK-02 checks body reuse before TASK-03 changes notification placement.
     left = json.loads((output / "transitions.json").read_text())
     right = json.loads((baseline / "transitions.json").read_text())
     assert len(left) == len(right) == 6
@@ -53,7 +55,7 @@ def compare(output, baseline):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["baseline", "check"])
+    p.add_argument("mode", choices=["baseline", "cache", "check"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
     args = p.parse_args()

@@ -137,6 +137,11 @@ private func smoothFrames() -> [[String: Any]] {
             observations.append(["frame": frame, "tick": tick, "text": text, "y": Double(f.view.history.contentView.bounds.minY)])
         }
     }
+    if checking {
+        f.time += 4; f.view.refresh(); f.layout()
+        let expected = String(repeating:"합성 스트리밍 답변 3\n",count:32).trimmingCharacters(in:.newlines)
+        try check(smoothPosts(f.view).first{$0.id==id}?.text.string==expected,"AT-SM-03 completed final body")
+    }
     for _ in 0..<120 { f.time += 1.0 / 60; f.view.history.advanceFollow() }
     let gap = f.view.history.table.bounds.maxY - f.view.history.contentView.bounds.maxY
     try check(abs(gap) < 1, "AT-SM-03 settled follow reaches bottom")
@@ -190,6 +195,121 @@ private func smoothFrames() -> [[String: Any]] {
     }
 }
 
+/// AT-SM-01: calls and counts are the contract; unchanged visible posts must do no text work.
+@MainActor private func smoothReuse(_ frames: [[String: Any]]) throws {
+    let f = try SmoothFixture(frames); defer { f.dispose() }
+    var seen = Set(smoothPosts(f.view).map(\.id))
+    func action(_ name: String, _ run: () throws -> Void) throws {
+        HejoSmoothProbe.reset(); try run(); f.layout()
+        try check(HejoSmoothProbe.bodies.allSatisfy { !seen.contains($0.key) && $0.value <= 1 }, "AT-SM-01 formatting " + name)
+        try check(HejoSmoothProbe.heights.allSatisfy { !seen.contains($0.key) && $0.value <= 1 }, "AT-SM-01 measuring " + name)
+        seen.formUnion(smoothPosts(f.view).map(\.id))
+    }
+    try action("same") { f.view.refresh() }
+    try action("select/open") { f.view.chooseThread(smoothThread(0, 95)) }
+    try action("fold") { f.view.chooseThread(smoothThread(0, 95)) }
+    try action("new post") { f.view.createThread() }
+    try action("other thread") { f.view.chooseThread(smoothThread(0, 94)) }
+    print("AT-SM-01 PASS")
+}
+
+/// Decoration is an NSObject with identity equality. Compare every stored rendering field instead.
+private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttributedString) -> Bool {
+    func values(_ source: NSAttributedString) -> NSAttributedString {
+        let result=NSMutableAttributedString(attributedString:source)
+        source.enumerateAttribute(TextLayout.decoration,in:NSRange(location:0,length:source.length)) { value,range,_ in
+            if let decoration=value as? TextLayout.Decoration {
+                let quotes=decoration.quotes.map{["run":$0.run,"color":$0.color] as [String:Any]}
+                result.addAttribute(TextLayout.decoration,value:["box":decoration.box ?? -1,"quotes":quotes] as NSDictionary,range:range)
+            }
+        }
+        return result
+    }
+    return values(left).isEqual(to:values(right))
+}
+
+/// AT-SM-02: new View, empty body cache, same model and presentation inputs; compare actual layouts.
+@MainActor private func smoothInvalidation(_ frames: [[String: Any]]) throws {
+    let f = try SmoothFixture(frames); defer { f.dispose(); ChatAppearance.bind(nil) }
+    ChatAppearance.bind(f.store)
+    func compare(_ label: String) throws {
+        f.view.refresh(); f.layout()
+        let onChange=f.controller.onChange,onReveal=f.controller.onRevealThread,key=f.controller.model.selected,home=f.controller.model.isHome,compose=f.controller.composeKey
+        let fresh=ConversationView(controller:f.controller,clipboardArea:f.directory.appendingPathComponent("reference"),islandModel:IslandModel(clock:{Date(timeIntervalSince1970:1_767_232_800)}))
+        defer { f.controller.onChange=onChange;f.controller.onRevealThread=onReveal }
+        let window=NSWindow(contentRect:f.view.frame,styleMask:[.titled],backing:.buffered,defer:false)
+        window.contentView=fresh;fresh.frame=f.view.frame;fresh.appearance=f.view.appearance
+        defer {window.contentView=nil;window.orderOut(nil)}
+        fresh.smoothCopyInputs(from:f.view)
+        if let key {f.controller.model.select(key,notify:false,inHome:home,markRead:false)}
+        f.controller.composeKey=compose
+        fresh.refresh();fresh.layoutSubtreeIfNeeded();fresh.history.layoutSubtreeIfNeeded()
+        let a=f.view.history.layouts,b=fresh.history.layouts
+        try check(a.map{$0.content.id}==b.map{$0.content.id},"AT-SM-02 card IDs " + label)
+        for (left,right) in zip(a,b) {
+            try check(left.height==right.height && left.placed.count==right.placed.count,"AT-SM-02 card height " + label + left.content.id)
+            for (x,y) in zip(left.placed,right.placed) {
+                try check(x.frame==y.frame && x.text==y.text,"AT-SM-02 post position " + label + left.content.id)
+                if case .post(let first)=x.piece,case .post(let second)=y.piece {
+                    try check(first.id==second.id && smoothAttributedEqual(first.text,second.text),"AT-SM-02 body/attributes " + label + first.id)
+                }
+            }
+        }
+    }
+    let id=smoothMessage(0,99,3)
+    try f.edit(id,"☐ 바꾼 글\n"+String(repeating:"긴 합성 답글\n",count:35),final:true);try compare("edit")
+    if let post=smoothPosts(f.view).first(where:{$0.id==id}),post.foldTitle != nil {post.fold();try compare("long unfold")}
+    if let post=smoothPosts(f.view).first(where:{$0.id==id}),post.foldTitle != nil {post.fold();try compare("long fold")}
+    for i in 1...3 {try f.edit(id,"☐ 수신 \(i)\n"+String(repeating:"단계별 합성 답변\n",count:10*i),final:false);try compare("stream \(i)")}
+    try f.edit(id,"☐ 최종 합성 답변\n**완료**",final:true);try compare("stream completion")
+    if let post=smoothPosts(f.view).first(where:{$0.id==id}),let url=post.text.attribute(.link,at:0,effectiveRange:nil) as? URL {post.openLink(url)}
+    try compare("check toggle")
+    for query in ["합성","최종",""] {
+        f.view.openSearch();f.view.search.stringValue=query
+        if let message=f.controller.model.messages[id] {f.view.revealSearch(message)}
+        try compare("search " + query)
+    }
+    _=f.view.closeSearchIfOpen();f.view.chooseEmployee("fixture-0")
+    for dark in [true,false] {f.view.appearance=NSAppearance(named:dark ? .darkAqua:.aqua);try compare("theme")}
+    try ChatAppearance.change(fontSize:18);try compare("font")
+    try ChatAppearance.change(color:.green);try compare("bubble palette")
+    try ChatAppearance.change(fontSize:14,color:.blue)
+    for width in [CGFloat(600),840] {f.window.setContentSize(CGSize(width:width,height:760));f.view.frame.size.width=width;try compare("width")}
+    var roster=(0..<8).map{["id":"fixture-\($0)","name":"시험 직원 \($0)","aliases":[],"color":$0==0 ? "#cc3344":"#3366aa"] as [String:Any]}
+    f.controller.receive(["type":"roster","employees":roster]);try compare("sender color")
+    f.view.chooseEmployee("fixture-1");try compare("other room")
+    f.view.chooseEmployee("fixture-0");try compare("return room")
+    try f.edit(id,"같은 식별자의 다른 본문",final:true);try compare("same id")
+    f.sequence+=1;f.controller.receive(["v":1,"type":"delete","seq":f.sequence,"msg_id":id]);try compare("delete")
+    if let older=f.view.history.contents.first(where:{$0.id=="line:older"}) {
+        for piece in older.top {if case .accessory(_,_,let make)=piece,let button=homeDescendants(make(),NSButton.self).first {button.performClick(nil)}}
+    }
+    // Revealing an old thread exercises the same 50-row presentation boundary without private mutation.
+    f.view.openFromBubble(smoothThread(0,0));try compare("older than 50")
+    for room in 0..<8 {f.view.chooseEmployee("fixture-\(room)");try compare("capacity room \(room)")}
+    try check(f.view.smoothBodyCacheCount<=ConversationView.smoothBodyCacheCapacity && NativeThreadCard.smoothMeasurementCount<=NativeThreadCard.smoothMeasurementCapacity,"AT-SM-02 cache capacities")
+    // Pending is a display input. Exercise the actual post renderer without introducing any transport.
+    if var message=f.controller.model.messages[smoothMessage(7,99,0)] {
+        message.role="owner"
+        for pending in [true,false] {
+            message.pending=pending
+            let old=f.view.smoothPostPieces(message)
+            let onChange=f.controller.onChange,onReveal=f.controller.onRevealThread
+            let reference=ConversationView(controller:f.controller,clipboardArea:f.directory.appendingPathComponent("pending-reference"))
+            let fresh=reference.smoothPostPieces(message)
+            f.controller.onChange=onChange;f.controller.onRevealThread=onReveal
+            if case .post(let a)=old[0],case .post(let b)=fresh[0] {try check(smoothAttributedEqual(a.text,b.text) && a.pending==b.pending,"AT-SM-02 pending to sent")}
+        }
+    }
+    // Independent small model boundaries, still real Views.
+    for count in [0,1] {
+        let small = [frames[0]] + Array(frames.dropFirst().prefix(count))
+        let tiny=try SmoothFixture(small);tiny.view.refresh();tiny.layout();tiny.dispose()
+    }
+    roster.removeAll()
+    print("AT-SM-02 PASS")
+}
+
 @MainActor func hejoSmooth(mode: String, output: URL, resources: URL) async throws {
     guard ProcessInfo.processInfo.environment["HERMES_HOME"]?.contains("hejo-sm-") == true else { throw TestFailure.assertion("SM requires isolated HERMES_HOME") }
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -197,9 +317,10 @@ private func smoothFrames() -> [[String: Any]] {
     let frames = smoothFrames(), data = try JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys])
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
+    if mode == "cache" || mode == "check" { try smoothReuse(frames); try smoothInvalidation(frames) }
     _ = try smoothMeasure(frames, output: output)
     try smoothStream(frames, output: output, checking: mode != "baseline")
-    try await smoothTransitions(frames, output: output, resources: resources, checking: mode != "baseline")
+    if mode != "cache" { try await smoothTransitions(frames, output: output, resources: resources, checking: mode != "baseline") }
     print("HEJO_SMOOTH_\(mode.uppercased())_RECORDED"); fflush(stdout)
 }
 #endif

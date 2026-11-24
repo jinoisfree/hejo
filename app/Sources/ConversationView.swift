@@ -888,6 +888,50 @@ import UniformTypeIdentifiers
         if selector == #selector(NSResponder.cancelOperation(_:)) {return closeSearchIfOpen()}
         return false
     }
+    private struct PostBodyInput: Equatable {
+        var id: String
+        var original: String
+        var shown: String
+        var mine: Bool
+        var pending: Bool
+        var streaming: Bool
+        var dark: Bool
+        var nameColor: NSColor
+        var linkColor: NSColor
+        var edge: NSColor?
+        var appearance: UInt64
+        var highlight: String?
+    }
+    private struct PostBody {
+        var input: PostBodyInput
+        var text: NSAttributedString
+        var checks: [Int: (line: Int, original: Bool)]
+        var checkValues: [Int: Bool]
+    }
+    // Derived display values only. A changed input replaces the old value for that post.
+    private static let postBodyCapacity = 2048
+    private var postBodies: [String: PostBody] = [:]
+    private var postBodyOrder: [String] = []
+    #if HEJO_PERF_TESTING
+    var smoothBodyCacheCount: Int { postBodies.count }
+    static var smoothBodyCacheCapacity: Int { postBodyCapacity }
+    // Copy presentation inputs, never rendered bodies, into an independently created test View.
+    func smoothCopyInputs(from source: ConversationView) {
+        streamReveal=source.streamReveal;openThread=source.openThread;expandedMessages=source.expandedMessages
+        searchHighlight=source.searchHighlight;searchHighlightThread=source.searchHighlightThread
+        searchOpen=source.searchOpen;searchGroups=source.searchGroups;search.stringValue=source.search.stringValue
+        highlightedMessageID=source.highlightedMessageID;highlightUntil=source.highlightUntil;drawerSelectedID=source.drawerSelectedID
+        windowed=source.windowed;identity=source.identity;enteredPlace=source.enteredPlace
+        automatic=source.automatic;replyMode=source.replyMode;autoKeys=source.autoKeys;newKeys=source.newKeys;lastPlaces=source.lastPlaces
+        composerAddress=source.composerAddress;writingPlace=source.writingPlace;sidebarWidth=source.sidebarWidth
+        drawerShownWidth=source.drawerShownWidth;longReplyBases=source.longReplyBases;longReplyWindowBase=source.longReplyWindowBase
+        reduceMotion=source.reduceMotion;motionTime=source.motionTime
+        history.automaticallyTicks=false;history.reduceMotion=source.history.reduceMotion;history.clock=source.history.clock
+    }
+    func smoothPostPieces(_ message: ConversationMessage) -> [NativeThreadCard.Piece] {
+        postPieces(message,conversational:false,edge:nil,extras:false)
+    }
+    #endif
     private var appearanceObserver: NSObjectProtocol?
     private var editorFontSize=ChatMetrics.bodyFont
     func applyChatAppearance(){refresh();needsLayout=true;needsDisplay=true}
@@ -1009,43 +1053,61 @@ import UniformTypeIdentifiers
         let received=streamReveal.frame(message.id,now:motionTime(),immediately:reduceMotion()) ?? message.text
         let streaming=message.streaming || streamReveal.revealing(message.id)
         let foldable = !mine && !streaming && LongReply.needsFolding(message.text), folded=foldable && !expandedMessages.contains(message.id) && searchHighlightThread != message.key
-        let shown=folded ? LongReply.preview(received):received,body=CardText.fittedRules(mine ? shown:shown.trimmingCharacters(in:.newlines)),stripped=TextLayout.strip(body)
+        let shown=folded ? LongReply.preview(received):received
         let palette=controller.palette(message.speaker,dark:dark)
-        #if HEJO_PERF_TESTING
-        HejoSmoothProbe.bodies[message.id, default: 0] += 1
-        #endif
-        let text=NSMutableAttributedString(attributedString:CardText.linkifiedNative(MessageFormat.renderNative(mine ? body : stripped.source,bodySize:ChatMetrics.bodyFont)))
-        let all=NSRange(location:0,length:text.length), paragraph=NSMutableParagraphStyle(); paragraph.lineSpacing=mine ? 0 : 2
-        text.addAttribute(.paragraphStyle,value:paragraph,range:all)
-        if mine {
-            text.enumerateAttributes(in:all) { attributes,range,_ in
-                if attributes[NSAttributedString.Key("hejo.explicitColor")]==nil {text.addAttribute(.foregroundColor,value:UserBubblePalette(dark:dark,pending:message.pending).foreground.nsColor,range:range)}
-            }
-        }
-        else { TextLayout.apply(to:text,lines:stripped.lines,bar:edge,lineSpacing:2) }
-        text.enumerateAttributes(in:NSRange(location:0,length:text.length)) { attributes,range,_ in
-            if !mine,let font=attributes[.font] as? NSFont,NSFontManager.shared.traits(of:font).contains(.fixedPitchFontMask) {
-                text.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.foregroundColor:dark ? NSColor(srgbRed:0.96,green:0.68,blue:0.36,alpha:1) : NSColor(srgbRed:0.76,green:0.32,blue:0.09,alpha:1),.backgroundColor:NSColor.labelColor.withAlphaComponent(0.1)],range:range)
-            }
-            if attributes[.link] != nil { text.addAttributes([.underlineStyle:NSUnderlineStyle.single.rawValue,.foregroundColor:mine ? UserBubblePalette(dark:dark,pending:message.pending).link.nsColor : palette.link.nsColor],range:range) }
-        }
-        if streaming {CardText.uniformSize(text)}
-        if let query=searchHighlight,message.key==searchHighlightThread {for range in WorkspaceSearch.highlights(text.string,query:query) {text.addAttributes([.backgroundColor:NSColor.yellow,.foregroundColor:NSColor.black],range:NSRange(range,in:text.string))}}
-        var checks:[Int:(line:Int,original:Bool)]=[:]
-        if !streaming && !message.pending {
-            var offset=0,index=0
-            for character in text.string {
-                let length=String(character).utf16.count
-                if character=="☐" || character=="☑" {
-                    let original=character=="☑";checks[offset]=(index,original)
-                    text.replaceCharacters(in:NSRange(location:offset,length:length),with:controller.model.check(message.id,line:index,original:original,body:message.text) ? "☑":"☐")
-                    text.addAttribute(.link,value:URL(string:"hejo-check://toggle/\(offset)")!,range:NSRange(location:offset,length:1))
+        let input=PostBodyInput(id:message.id,original:message.text,shown:shown,mine:mine,pending:message.pending,streaming:streaming,dark:dark,
+            nameColor:palette.name.nsColor,linkColor:palette.link.nsColor,edge:edge,appearance:ChatAppearance.revision,
+            highlight:message.key==searchHighlightThread ? searchHighlight:nil)
+        let rendered:PostBody
+        if let cached=postBodies[message.id],cached.input==input,cached.checks.allSatisfy({offset,check in
+            controller.model.check(message.id,line:check.line,original:check.original,body:message.text)==cached.checkValues[offset]
+        }) {rendered=cached}
+        else {
+            let body=CardText.fittedRules(mine ? shown:shown.trimmingCharacters(in:.newlines)),stripped=TextLayout.strip(body)
+            #if HEJO_PERF_TESTING
+            HejoSmoothProbe.bodies[message.id, default: 0] += 1
+            #endif
+            let text=NSMutableAttributedString(attributedString:CardText.linkifiedNative(MessageFormat.renderNative(mine ? body : stripped.source,bodySize:ChatMetrics.bodyFont)))
+            let all=NSRange(location:0,length:text.length), paragraph=NSMutableParagraphStyle(); paragraph.lineSpacing=mine ? 0 : 2
+            text.addAttribute(.paragraphStyle,value:paragraph,range:all)
+            if mine {
+                text.enumerateAttributes(in:all) { attributes,range,_ in
+                    if attributes[NSAttributedString.Key("hejo.explicitColor")]==nil {text.addAttribute(.foregroundColor,value:UserBubblePalette(dark:dark,pending:message.pending).foreground.nsColor,range:range)}
                 }
-                index+=1;offset+=length
             }
+            else { TextLayout.apply(to:text,lines:stripped.lines,bar:edge,lineSpacing:2) }
+            text.enumerateAttributes(in:NSRange(location:0,length:text.length)) { attributes,range,_ in
+                if !mine,let font=attributes[.font] as? NSFont,NSFontManager.shared.traits(of:font).contains(.fixedPitchFontMask) {
+                    text.addAttributes([.font:NSFont.monospacedSystemFont(ofSize:13,weight:.regular),.foregroundColor:dark ? NSColor(srgbRed:0.96,green:0.68,blue:0.36,alpha:1) : NSColor(srgbRed:0.76,green:0.32,blue:0.09,alpha:1),.backgroundColor:NSColor.labelColor.withAlphaComponent(0.1)],range:range)
+                }
+                if attributes[.link] != nil { text.addAttributes([.underlineStyle:NSUnderlineStyle.single.rawValue,.foregroundColor:mine ? UserBubblePalette(dark:dark,pending:message.pending).link.nsColor : palette.link.nsColor],range:range) }
+            }
+            if streaming {CardText.uniformSize(text)}
+            if let query=searchHighlight,message.key==searchHighlightThread {for range in WorkspaceSearch.highlights(text.string,query:query) {text.addAttributes([.backgroundColor:NSColor.yellow,.foregroundColor:NSColor.black],range:NSRange(range,in:text.string))}}
+            var checks:[Int:(line:Int,original:Bool)]=[:],checkValues:[Int:Bool]=[:]
+            if !streaming && !message.pending {
+                var offset=0,index=0
+                for character in text.string {
+                    let length=String(character).utf16.count
+                    if character=="☐" || character=="☑" {
+                        let original=character=="☑";checks[offset]=(index,original)
+                        let checked=controller.model.check(message.id,line:index,original:original,body:message.text);checkValues[offset]=checked
+                        text.replaceCharacters(in:NSRange(location:offset,length:length),with:checked ? "☑":"☐")
+                        text.addAttribute(.link,value:URL(string:"hejo-check://toggle/\(offset)")!,range:NSRange(location:offset,length:1))
+                    }
+                    index+=1;offset+=length
+                }
+            }
+            rendered=PostBody(input:input,text:NSAttributedString(attributedString:text),checks:checks,checkValues:checkValues)
+            if postBodies[message.id]==nil {
+                if postBodies.count>=Self.postBodyCapacity {postBodies.removeValue(forKey:postBodyOrder.removeFirst())}
+                postBodyOrder.append(message.id)
+            }
+            postBodies[message.id]=rendered
         }
+        let text=rendered.text,checks=rendered.checks
         #if HEJO_PERF_TESTING
-        HejoSmoothProbe.identify(text, id: message.id)
+        HejoSmoothProbe.identify(text,id:message.id)
         #endif
         var post=NativeThreadCard.Post(id:message.id,mine:mine,text:text,speaker:mine ? "나" : controller.model.name(message.speaker),time:message.pending ? "보내는 중":displayTime(message.timestamp),avatar:controller.avatar(message.speaker),nameColor:mine ? .labelColor:palette.name.nsColor,
             conversational:conversational && !mine && !streaming && message.files.isEmpty && ThreadAppearance.isConversational(message.text),pending:message.pending,streaming:streaming,
