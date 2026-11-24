@@ -229,11 +229,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     return values(left).isEqual(to:values(right))
 }
 
-/// AT-SM-02: new View, empty body cache, same model and presentation inputs; compare actual layouts.
-@MainActor private func smoothInvalidation(_ frames: [[String: Any]]) throws {
-    let f = try SmoothFixture(frames); defer { f.dispose(); ChatAppearance.bind(nil) }
-    ChatAppearance.bind(f.store)
-    func compare(_ label: String) throws {
+@MainActor private func smoothCompare(_ f:SmoothFixture,_ label:String) throws {
         f.view.refresh(); f.layout()
         let onChange=f.controller.onChange,onReveal=f.controller.onRevealThread,key=f.controller.model.selected,home=f.controller.model.isHome,compose=f.controller.composeKey
         let fresh=ConversationView(controller:f.controller,clipboardArea:f.directory.appendingPathComponent("reference"),islandModel:IslandModel(clock:{Date(timeIntervalSince1970:1_767_232_800)}))
@@ -252,11 +248,17 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
             for (x,y) in zip(left.placed,right.placed) {
                 try check(x.frame==y.frame && x.text==y.text,"AT-SM-02 post position " + label + left.content.id)
                 if case .post(let first)=x.piece,case .post(let second)=y.piece {
-                    try check(first.id==second.id && smoothAttributedEqual(first.text,second.text),"AT-SM-02 body/attributes " + label + first.id)
+                    try check(first.id==second.id && first.mine==second.mine && first.pending==second.pending && first.streaming==second.streaming && first.time==second.time && first.speaker==second.speaker && first.foldTitle==second.foldTitle && first.nameColor==second.nameColor && smoothAttributedEqual(first.text,second.text),"AT-SM-02 body/attributes " + label + first.id)
                 }
             }
         }
     }
+
+/// AT-SM-02: new View, empty body cache, same model and presentation inputs; compare actual layouts.
+@MainActor private func smoothInvalidation(_ frames: [[String: Any]]) async throws {
+    let f = try SmoothFixture(frames); defer { f.dispose(); ChatAppearance.bind(nil) }
+    ChatAppearance.bind(f.store)
+    func compare(_ label:String)throws {try smoothCompare(f,label)}
     let id=smoothMessage(0,99,3)
     try f.edit(id,"☐ 바꾼 글\n"+String(repeating:"긴 합성 답글\n",count:35),final:true);try compare("edit")
     if let post=smoothPosts(f.view).first(where:{$0.id==id}),post.foldTitle != nil {post.fold();try compare("long unfold")}
@@ -281,31 +283,37 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     f.view.chooseEmployee("fixture-1");try compare("other room")
     f.view.chooseEmployee("fixture-0");try compare("return room")
     try f.edit(id,"같은 식별자의 다른 본문",final:true);try compare("same id")
-    f.sequence+=1;f.controller.receive(["v":1,"type":"delete","seq":f.sequence,"msg_id":id]);try compare("delete")
+    f.sequence+=1;let deletion:[String:Any]=["v":1,"type":"delete","seq":f.sequence,"msg_id":id]
+    try f.store.append(deletion);f.controller.receive(deletion);try compare("delete")
+    _=try await f.controller.client.receive(frames[0])
+    _=try await f.controller.client.receive(["v":1,"type":"sync_done","through":f.store.settings.applied,"more":false])
+    f.view.chooseEmployee("fixture-0");f.layout()
+    let before=f.view.history.contents.filter{!$0.id.hasPrefix("line:")}.count
+    var clicked=false
     if let older=f.view.history.contents.first(where:{$0.id=="line:older"}) {
-        for piece in older.top {if case .accessory(_,_,let make)=piece,let button=homeDescendants(make(),NSButton.self).first {button.performClick(nil)}}
+        for piece in older.top {if case .accessory(_,_,let make)=piece,let button=homeDescendants(make(),FileChip.self).first {
+            try check(button.isEnabled,"AT-SM-02 older control enabled");button.invoke?();clicked=true
+        }}
     }
-    // Revealing an old thread exercises the same 50-row presentation boundary without private mutation.
-    f.view.openFromBubble(smoothThread(0,0));try compare("older than 50")
+    f.layout()
+    try check(clicked && f.view.history.contents.filter{!$0.id.hasPrefix("line:")}.count>before,"AT-SM-02 actual older button expands window")
+    try compare("older button")
     for room in 0..<8 {f.view.chooseEmployee("fixture-\(room)");try compare("capacity room \(room)")}
     try check(f.view.smoothBodyCacheCount<=ConversationView.smoothBodyCacheCapacity && NativeThreadCard.smoothMeasurementCount<=NativeThreadCard.smoothMeasurementCapacity,"AT-SM-02 cache capacities")
-    // Pending is a display input. Exercise the actual post renderer without introducing any transport.
-    if var message=f.controller.model.messages[smoothMessage(7,99,0)] {
-        message.role="owner"
-        for pending in [true,false] {
-            message.pending=pending
-            let old=f.view.smoothPostPieces(message)
-            let onChange=f.controller.onChange,onReveal=f.controller.onRevealThread
-            let reference=ConversationView(controller:f.controller,clipboardArea:f.directory.appendingPathComponent("pending-reference"))
-            let fresh=reference.smoothPostPieces(message)
-            f.controller.onChange=onChange;f.controller.onRevealThread=onReveal
-            if case .post(let a)=old[0],case .post(let b)=fresh[0] {try check(smoothAttributedEqual(a.text,b.text) && a.pending==b.pending,"AT-SM-02 pending to sent")}
-        }
-    }
-    // Independent small model boundaries, still real Views.
+    // Populate the actual optimistic dictionary, then deliver its acknowledgement; no send API/socket.
+    f.view.chooseEmployee("fixture-7");f.view.openFromBubble(smoothThread(7,99))
+    let pendingID=f.controller.smoothStagePending(smoothThread(7,99),text:"무송신 합성 전이 카드")
+    try check(smoothPosts(f.view).contains{$0.pending},"AT-SM-02 actual pending card exists")
+    try compare("pending whole card")
+    f.sequence+=1
+    let ack:[String:Any]=["v":1,"type":"message","seq":f.sequence,"msg_id":smoothUUID(990002),"client_msg_id":pendingID,"employee":"fixture-7","thread":smoothThread(7,99).thread,"role":"owner","text":"무송신 합성 전이 카드","files":[],"buttons":[],"ts":"2026-01-01T02:00:00Z"]
+    try f.store.append(ack);f.controller.receive(ack);f.layout()
+    try check(!smoothPosts(f.view).contains{$0.pending} && smoothPosts(f.view).contains{$0.id==smoothUUID(990002)},"AT-SM-02 actual ack replaces pending card")
+    try compare("ack whole card")
     for count in [0,1] {
-        let small = [frames[0]] + Array(frames.dropFirst().prefix(count))
-        let tiny=try SmoothFixture(small);tiny.view.refresh();tiny.layout();tiny.dispose()
+        let small=[frames[0]]+Array(frames.dropFirst().prefix(count))
+        let tiny=try SmoothFixture(small);defer{tiny.dispose()}
+        tiny.view.chooseEmployee("fixture-0");try smoothCompare(tiny,"small room \(count)")
     }
     roster.removeAll()
     print("AT-SM-02 PASS")
@@ -366,6 +374,9 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     try frame("final/buttons/checklist",["type":"edit","msg_id":post,"text":"승인해 주세요. 내일 시험 일정","final":true,"buttons":[["id":"approve","label":"승인","kind":"approve","style":"normal"]],"checklist":["items":["합성"],"selected":[],"can_skip":true]])
     try frame("state answered",["type":"state","msg_id":post,"reply_state":"answered"])
     try frame("state open",["type":"state","msg_id":post,"reply_state":"open"])
+    try frame("owner button answer",["type":"message","msg_id":smoothUUID(990003),"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"owner","text":"승인","answer_to":post,"files":[],"buttons":[],"ts":"2026-01-01T01:00:00Z"])
+    try frame("group create",["type":"room","room":["id":"fixture-group","title":"합성 방","members":["fixture-0"],"lead":"fixture-0"]])
+    try frame("group archive",["type":"room","room":["id":"fixture-group","title":"합성 방","members":["fixture-0"],"lead":"fixture-0","archived":true]])
     try step("confirm"){try $0.controller.model.memberState.set(["confirm:"+post:"1"])}
     try step("unconfirm"){try $0.controller.model.memberState.set(["confirm:"+post:nil])}
     try step("read"){$0.controller.model.markNoticeRead(smoothThread(0,0))}
@@ -379,7 +390,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
         try step("time \(delta)"){fixture in fixture.controller.clock={ThreadTools.date("2026-01-01T00:00:01Z").addingTimeInterval(delta)}}
     }
     try frame("delete",["type":"delete","msg_id":post])
-    try frame("same id new content",["type":"message","msg_id":post,"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"employee","text":"새 내용","files":[],"buttons":[],"ts":"2026-01-01T00:00:01Z"])
+    try frame("same id new content",["type":"message","msg_id":post,"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"employee","text":"새 내용","files":[],"buttons":[],"ts":"2026-01-01T02:00:01Z"])
     try step("roster"){$0.controller.receive(["type":"roster","employees":[["id":"fixture-0","name":"바뀐 시험 직원","aliases":[]]]])}
     try frame("delete thread",["type":"delete","scope":"thread","room":"fixture-0","thread":smoothThread(0,0).thread])
     try check(live.controller.model.timeline(smoothThread(0,0)).isEmpty,"AT-SM-10 delete to empty")
@@ -398,6 +409,104 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     print("AT-SM-10 PASS");fflush(stdout)
 }
 
+@MainActor private func smoothMutations(_ frames:[[String:Any]],output:URL)throws {
+    defer{HejoSmoothProbe.mutation="";ChatAppearance.bind(nil)}
+    var rows:[[String:Any]]=[]
+    let fields=["id","key","role","text","files","buttons","replyState","streaming","finalized","seq","latestSeq","timestamp","clientMessageID","checklist","branchFrom","employee","answerTo","pending","confirmed"]
+    for field in fields {
+        HejoSmoothProbe.mutation=""
+        var seed=frames[1];seed["role"]="employee";seed["reply_state"]="open";seed["text"]="승인해 주세요. 내일 합성 일정";seed["buttons"]=[]
+        let f=try SmoothFixture([frames[0],seed]);defer{f.dispose()}
+        let model=f.controller.model,key=smoothThread(0,0),id=smoothMessage(0,0,0)
+        let old=model.assessment(key);var changed=model.messages[id]!
+        switch field {
+        case "id":changed.id="changed-id"
+        case "key":changed.key.thread=smoothUUID(990004)
+        case "role":changed.role="owner"
+        case "text":changed.text="다른 승인 요청"
+        case "files":changed.files=[MessageFile(fileID:"fake-file",name:"fixture.txt",mime:"text/plain",size:1)]
+        case "buttons":changed.buttons=[MessageButton(id:"fake-button",label:"확인",kind:"reply",style:"normal")]
+        case "replyState":changed.replyState="answered"
+        case "streaming":changed.streaming=true
+        case "finalized":changed.finalized=true
+        case "seq":changed.seq=2
+        case "latestSeq":changed.latestSeq=2
+        case "timestamp":changed.timestamp="2026-01-02T00:00:00Z"
+        case "clientMessageID":changed.clientMessageID="fake-client"
+        case "checklist":changed.checklist=ReplyChecklist(items:["합성"],selected:[],canSkip:true)
+        case "branchFrom":changed.branchFrom="fake-branch"
+        case "employee":changed.employee="fixture-1"
+        case "answerTo":changed.answerTo="fake-answer"
+        case "pending":changed.pending=true
+        default:break
+        }
+        HejoSmoothProbe.mutation="assessment."+field
+        if field=="confirmed" {try model.memberState.set(["confirm:"+id:"1"])}
+        else {model.smoothReplace(id,with:changed)}
+        let a=model.assessment(key),lines=model.timeline(key),b=ThreadAssessment.assess(lines,confirmed:Set(lines.filter{model.confirmed($0.id)}.map(\.id)))
+        let equal=a.request==b.request && a.pending==b.pending && a.buttons==b.buttons && a.working==b.working && a.settled==b.settled && a.approved==b.approved
+        rows.append(["input":"assessment."+field,"detected":!equal,"reference_changed":old.request != b.request || old.pending != b.pending || old.buttons != b.buttons || old.working != b.working || old.settled != b.settled || old.approved != b.approved])
+    }
+    for field in ["text","timestamp","role","pending","events"] {
+        HejoSmoothProbe.mutation=""
+        var seed=frames[1];seed["role"]="employee";seed["text"]="내일 합성 일정"
+        let f=try SmoothFixture([frames[0],seed]);defer{f.dispose()}
+        let date=ThreadTools.date("2026-01-02T12:00:00Z"),event=CalendarEntry(identifier:"fake",calendarID:"fake",title:"합성 일정",start:date,end:date.addingTimeInterval(3600))
+        f.controller.calendarEvents=[event]
+        var message=f.controller.model.messages[smoothMessage(0,0,0)]!
+        _=f.controller.calendarActions(for:message)
+        HejoSmoothProbe.mutation="calendar."+field
+        switch field {case "text":message.text="언급 없음";case "timestamp":message.timestamp="2026-02-01T00:00:00Z";case "role":message.role="owner";case "pending":message.pending=true;case "events":f.controller.calendarEvents=[];default:break}
+        let a=f.controller.calendarActions(for:message)
+        let b:[BubbleReveal.Action]=message.role=="owner" || message.pending ? []:BubbleReveal.Action.content(message.text,events:f.controller.calendarEvents,at:ThreadTools.date(message.timestamp)).filter(\.isCalendar)
+        rows.append(["input":"calendar."+field,"detected":a != b])
+    }
+    for field in ["original","shown","mine","pending","streaming","dark","appearance","highlight","checks","id","nameColor","linkColor","edge"] {
+        HejoSmoothProbe.mutation=""
+        var seed=frames[1];seed["role"] = field=="pending" ? "owner":"employee";seed["text"]="☐ 확인\n> 인용\n**승인해 주세요**\n[합성 링크](https://example.invalid/fixture)\n```swift\nlet x = 1\n```"
+        let f=try SmoothFixture([frames[0],seed]);defer{f.dispose()}
+        ChatAppearance.bind(f.store)
+        var message=f.controller.model.messages[smoothMessage(0,0,0)]!
+        if field=="shown" {
+            f.view.reduceMotion={false}
+            try f.edit(message.id,String(repeating:"흘러오는 합성 답변\n",count:12),final:false)
+            message=f.controller.model.messages[message.id]!
+        }
+        var edge:NSColor?=f.controller.avatar(message.speaker).color
+        let initial=f.view.smoothPostPieces(message,edge:edge)
+        f.controller.onChange=nil;f.controller.onRevealThread=nil
+        HejoSmoothProbe.mutation="body."+field
+        switch field {
+        case "original":message.text="☐ 달라진 본문"
+        case "shown":f.time+=0.2
+        case "edge":edge = .red
+        case "mine":message.role="owner"
+        case "pending":message.pending=true
+        case "streaming":message.streaming=true
+        case "dark":f.view.appearance=NSAppearance(named:.darkAqua)
+        case "appearance":try ChatAppearance.change(fontSize:18)
+        case "highlight":f.view.smoothHighlight("승인",key:message.key)
+        case "checks":f.controller.model.toggleCheck(message.id,line:0,original:false,body:message.text)
+        case "id":message.id=smoothUUID(999999)
+        default:break
+        }
+        let a=f.view.smoothPostPieces(message,edge:edge)
+        let onChange=f.controller.onChange,onReveal=f.controller.onRevealThread
+        let reference=ConversationView(controller:f.controller,clipboardArea:f.directory.appendingPathComponent("mutation-reference"))
+        reference.appearance=f.view.appearance;reference.smoothCopyInputs(from:f.view)
+        reference.smoothClearBodies()
+        let b=reference.smoothPostPieces(message,edge:edge)
+        f.controller.onChange=onChange;f.controller.onRevealThread=onReveal
+        var detected=false
+        if case .post(let x)=a[0],case .post(let y)=b[0] {detected = !smoothAttributedEqual(x.text,y.text)}
+        var changed=false
+        if case .post(let x)=initial[0],case .post(let y)=b[0] {changed = !smoothAttributedEqual(x.text,y.text)}
+        rows.append(["input":"body."+field,"detected":detected,"reference_changed":changed])
+    }
+    try smoothWrite(rows,output.appendingPathComponent("mutations.json"))
+    print("HEJO_SMOOTH_MUTATIONS_RECORDED");fflush(stdout)
+}
+
 @MainActor func hejoSmooth(mode: String, output: URL, resources: URL) async throws {
     guard ProcessInfo.processInfo.environment["HERMES_HOME"]?.contains("hejo-sm-") == true else { throw TestFailure.assertion("SM requires isolated HERMES_HOME") }
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -405,8 +514,10 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     let frames = smoothFrames(), data = try JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys])
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
+    if mode == "mutations" {try smoothMutations(frames,output:output);return}
+    if mode == "cards" {try await smoothInvalidation(frames);return}
     if mode == "derived" {try smoothDerived(frames,output:output);return}
-    if mode == "cache" || mode == "check" { try smoothReuse(frames); try smoothInvalidation(frames) }
+    if mode == "cache" || mode == "check" { try smoothReuse(frames); try await smoothInvalidation(frames) }
     _ = try smoothMeasure(frames, output: output)
     try smoothStream(frames, output: output, checking: mode != "baseline")
     if mode != "cache" { try await smoothTransitions(frames, output: output, resources: resources, checking: mode != "baseline") }

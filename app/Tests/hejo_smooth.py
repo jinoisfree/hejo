@@ -56,7 +56,7 @@ def compare(output, baseline):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["baseline", "cache", "check", "derived"])
+    p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "mutations"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
     args = p.parse_args()
@@ -86,7 +86,7 @@ def main():
         print(json.dumps(summary, ensure_ascii=False))
     if code or timed_out:
         raise RuntimeError("AppKit probe failed; see run.log and execution.json")
-    if args.mode == "derived":
+    if args.mode in {"derived","cards","mutations"}:
         print("HEJO_SMOOTH_DERIVED_OK"); return
     if args.mode != "baseline":
         compare(output, baseline)

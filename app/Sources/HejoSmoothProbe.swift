@@ -3,6 +3,7 @@ import AppKit
 
 /// Test-only observations of production rendering and the actual transition timer.
 enum HejoSmoothProbe {
+    static var mutation=""
     static var bodies: [String: Int] = [:]
     static var thinking:[String:Int]=[:],times:[String:Int]=[:]
     static var assessments: [String:Int] = [:]

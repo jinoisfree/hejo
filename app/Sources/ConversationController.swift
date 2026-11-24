@@ -125,13 +125,19 @@ struct ConversationFailedSend: Identifiable {
     let model: ConversationModel
     let files: GateHTTP
     var calendarEvents: [CalendarEntry] = [] { didSet {
-        if oldValue != calendarEvents {calendarValues=[:];calendarOrder=[]}
+        if oldValue != calendarEvents {
+            #if HEJO_PERF_TESTING
+            if HejoSmoothProbe.mutation != "calendar.events" {calendarValues=[:];calendarOrder=[]}
+            #else
+            calendarValues=[:];calendarOrder=[]
+            #endif
+        }
         notifyChange()
     } }
     private struct CalendarInput:Equatable {
-        let text:String, timestamp:String, role:String
-        let pending:Bool
-        let calendar:Calendar
+        var text:String, timestamp:String, role:String
+        var pending:Bool
+        var calendar:Calendar
     }
     private struct CalendarValue {let input:CalendarInput;let result:[BubbleReveal.Action]}
     private static let calendarCapacity=2048
@@ -140,10 +146,33 @@ struct ConversationFailedSend: Identifiable {
     #if HEJO_PERF_TESTING
     var smoothCalendarKeys:Set<String> {Set(calendarValues.keys)}
     var smoothCalendarCapacity:Int {Self.calendarCapacity}
+    /// Exercise the real optimistic projection and acknowledgement path without a socket/send.
+    func smoothStagePending(_ key:ConversationKey,text:String)->String {
+        let id=UUID().uuidString.lowercased()
+        pending[id]=PendingSend(key:key,draft:ConversationDraft(text:text),bubble:false,workspace:replicaAddress,shown:model.selectionIdentity,newPost:false,at:clock(),revision:composeRevision,place:key)
+        notifyChange();return id
+    }
     #endif
+    private func calendarMatches(_ left:CalendarInput,_ right:CalendarInput)->Bool {
+        #if HEJO_PERF_TESTING
+        if HejoSmoothProbe.mutation.isEmpty {return left==right}
+        var compared=left
+        switch HejoSmoothProbe.mutation {
+        case "calendar.text":compared.text=right.text
+        case "calendar.timestamp":compared.timestamp=right.timestamp
+        case "calendar.role":compared.role=right.role
+        case "calendar.pending":compared.pending=right.pending
+        case "calendar.calendar":compared.calendar=right.calendar
+        default:break
+        }
+        return compared==right
+        #else
+        return left==right
+        #endif
+    }
     func calendarActions(for message: ConversationMessage) -> [BubbleReveal.Action] {
         let input=CalendarInput(text:message.text,timestamp:message.timestamp,role:message.role,pending:message.pending,calendar:.current)
-        if let cached=calendarValues[message.id],cached.input==input {return cached.result}
+        if let cached=calendarValues[message.id],calendarMatches(input,cached.input) {return cached.result}
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.calendars[message.id,default:0]+=1
         #endif
