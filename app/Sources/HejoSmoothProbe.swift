@@ -5,6 +5,11 @@ import AppKit
 enum HejoSmoothProbe {
     static var memberMerges=0
     static var assessmentInputs:[String:Int]=[:]
+    static let profiling=ProcessInfo.processInfo.environment["HEJO_TRANSITION_PROFILE"]=="1"
+    static var events:[[String:Any]]=[]
+    static func event(_ name:String,_ start:Double,_ end:Double=ProcessInfo.processInfo.systemUptime) {
+        if profiling {events.append(["name":name,"start":start,"end":end])}
+    }
     static var bodies: [String: Int] = [:]
     static var thinking:[String:Int]=[:],times:[String:Int]=[:]
     static var assessments: [String:Int] = [:]

@@ -217,6 +217,10 @@ final class PetController: NSObject {
     func showChat(preparing: @escaping () -> Void) { setExpanded(true, preparing: preparing) }
     @objc func collapseChat() { setExpanded(false) }
     private func setExpanded(_ expanded: Bool, preparing: (() -> Void)? = nil) {
+        #if HEJO_PERF_TESTING
+        let profStart=ProcessInfo.processInfo.systemUptime
+        defer {HejoSmoothProbe.event("setExpanded",profStart)}
+        #endif
         guard expanded || canCollapse(), web?.presenting != true,
               expanded != chatExpanded, let old=placementTarget else {
             if let preparing {
@@ -274,7 +278,15 @@ final class PetController: NSObject {
         HejoSmoothProbe.beginTransition()
         #endif
         let t=Timer(timeInterval:1.0/60,repeats:true){[weak self] _ in ThreeTapDiagnostics.firstTick(); self?.stepTransition()}
-        timer=t;RunLoop.main.add(t,forMode:.common);show();ThreeTapDiagnostics.mark("transition_setup_end")
+        timer=t;RunLoop.main.add(t,forMode:.common)
+        #if HEJO_PERF_TESTING
+        let profShow=ProcessInfo.processInfo.systemUptime
+        #endif
+        show()
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.event("show_after_timer",profShow)
+        #endif
+        ThreeTapDiagnostics.mark("transition_setup_end")
         // Preserve the synchronous starting pose, then submit the first elapsed-time
         // frame without waiting for a 60 Hz timer. Ignore a superseded transition.
         DispatchQueue.main.async { [weak self, weak t] in
@@ -284,6 +296,10 @@ final class PetController: NSObject {
         }
     }
     func stepTransition(){
+        #if HEJO_PERF_TESTING
+        let profStep=ProcessInfo.processInfo.systemUptime
+        defer {HejoSmoothProbe.event("step",profStep)}
+        #endif
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.transitionSteps.append(ProcessInfo.processInfo.systemUptime)
         #endif
@@ -365,6 +381,10 @@ final class PetController: NSObject {
         if point==target.globalBubble.origin && size==target.globalBubble.size && !pet.widthCoverVisible {motionTimer?.invalidate();motionTimer=nil}
     }
     private func apply(_ p: PetPlacement) {
+        #if HEJO_PERF_TESTING
+        let profApply=ProcessInfo.processInfo.systemUptime
+        defer {HejoSmoothProbe.event("apply",profApply)}
+        #endif
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("placement_apply", span) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
