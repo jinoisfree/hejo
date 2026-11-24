@@ -387,6 +387,13 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
             let direct:[BubbleReveal.Action]=reference.role=="owner" || reference.pending ? []:BubbleReveal.Action.content(reference.text,events:b.controller.calendarEvents,at:ThreadTools.date(reference.timestamp)).filter(\.isCalendar)
             try check(a.controller.calendarActions(for:message)==direct && a.controller.calendarActions(for:message)==b.controller.calendarActions(for:reference),"AT-SM-10 calendar "+label+message.id)
         }
+        for post in smoothPosts(a.view) {
+            guard let message=x.messages[post.id] else{continue}
+            let parser=ISO8601DateFormatter();parser.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
+            let stamp=parser.date(from:message.timestamp) ?? ISO8601DateFormatter().date(from:message.timestamp)
+            let expected=message.pending ? "보내는 중":stamp.map{DateFormatter.localizedString(from:$0,dateStyle:.none,timeStyle:.short)} ?? ""
+            try check(post.time==expected,"AT-SM-10 display time "+label+message.id)
+        }
         try check(a.controller.drawerSnapshot.counts==b.controller.drawerSnapshot.counts,"AT-SM-10 drawer "+label)
     }
     func step(_ label:String,_ operation:@escaping(SmoothFixture)throws->Void)throws {
@@ -402,6 +409,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     let post=smoothMessage(0,0,3),root=smoothMessage(0,0,0)
     try step("empty room"){$0.view.chooseEmployee("fixture-7")}
     try step("return"){$0.view.chooseEmployee("fixture-0")}
+    try frame("thinking prefix",["type":"edit","msg_id":post,"text":"◐ 생각 중…\n합성 단계","final":false])
     try frame("stream",["type":"edit","msg_id":post,"text":"승인해 주세요. 내일 시험 일정","final":false])
     try frame("final/buttons/checklist",["type":"edit","msg_id":post,"text":"승인해 주세요. 내일 시험 일정","final":true,"buttons":[["id":"approve","label":"승인","kind":"approve","style":"normal"]],"checklist":["items":["합성"],"selected":[],"can_skip":true]])
     try frame("state answered",["type":"state","msg_id":post,"reply_state":"answered"])
@@ -423,6 +431,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     }
     try frame("delete",["type":"delete","msg_id":post])
     try frame("same id new content",["type":"message","msg_id":post,"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"employee","text":"새 내용","files":[],"buttons":[],"ts":"2026-01-01T02:00:01Z"])
+    try frame("same id timestamp update",["type":"message","msg_id":post,"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"employee","text":"바뀐 본문과 시각","files":[],"buttons":[],"ts":"2026-01-01T03:00:01Z"])
     try step("roster"){$0.controller.receive(["type":"roster","employees":[["id":"fixture-0","name":"바뀐 시험 직원","aliases":[]]]])}
     try frame("delete thread",["type":"delete","scope":"thread","room":"fixture-0","thread":smoothThread(0,0).thread])
     try check(live.controller.model.timeline(smoothThread(0,0)).isEmpty,"AT-SM-10 delete to empty")
@@ -437,6 +446,18 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     try check(f.controller.model.smoothAssessmentKeys.count<=f.controller.model.smoothAssessmentCapacity && !f.controller.model.smoothAssessmentKeys.contains{$0.employee=="fixture-0"},"AT-SM-10 assessment removal/cap")
     try check(f.controller.model.smoothThinkingKeys.count<=f.controller.model.smoothThinkingCapacity && f.controller.model.smoothThinkingKeys.allSatisfy{f.controller.model.messages[$0] != nil},"AT-SM-10 thinking removal/cap")
     try check(f.controller.smoothCalendarKeys.count<=f.controller.smoothCalendarCapacity && f.controller.smoothCalendarKeys.allSatisfy{f.controller.model.messages[$0] != nil},"AT-SM-10 calendar removal/cap")
+    // An actual alert (no owner root/request) must change at the exact 24-hour boundary.
+    var alert=frames[1];alert["role"]="employee";alert["text"]="합성 새 소식";alert["reply_state"]=NSNull()
+    var alertEdges:[[String:Any]]=[]
+    for delta in [-1.0,86399,86400,86401] {
+        let edge=try SmoothFixture([frames[0],alert]);defer{edge.dispose()}
+        let stamp=ThreadTools.date(alert["ts"] as! String)
+        edge.controller.clock={stamp.addingTimeInterval(delta)}
+        let present=edge.controller.model.notices("fixture-0").filter{!$0.questions}.flatMap(\.messages).contains(alert["msg_id"] as! String)
+        try check(present==(delta>=0 && delta<86400),"AT-SM-10 actual alert boundary \(delta)")
+        alertEdges.append(["delta":delta,"present":present])
+    }
+    try smoothWrite(alertEdges,output.appendingPathComponent("alert-boundaries.json"))
     try smoothWrite(["pass":true,"changes":labels,"unchanged_assessments":0,"unchanged_calendars":0],output.appendingPathComponent("derived.json"))
     print("AT-SM-10 PASS");fflush(stdout)
 }
