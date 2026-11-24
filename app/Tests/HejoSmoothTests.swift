@@ -42,6 +42,7 @@ private func smoothFrames() -> [[String: Any]] {
         controller = try testConversation(client: GateClient(store: store, credentials: MemoryCredentials()))
         controller.stop(); controller.clock = { Date(timeIntervalSince1970: 1_767_232_800) }
         for frame in frames { if frame["seq"] is Int { try store.append(frame) }; controller.receive(frame) }
+        sequence=controller.model.applied
         controller.model.select(smoothThread(0, 99), notify: false, markRead: false)
         view = ConversationView(controller: controller, clipboardArea: directory.appendingPathComponent("clipboard"),
             islandModel: IslandModel(clock: { Date(timeIntervalSince1970: 1_767_232_800) }))
@@ -85,7 +86,7 @@ private func smoothFrames() -> [[String: Any]] {
             let start = ProcessInfo.processInfo.systemUptime
             try action(); f.layout()
             times[name] = ProcessInfo.processInfo.systemUptime - start
-            counters[name] = ["bodies": HejoSmoothProbe.bodies, "heights": HejoSmoothProbe.heights, "refreshes": HejoSmoothProbe.refreshes, "phases": HejoSmoothProbe.phases]
+            counters[name] = ["bodies": HejoSmoothProbe.bodies, "heights": HejoSmoothProbe.heights, "refreshes": HejoSmoothProbe.refreshes, "assessments": HejoSmoothProbe.assessments, "calendars": HejoSmoothProbe.calendars, "thinking":HejoSmoothProbe.thinking, "times":HejoSmoothProbe.times, "phases": HejoSmoothProbe.phases]
         }
         measure("select") { f.view.chooseThread(smoothThread(0, 95)) }
         try measure("pile_open") { try smoothPile(f.view, thread: smoothThread(0, 94).thread)() }
@@ -310,6 +311,93 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     print("AT-SM-02 PASS")
 }
 
+/// Independent replay plus direct pure-function references, including full returned messages.
+@MainActor private func smoothDerived(_ frames:[[String:Any]],output:URL) throws {
+    let f=try SmoothFixture(frames);defer{f.dispose()}
+    HejoSmoothProbe.reset();f.view.refresh();f.layout()
+    try check(HejoSmoothProbe.assessments.isEmpty && HejoSmoothProbe.calendars.isEmpty,"AT-SM-10 unchanged derivations")
+    let key=smoothThread(0,99),id=smoothUUID(990001)
+    f.sequence+=1
+    let added:[String:Any]=["v":1,"type":"message","seq":f.sequence,"msg_id":id,"employee":key.employee,"thread":key.thread,"role":"employee","text":"승인해 주세요. 내일 시험 일정","files":[],"buttons":[],"ts":"2026-01-01T12:00:00Z"]
+    HejoSmoothProbe.reset();try f.store.append(added);f.controller.receive(added);f.layout()
+    try check(HejoSmoothProbe.assessments==[key.readKey:1] && HejoSmoothProbe.calendars==[id:1],"AT-SM-10 one changed thread/post")
+    // Smaller boundary sequence, independent stores and Views; original workload remains frozen.
+    let seed=[frames[0]]+Array(frames.dropFirst().prefix(4))
+    let live=try SmoothFixture(seed);defer{live.dispose()}
+    var operations:[(SmoothFixture)throws->Void]=[],labels:[String]=[]
+    func same(_ a:ThreadAssessment.Result,_ b:ThreadAssessment.Result)->Bool {
+        a.request==b.request && a.pending==b.pending && a.buttons==b.buttons && a.working==b.working && a.settled==b.settled && a.approved==b.approved && a.color==b.color
+    }
+    func observe(_ a:SmoothFixture,_ b:SmoothFixture,_ label:String)throws {
+        a.view.refresh();a.layout();b.view.refresh();b.layout()
+        let x=a.controller.model,y=b.controller.model
+        try check(x.sidebar.items==y.sidebar.items,"AT-SM-10 sidebar "+label)
+        try check(x.sidebar.rows.map{$0.stableID}==y.sidebar.rows.map{$0.stableID},"AT-SM-10 row order "+label)
+        for room in x.rooms.map(\.id)+[HomeRoom.id] {
+            try check(x.notices(room)==y.notices(room),"AT-SM-10 notices "+label+room)
+            for thread in x.threads(employee:room) {
+                let lines=y.timeline(thread.key),direct=ThreadAssessment.assess(lines,confirmed:Set(lines.filter{y.confirmed($0.id)}.map(\.id)))
+                try check(same(x.assessment(thread.key),direct) && same(x.assessment(thread.key),y.assessment(thread.key)),"AT-SM-10 assessment "+label+thread.key.readKey)
+                try check(x.bell(thread.key)==y.bell(thread.key),"AT-SM-10 bell "+label)
+            }
+        }
+        for message in x.messages.values {
+            let reference=y.messages[message.id]!
+            try check(x.thinking(message)==ThreadTools.thinking(reference.text),"AT-SM-10 thinking "+label+message.id)
+            let direct:[BubbleReveal.Action]=reference.role=="owner" || reference.pending ? []:BubbleReveal.Action.content(reference.text,events:b.controller.calendarEvents,at:ThreadTools.date(reference.timestamp)).filter(\.isCalendar)
+            try check(a.controller.calendarActions(for:message)==direct && a.controller.calendarActions(for:message)==b.controller.calendarActions(for:reference),"AT-SM-10 calendar "+label+message.id)
+        }
+        try check(a.controller.drawerSnapshot.counts==b.controller.drawerSnapshot.counts,"AT-SM-10 drawer "+label)
+    }
+    func step(_ label:String,_ operation:@escaping(SmoothFixture)throws->Void)throws {
+        operations.append(operation);try operation(live)
+        let fresh=try SmoothFixture(seed);defer{fresh.dispose()}
+        fresh.controller.onChange=nil
+        for op in operations {try op(fresh)}
+        try observe(live,fresh,label);labels.append(label)
+    }
+    func frame(_ label:String,_ fields:[String:Any])throws {
+        try step(label){fixture in fixture.sequence+=1;var value=fields;value["v"]=1;value["seq"]=fixture.sequence;try fixture.store.append(value);fixture.controller.receive(value)}
+    }
+    let post=smoothMessage(0,0,3),root=smoothMessage(0,0,0)
+    try step("empty room"){$0.view.chooseEmployee("fixture-7")}
+    try step("return"){$0.view.chooseEmployee("fixture-0")}
+    try frame("stream",["type":"edit","msg_id":post,"text":"승인해 주세요. 내일 시험 일정","final":false])
+    try frame("final/buttons/checklist",["type":"edit","msg_id":post,"text":"승인해 주세요. 내일 시험 일정","final":true,"buttons":[["id":"approve","label":"승인","kind":"approve","style":"normal"]],"checklist":["items":["합성"],"selected":[],"can_skip":true]])
+    try frame("state answered",["type":"state","msg_id":post,"reply_state":"answered"])
+    try frame("state open",["type":"state","msg_id":post,"reply_state":"open"])
+    try step("confirm"){try $0.controller.model.memberState.set(["confirm:"+post:"1"])}
+    try step("unconfirm"){try $0.controller.model.memberState.set(["confirm:"+post:nil])}
+    try step("read"){$0.controller.model.markNoticeRead(smoothThread(0,0))}
+    try step("mute"){$0.controller.model.toggleMute("fixture-0")}
+    let date=ThreadTools.date("2026-01-02T12:00:00Z")
+    let event=CalendarEntry(identifier:"fixture-event",calendarID:"fixture-calendar",title:"시험 일정",start:date,end:date.addingTimeInterval(3600))
+    try step("calendar add"){$0.controller.calendarEvents=[event]}
+    try step("calendar change"){var value=event;value.title="다른 시험 일정";$0.controller.calendarEvents=[value]}
+    try step("calendar delete"){$0.controller.calendarEvents=[]}
+    for delta in [-1.0,86399,86400,86401] {
+        try step("time \(delta)"){fixture in fixture.controller.clock={ThreadTools.date("2026-01-01T00:00:01Z").addingTimeInterval(delta)}}
+    }
+    try frame("delete",["type":"delete","msg_id":post])
+    try frame("same id new content",["type":"message","msg_id":post,"employee":"fixture-0","thread":smoothThread(0,0).thread,"role":"employee","text":"새 내용","files":[],"buttons":[],"ts":"2026-01-01T00:00:01Z"])
+    try step("roster"){$0.controller.receive(["type":"roster","employees":[["id":"fixture-0","name":"바뀐 시험 직원","aliases":[]]]])}
+    try frame("delete thread",["type":"delete","scope":"thread","room":"fixture-0","thread":smoothThread(0,0).thread])
+    try check(live.controller.model.timeline(smoothThread(0,0)).isEmpty,"AT-SM-10 delete to empty")
+    try step("duplicate/reconnect replay"){fixture in
+        fixture.controller.receive(seed[0])
+        for value in seed.dropFirst() {fixture.controller.receive(value)}
+        fixture.controller.receive(["type":"sync_done","through":fixture.controller.model.applied,"more":false])
+    }
+    _=root
+    for room in 0..<8 {f.view.chooseEmployee("fixture-\(room)");f.layout()}
+    for thread in 0..<100 {f.sequence+=1;f.controller.receive(["type":"delete","seq":f.sequence,"scope":"thread","room":"fixture-0","thread":smoothThread(0,thread).thread])}
+    try check(f.controller.model.smoothAssessmentKeys.count<=f.controller.model.smoothAssessmentCapacity && !f.controller.model.smoothAssessmentKeys.contains{$0.employee=="fixture-0"},"AT-SM-10 assessment removal/cap")
+    try check(f.controller.model.smoothThinkingKeys.count<=f.controller.model.smoothThinkingCapacity && f.controller.model.smoothThinkingKeys.allSatisfy{f.controller.model.messages[$0] != nil},"AT-SM-10 thinking removal/cap")
+    try check(f.controller.smoothCalendarKeys.count<=f.controller.smoothCalendarCapacity && f.controller.smoothCalendarKeys.allSatisfy{f.controller.model.messages[$0] != nil},"AT-SM-10 calendar removal/cap")
+    try smoothWrite(["pass":true,"changes":labels,"unchanged_assessments":0,"unchanged_calendars":0],output.appendingPathComponent("derived.json"))
+    print("AT-SM-10 PASS");fflush(stdout)
+}
+
 @MainActor func hejoSmooth(mode: String, output: URL, resources: URL) async throws {
     guard ProcessInfo.processInfo.environment["HERMES_HOME"]?.contains("hejo-sm-") == true else { throw TestFailure.assertion("SM requires isolated HERMES_HOME") }
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -317,6 +405,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     let frames = smoothFrames(), data = try JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys])
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
+    if mode == "derived" {try smoothDerived(frames,output:output);return}
     if mode == "cache" || mode == "check" { try smoothReuse(frames); try smoothInvalidation(frames) }
     _ = try smoothMeasure(frames, output: output)
     try smoothStream(frames, output: output, checking: mode != "baseline")

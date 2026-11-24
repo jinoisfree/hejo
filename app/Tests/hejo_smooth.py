@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import statistics
+import shutil
 import subprocess
 import tempfile
 
@@ -55,7 +56,7 @@ def compare(output, baseline):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["baseline", "cache", "check"])
+    p.add_argument("mode", choices=["baseline", "cache", "check", "derived"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
     args = p.parse_args()
@@ -70,6 +71,8 @@ def main():
     hejo_perf.EVIDENCE.mkdir(parents=True, exist_ok=True)
     binary = hejo_perf.build(args.no_build)
     output.mkdir(parents=True)
+    shutil.copy2(hejo_perf.EVIDENCE / "build.json", output / "build.json")
+    shutil.copy2(binary, output / "tested-binary")
     with tempfile.TemporaryDirectory(prefix="hejo-sm-", dir="/tmp") as home:
         env = os.environ | {"HERMES_HOME": home, "TZ": "UTC", "HEJO_THREE_TAP_TRACE": ""}
         command = [str(binary), "--hejo-smooth", args.mode, str(output), str(REPO / "app/.build/hejo.app/Contents/Resources/Pet")]
@@ -83,6 +86,8 @@ def main():
         print(json.dumps(summary, ensure_ascii=False))
     if code or timed_out:
         raise RuntimeError("AppKit probe failed; see run.log and execution.json")
+    if args.mode == "derived":
+        print("HEJO_SMOOTH_DERIVED_OK"); return
     if args.mode != "baseline":
         compare(output, baseline)
         assert all(v["pass"] for k, v in summary.items() if k != "scroll_observation_only"), "AT-SM-05 budget missed"

@@ -4,6 +4,9 @@ import AppKit
 /// Test-only observations of production rendering and the actual transition timer.
 enum HejoSmoothProbe {
     static var bodies: [String: Int] = [:]
+    static var thinking:[String:Int]=[:],times:[String:Int]=[:]
+    static var assessments: [String:Int] = [:]
+    static var calendars: [String:Int] = [:]
     static var heights: [String: Int] = [:]
     static var bodyIDs: [ObjectIdentifier: (text: NSAttributedString, id: String)] = [:]
     static var refreshes = 0
@@ -15,7 +18,7 @@ enum HejoSmoothProbe {
     static var snapshot: (() -> Void)?
     static var started: (() -> Void)?
     static func reset() {
-        bodies = [:]; heights = [:]; bodyIDs = [:]; refreshes = 0; scrollStarts = 0; phases = [:]
+        bodies = [:]; heights = [:]; calendars = [:]; assessments = [:]; thinking=[:]; times=[:]; bodyIDs = [:]; refreshes = 0; scrollStarts = 0; phases = [:]
     }
     static func identify(_ text: NSAttributedString, id: String) { bodyIDs[ObjectIdentifier(text)] = (text, id) }
     static func measured(_ text: NSAttributedString) {

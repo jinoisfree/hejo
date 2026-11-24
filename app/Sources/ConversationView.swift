@@ -591,6 +591,8 @@ import UniformTypeIdentifiers
             var phase = ThreeTapDiagnostics.startSpan()
             if !controller.drawerOpen,drawerSelectedID != nil {drawerSelectedID=nil;highlightedMessageID=nil;highlightUntil=nil}
             let model=controller.model
+            displayTimes=displayTimes.filter{model.messages[$0.key] != nil}
+            displayTimeOrder.removeAll{displayTimes[$0]==nil}
             let themeDark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua;version.textColor=CardText.quiet(dark:themeDark)
             streamReveal.receive(Array(model.messages.values),now:motionTime());streamReveal.advance(now:motionTime(),immediately:reduceMotion())
             if streamReveal.pending && streamTimer==nil {streamTimer=Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true){[weak self] _ in
@@ -1015,13 +1017,13 @@ import UniformTypeIdentifiers
                 }))
             } else {
                 let since=messages.last(where:{$0.role=="owner"}).map{ThreadTools.date($0.timestamp)} ?? ThreadTools.date(root.timestamp)
-                let thinkers=Set(messages.filter{$0.role != "owner" && (ThreadTools.thinking($0.text) || $0.streaming)}.map(\.speaker))
+                let thinkers=Set(messages.filter{$0.role != "owner" && (controller.model.thinking($0) || $0.streaming)}.map(\.speaker))
                 let people=(model.typingPeople[thread.key] ?? [:]).keys.sorted()
                 for person in people where !thinkers.contains(person) {
                     if controller.interruptions[thread.key]==nil,let last=shown.last,last.role != "owner",last.speaker==person {continue}
                     answer.append(.accessory(id:thread.id+":typing:"+person,height:34,view:{[weak controller] in TypingBubbleView(name:model.name(person),avatar:controller?.avatar(person) ?? ProfileAvatar(),nameColor:controller?.palette(person,dark:dark).name.nsColor,activity:"답변을 준비하고 있습니다")}))
                 }
-                let activity=messages.last(where:{$0.role != "owner" && ThreadTools.thinking($0.text)})?.text.components(separatedBy:"\n").dropFirst().first ?? (messages.contains(where:{$0.streaming}) ? "답변을 작성하고 있습니다":"답변을 준비하고 있습니다")
+                let activity=messages.last(where:{$0.role != "owner" && controller.model.thinking($0)})?.text.components(separatedBy:"\n").dropFirst().first ?? (messages.contains(where:{$0.streaming}) ? "답변을 작성하고 있습니다":"답변을 준비하고 있습니다")
                 answer.append(.accessory(id:thread.id+":work",height:WorkingControlRow.height(activity,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-36),seconds:max(0,Int(controller.clock().timeIntervalSince(since)))),view:{ [weak self] in
                     let control=WorkingControlRow(since:since,activity:activity,clock:{self?.islandModel.now ?? Date()},animationTime:{self?.motionTime() ?? 0},reduceMotion:{self?.reduceMotion() ?? true},stop:{ [weak self] in Task {await self?.controller.stop(thread.key)} });control.button.isEnabled=self?.controller.canSend==true;control.alphaValue=self?.controller.canSend==true ? 1:0.4;return control
                 }))
@@ -1048,8 +1050,8 @@ import UniformTypeIdentifiers
     static let unavailableReply="정해진 버튼이 아니라 누를 수 없어요. 이 스레드에 글로 답해 주세요."
     private func postPieces(_ message:ConversationMessage,conversational:Bool,edge:NSColor?,extras:Bool=true,continuation:Bool=false)->[NativeThreadCard.Piece] {
         let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua, mine=message.role == "owner"
-        if !mine,continuation,ThreadTools.thinking(message.text) {return []}
-        if !mine,ThreadTools.thinking(message.text) {return [.accessory(id:message.id+":thinking",height:34,view:{[weak controller] in TypingBubbleView(name:controller?.model.name(message.speaker) ?? "",avatar:controller?.avatar(message.speaker) ?? ProfileAvatar(),nameColor:controller?.palette(message.speaker,dark:dark).name.nsColor,activity:message.text.components(separatedBy:"\n").dropFirst().first ?? "답변을 준비하고 있습니다")} )]}
+        if !mine,continuation,controller.model.thinking(message) {return []}
+        if !mine,controller.model.thinking(message) {return [.accessory(id:message.id+":thinking",height:34,view:{[weak controller] in TypingBubbleView(name:controller?.model.name(message.speaker) ?? "",avatar:controller?.avatar(message.speaker) ?? ProfileAvatar(),nameColor:controller?.palette(message.speaker,dark:dark).name.nsColor,activity:message.text.components(separatedBy:"\n").dropFirst().first ?? "답변을 준비하고 있습니다")} )]}
         let received=streamReveal.frame(message.id,now:motionTime(),immediately:reduceMotion()) ?? message.text
         let streaming=message.streaming || streamReveal.revealing(message.id)
         let foldable = !mine && !streaming && LongReply.needsFolding(message.text), folded=foldable && !expandedMessages.contains(message.id) && searchHighlightThread != message.key
@@ -1109,7 +1111,7 @@ import UniformTypeIdentifiers
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.identify(text,id:message.id)
         #endif
-        var post=NativeThreadCard.Post(id:message.id,mine:mine,text:text,speaker:mine ? "나" : controller.model.name(message.speaker),time:message.pending ? "보내는 중":displayTime(message.timestamp),avatar:controller.avatar(message.speaker),nameColor:mine ? .labelColor:palette.name.nsColor,
+        var post=NativeThreadCard.Post(id:message.id,mine:mine,text:text,speaker:mine ? "나" : controller.model.name(message.speaker),time:message.pending ? "보내는 중":displayTime(message),avatar:controller.avatar(message.speaker),nameColor:mine ? .labelColor:palette.name.nsColor,
             conversational:conversational && !mine && !streaming && message.files.isEmpty && ThreadAppearance.isConversational(message.text),pending:message.pending,streaming:streaming,
             marks:[],foldTitle:foldable ? (folded ? "더 보기" : "접기") : nil,fold:{ [weak self] in guard let self else { return }; if self.expandedMessages.contains(message.id) { self.expandedMessages.remove(message.id);self.longReplyBases[message.id]=nil;if self.longReplyBases.isEmpty {self.longReplyWindowBase=nil} } else { if self.longReplyWindowBase==nil {self.longReplyWindowBase=self.bounds.height};self.longReplyBases[message.id]=self.history.layouts.lazy.flatMap(\.placed).first{if case .post(let p)=$0.piece{return p.id==message.id};return false}?.frame.height;self.expandedMessages.insert(message.id) }; self.refresh() },textHelp:!message.files.isEmpty && text.string.contains(where:{$0=="☐" || $0=="☑"}) ? "체크박스를 누르면 내 확인 상태를 저장합니다.":nil,openLink:{ [weak self] url in
                 guard let self else{return}
@@ -1222,9 +1224,24 @@ import UniformTypeIdentifiers
             return controls
         })],replies:nil,rail:nil,actions:[],deleting:nil,style:.init(inset:0,fill:0,stroke:nil,lineWidth:0,background:.clear),bell:nil,onBell:{},clickCard:{},textClick:nil,bubbleWidth:500,quiet:.secondaryLabelColor,expanded:false)
     }
-    private func displayTime(_ value:String)->String {
+    private struct DisplayTimeInput:Equatable {let timestamp:String;let locale:Locale;let zone:TimeZone;let calendar:Calendar}
+    private var displayTimes:[String:(input:DisplayTimeInput,text:String)]=[:]
+    private var displayTimeOrder:[String]=[]
+    private func displayTime(_ message:ConversationMessage)->String {
+        let input=DisplayTimeInput(timestamp:message.timestamp,locale:.current,zone:.current,calendar:.current)
+        if let cached=displayTimes[message.id],cached.input==input {return cached.text}
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.times[message.id,default:0]+=1
+        #endif
+        let value=message.timestamp
+
         let formatter=ISO8601DateFormatter(); formatter.formatOptions=[.withInternetDateTime,.withFractionalSeconds]
-        guard let date=formatter.date(from:value) ?? ISO8601DateFormatter().date(from:value) else { return "" }
-        return DateFormatter.localizedString(from:date,dateStyle:.none,timeStyle:.short)
+        let text=(formatter.date(from:value) ?? ISO8601DateFormatter().date(from:value)).map{DateFormatter.localizedString(from:$0,dateStyle:.none,timeStyle:.short)} ?? ""
+        if displayTimes[message.id]==nil {
+            if displayTimeOrder.count>=Self.postBodyCapacity {displayTimes[displayTimeOrder.removeFirst()]=nil}
+            displayTimeOrder.append(message.id)
+        }
+        displayTimes[message.id]=(input,text)
+        return text
     }
 }
