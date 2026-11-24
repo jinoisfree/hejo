@@ -531,50 +531,15 @@ struct ConversationThread: Identifiable {
     #if HEJO_PERF_TESTING
     var smoothAssessmentKeys:Set<ConversationKey> {Set(assessmentValues.keys)}
     var smoothAssessmentCapacity:Int {Self.assessmentCapacity}
-    func smoothReplace(_ id:String,with message:ConversationMessage){messages[id]=message}
 
     #endif
-    private func assessmentMatches(_ cached:AssessmentValue,_ lines:[ConversationMessage],_ checked:Set<String>)->Bool {
-        #if HEJO_PERF_TESTING
-        if HejoSmoothProbe.mutation.isEmpty {return cached.lines==lines && cached.confirmed==checked}
-        var compared=lines
-        if compared.count==cached.lines.count {
-            for i in compared.indices {
-                switch HejoSmoothProbe.mutation {
-                case "assessment.id":compared[i].id=cached.lines[i].id
-                case "assessment.key":compared[i].key=cached.lines[i].key
-                case "assessment.role":compared[i].role=cached.lines[i].role
-                case "assessment.text":compared[i].text=cached.lines[i].text
-                case "assessment.files":compared[i].files=cached.lines[i].files
-                case "assessment.buttons":compared[i].buttons=cached.lines[i].buttons
-                case "assessment.replyState":compared[i].replyState=cached.lines[i].replyState
-                case "assessment.streaming":compared[i].streaming=cached.lines[i].streaming
-                case "assessment.finalized":compared[i].finalized=cached.lines[i].finalized
-                case "assessment.seq":compared[i].seq=cached.lines[i].seq
-                case "assessment.latestSeq":compared[i].latestSeq=cached.lines[i].latestSeq
-                case "assessment.timestamp":compared[i].timestamp=cached.lines[i].timestamp
-                case "assessment.clientMessageID":compared[i].clientMessageID=cached.lines[i].clientMessageID
-                case "assessment.checklist":compared[i].checklist=cached.lines[i].checklist
-                case "assessment.branchFrom":compared[i].branchFrom=cached.lines[i].branchFrom
-                case "assessment.employee":compared[i].employee=cached.lines[i].employee
-                case "assessment.answerTo":compared[i].answerTo=cached.lines[i].answerTo
-                case "assessment.pending":compared[i].pending=cached.lines[i].pending
-                default:break
-                }
-            }
-        }
-        return compared==cached.lines && (HejoSmoothProbe.mutation=="assessment.confirmed" || cached.confirmed==checked)
-        #else
-        return cached.lines==lines && cached.confirmed==checked
-        #endif
-    }
     func assessment(_ key:ConversationKey)->ThreadAssessment.Result {
         if let result=renderValues?.assessments[key] {return result}
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.assessmentInputs[key.readKey,default:0]+=1
         #endif
         let lines=timeline(key),checked=Set(lines.filter{confirmed($0.id)}.map(\.id))
-        if let cached=assessmentValues[key],assessmentMatches(cached,lines,checked) {
+        if let cached=assessmentValues[key],cached.lines==lines && cached.confirmed==checked {
             renderValues?.assessments[key]=cached.result
             return cached.result
         }

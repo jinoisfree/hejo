@@ -918,34 +918,7 @@ import UniformTypeIdentifiers
         var appearance: UInt64
         var highlight: String?
     }
-    private func bodyMatches(_ left:PostBodyInput,_ right:PostBodyInput)->Bool {
-        #if HEJO_PERF_TESTING
-        if HejoSmoothProbe.mutation.isEmpty {return left==right}
-        var compared=left
-        switch HejoSmoothProbe.mutation {
-        case "body.id":compared.id=right.id
-        case "body.original":compared.original=right.original
-        case "body.shown":compared.shown=right.shown
-        case "body.mine":compared.mine=right.mine
-        case "body.pending":compared.pending=right.pending
-        case "body.streaming":compared.streaming=right.streaming
-        case "body.dark":compared.dark=right.dark
-        case "body.nameColor":compared.nameColor=right.nameColor
-        case "body.linkColor":compared.linkColor=right.linkColor
-        case "body.edge":compared.edge=right.edge
-        case "body.appearance":compared.appearance=right.appearance
-        case "body.highlight":compared.highlight=right.highlight
-        default:break
-        }
-        return compared==right
-        #else
-        return left==right
-        #endif
-    }
     private func checksMatch(_ cached:PostBody,_ message:ConversationMessage)->Bool {
-        #if HEJO_PERF_TESTING
-        if HejoSmoothProbe.mutation=="body.checks" {return true}
-        #endif
         return cached.checks.allSatisfy{offset,check in controller.model.check(message.id,line:check.line,original:check.original,body:message.text)==cached.checkValues[offset]}
     }
     private struct PostBody {
@@ -1107,7 +1080,7 @@ import UniformTypeIdentifiers
             nameColor:palette.name.nsColor,linkColor:palette.link.nsColor,edge:edge,appearance:ChatAppearance.revision,
             highlight:message.key==searchHighlightThread ? searchHighlight:nil)
         let rendered:PostBody
-        if let cached=postBodies[message.id],bodyMatches(input,cached.input),checksMatch(cached,message) {rendered=cached}
+        if let cached=postBodies[message.id],input==cached.input,checksMatch(cached,message) {rendered=cached}
         else {
             let body=CardText.fittedRules(mine ? shown:shown.trimmingCharacters(in:.newlines)),stripped=TextLayout.strip(body)
             #if HEJO_PERF_TESTING

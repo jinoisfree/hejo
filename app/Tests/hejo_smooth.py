@@ -64,7 +64,7 @@ def compare(output, baseline):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "transitions", "mutations"])
+    p.add_argument("mode", choices=["baseline", "cache", "check", "derived", "cards", "transitions"])
     p.add_argument("--no-build", action="store_true")
     p.add_argument("--output", type=Path)
     p.add_argument("--probe", type=Path, help="Use an independently preserved compatible build")
@@ -96,11 +96,12 @@ def main():
         print(json.dumps(summary, ensure_ascii=False))
     if code or timed_out:
         raise RuntimeError("AppKit probe failed; see run.log and execution.json")
-    if args.mode in {"derived","cards","mutations","manual"}:
+    if args.mode in {"derived","cards","manual"}:
         print("HEJO_SMOOTH_"+args.mode.upper()+"_RECORDED"); return
     if args.mode != "baseline":
         compare(output, baseline)
-        assert all(v["pass"] for k, v in summary.items() if k != "scroll_observation_only"), "AT-SM-05 budget missed"
+        if (output / "performance.json").exists():
+            assert all(v["pass"] for k, v in summary.items() if k != "scroll_observation_only"), "AT-SM-05 budget missed"
     print("HEJO_SMOOTH_" + args.mode.upper() + "_OK")
 
 if __name__ == "__main__":

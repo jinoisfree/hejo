@@ -126,11 +126,7 @@ struct ConversationFailedSend: Identifiable {
     let files: GateHTTP
     var calendarEvents: [CalendarEntry] = [] { didSet {
         if oldValue != calendarEvents {
-            #if HEJO_PERF_TESTING
-            if HejoSmoothProbe.mutation != "calendar.events" {calendarValues=[:];calendarOrder=[]}
-            #else
             calendarValues=[:];calendarOrder=[]
-            #endif
         }
         notifyChange()
     } }
@@ -153,26 +149,9 @@ struct ConversationFailedSend: Identifiable {
         notifyChange();return id
     }
     #endif
-    private func calendarMatches(_ left:CalendarInput,_ right:CalendarInput)->Bool {
-        #if HEJO_PERF_TESTING
-        if HejoSmoothProbe.mutation.isEmpty {return left==right}
-        var compared=left
-        switch HejoSmoothProbe.mutation {
-        case "calendar.text":compared.text=right.text
-        case "calendar.timestamp":compared.timestamp=right.timestamp
-        case "calendar.role":compared.role=right.role
-        case "calendar.pending":compared.pending=right.pending
-        case "calendar.calendar":compared.calendar=right.calendar
-        default:break
-        }
-        return compared==right
-        #else
-        return left==right
-        #endif
-    }
     func calendarActions(for message: ConversationMessage) -> [BubbleReveal.Action] {
         let input=CalendarInput(text:message.text,timestamp:message.timestamp,role:message.role,pending:message.pending,calendar:.current)
-        if let cached=calendarValues[message.id],calendarMatches(input,cached.input) {return cached.result}
+        if let cached=calendarValues[message.id],input==cached.input {return cached.result}
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.calendars[message.id,default:0]+=1
         #endif
