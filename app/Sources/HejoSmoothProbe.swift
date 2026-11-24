@@ -3,6 +3,7 @@ import AppKit
 
 /// Test-only observations of production rendering and the actual transition timer.
 enum HejoSmoothProbe {
+    static var dates=0
     static var memberMerges=0
     static var assessmentInputs:[String:Int]=[:]
     static let profiling=ProcessInfo.processInfo.environment["HEJO_TRANSITION_PROFILE"]=="1"
@@ -25,7 +26,7 @@ enum HejoSmoothProbe {
     static var snapshot: (() -> Void)?
     static var started: (() -> Void)?
     static func reset() {
-        memberMerges=0;assessmentInputs=[:]
+        dates=0;memberMerges=0;assessmentInputs=[:]
         bodies = [:]; heights = [:]; calendars = [:]; assessments = [:]; thinking=[:]; times=[:]; bodyIDs = [:]; refreshes = 0; scrollStarts = 0; phases = [:]
     }
     static func identify(_ text: NSAttributedString, id: String) { bodyIDs[ObjectIdentifier(text)] = (text, id) }

@@ -663,7 +663,7 @@ import UniformTypeIdentifiers
                 if history.followsAnswer {let visibleRooms=Set(threads.map{ $0.key.employee });for line in model.messages.values where visibleRooms.contains(line.key.employee) && line.streaming && line.role != "owner" {expandedMessages.insert(line.id)}}
                 for thread in threads where shown.contains(thread.id) {
                     let timeline=controller.timeline(thread.key)
-                    let date=model.isHome ? model.latestDate(thread.key):ThreadTools.date(timeline.first?.timestamp ?? "")
+                    let date=model.isHome ? model.latestDate(thread.key):model.date(timeline.first?.timestamp ?? "")
                     if previous==nil || !Calendar.current.isDate(previous!,inSameDayAs:date) { cards.append(dayContent(date,id:thread.id)) }
                     cards.append(threadContent(thread));previous=date
                 }

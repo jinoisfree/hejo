@@ -86,7 +86,7 @@ private func smoothFrames() -> [[String: Any]] {
             let start = ProcessInfo.processInfo.systemUptime
             try action(); f.layout()
             times[name] = ProcessInfo.processInfo.systemUptime - start
-            counters[name] = ["bodies": HejoSmoothProbe.bodies, "heights": HejoSmoothProbe.heights, "refreshes": HejoSmoothProbe.refreshes, "assessments": HejoSmoothProbe.assessments, "calendars": HejoSmoothProbe.calendars, "thinking":HejoSmoothProbe.thinking, "times":HejoSmoothProbe.times, "phases": HejoSmoothProbe.phases]
+            counters[name] = ["bodies": HejoSmoothProbe.bodies, "heights": HejoSmoothProbe.heights, "refreshes": HejoSmoothProbe.refreshes, "assessments": HejoSmoothProbe.assessments, "calendars": HejoSmoothProbe.calendars, "thinking":HejoSmoothProbe.thinking, "times":HejoSmoothProbe.times, "phases": HejoSmoothProbe.phases,"date_derivations":HejoSmoothProbe.dates,"member_merges":HejoSmoothProbe.memberMerges,"assessment_inputs":HejoSmoothProbe.assessmentInputs]
         }
         measure("select") { f.view.chooseThread(smoothThread(0, 95)) }
         try measure("pile_open") { try smoothPile(f.view, thread: smoothThread(0, 94).thread)() }
@@ -391,6 +391,7 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
         }
         for message in x.messages.values {
             let reference=y.messages[message.id]!
+            try check(x.date(message.timestamp)==ThreadTools.date(reference.timestamp),"AT-SM-10 parsed date "+label+message.id)
             try check(x.thinking(message)==ThreadTools.thinking(reference.text),"AT-SM-10 thinking "+label+message.id)
             let direct:[BubbleReveal.Action]=reference.role=="owner" || reference.pending ? []:BubbleReveal.Action.content(reference.text,events:b.controller.calendarEvents,at:ThreadTools.date(reference.timestamp)).filter(\.isCalendar)
             try check(a.controller.calendarActions(for:message)==direct && a.controller.calendarActions(for:message)==b.controller.calendarActions(for:reference),"AT-SM-10 calendar "+label+message.id)
@@ -465,6 +466,13 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
         try check(present==(delta>=0 && delta<86400),"AT-SM-10 actual alert boundary \(delta)")
         alertEdges.append(["delta":delta,"present":present])
     }
+    let stamps=["2026-01-01T00:00:00Z","2026-01-01T00:00:00.123Z","2026-01-01T00:00:00+09:00","invalid"]
+    for stamp in stamps {_=live.controller.model.date(stamp)}
+    HejoSmoothProbe.reset()
+    for stamp in stamps {try check(live.controller.model.date(stamp)==ThreadTools.date(stamp),"AT-SM-10 date unchanged reference")}
+    try check(HejoSmoothProbe.dates==0,"AT-SM-10 unchanged date derivations")
+    for n in 0...live.controller.model.smoothDateCapacity {_=live.controller.model.date("invalid-fixture-\(n)")}
+    try check(live.controller.model.smoothDateCount<=live.controller.model.smoothDateCapacity,"AT-SM-10 date bound")
     try smoothWrite(alertEdges,output.appendingPathComponent("alert-boundaries.json"))
     try smoothWrite(["pass":true,"changes":labels,"unchanged_assessments":0,"unchanged_calendars":0],output.appendingPathComponent("derived.json"))
     print("AT-SM-10 PASS");fflush(stdout)

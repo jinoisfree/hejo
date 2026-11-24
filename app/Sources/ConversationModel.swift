@@ -208,8 +208,22 @@ struct ConversationThread: Identifiable {
         values.dates[text] = .init(value:result)
         return result
     }
+    private static let dateCapacity=4096
+    private var dateValues:[String:Date]=[:]
+    private var dateOrder:[String]=[]
+    #if HEJO_PERF_TESTING
+    var smoothDateCount:Int {dateValues.count}
+    var smoothDateCapacity:Int {Self.dateCapacity}
+    #endif
     func date(_ text: String) -> Date {
-        renderValues == nil ? ThreadTools.date(text):parsedDate(text) ?? .distantPast
+        if let result=dateValues[text] {return result}
+        #if HEJO_PERF_TESTING
+        HejoSmoothProbe.dates += 1
+        #endif
+        let result=renderValues == nil ? ThreadTools.date(text):parsedDate(text) ?? .distantPast
+        if dateOrder.count>=Self.dateCapacity {dateValues[dateOrder.removeFirst()]=nil}
+        dateOrder.append(text);dateValues[text]=result
+        return result
     }
     func latestDate(_ key: ConversationKey) -> Date {
         withRenderValues {
