@@ -54,3 +54,9 @@
 
 - 바뀐 문서: `spec.md`(5판), `tests/acceptance/HEJO-WAIT-JITTER.md`(5판), `handoff.md`. design 2판 그대로.
 - 다음: 5판으로 계획 검증 5회차(기본 한도 마지막 회차).
+
+## 5회차 (2026-11-25)
+
+- 판정: APPROVED · 대상 계획 해시 `7fa0badaa4aca6afa76b9902e8a6a828b48204d986777e58b4dd05ba971fbe5c`
+- 지적: 없음. 계획 5판(spec 5판·design 2판·handoff·수락 시험 5판)을 바꾸지 않고 유지한다.
+- 상태: 계획 검증 통과(교차 모델, G3 사전 검토 충족). 구현 착수는 handoff 0절 조건(HEJO-AUTOLOAD TASK-01의 `github/main` 반영)을 따른다.
