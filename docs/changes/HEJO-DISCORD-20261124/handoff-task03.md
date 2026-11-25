@@ -64,7 +64,7 @@ TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운�
        install/hejo-install 837·853행, install/check_google_compat.py 659~676행). 운영 홈 대상 실물 검사는 03b 인계에서
        정한다. hejo-install·team-kit을 어떤 모드로도 운영 홈에 실행하지 않는다.
    (8) Hermes venv에 discord.py가 있는지 import만 확인(계획 담당 관측: 없음). 설치하지 않는다.
-   (9) 보고: P 이후 추가 커밋을 만들지 않는다(커밋은 (2b) 하나). 보고서는 worktree에 커밋하지 않고 main 작업 폴더의 .build/discord-ops/impl-report-task03a.md(추적 제외)에 쓴다.
+   (9) 보고: (2b)에서 최종 P를 기록한 뒤 추가 커밋을 만들지 않는다(cherry-pick 커밋과 (2b) 정리 커밋은 P 이전이라 허용). 보고서는 worktree에 커밋하지 않고 main 작업 폴더의 .build/discord-ops/impl-report-task03a.md(추적 제외)에 쓴다.
        계획 담당이 검증 때 impl-report.md로 옮긴다.
    금지: ~/.hermes 쓰기(설정·.env·config.yaml·금고·플러그인 링크), 공용 릴리스 폴더 쓰기, 게이트웨이
    재시작, hejo-install 실행(--check 포함, 운영 홈 대상), team-kit 실행, discord.py 설치, 비밀 파일 열기, 실제 디스코드·텔레그램·Slack 메시지,
