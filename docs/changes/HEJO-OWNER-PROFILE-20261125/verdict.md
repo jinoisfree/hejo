@@ -16,3 +16,18 @@
 7. **미완료 원인 분류**: 환경·외부 차이 — 호스트가 개발 `main`에서 worktree를 배정했으나 hejo 제품은 공개 이력(`github/main`)에서만 개발·배포한다(공개판에만 `gate/discord.py`·기록 하네스가 있음). 설계·요구·시험은 그대로다.
 8. **조치(재확정한 지시)**: 인계서 9절대로 `github/main`(`c22e677`)에서 공개 worktree `../.worktrees/hejo-owner-profile-public-20261125`(브랜치 `hejo-owner-profile-public-20261125`)를 만들어 거기서만 변경·커밋한다. 호스트 worktree에는 아무것도 커밋하지 않는다. 기준 시험은 이미 측정했으므로 다시 돌리지 않는다. 푸시 대상은 검증 뒤 공개 worktree의 커밋을 `github`/`main` 일반 대상(빨리 감기 확인)으로 제안한다.
 9. **완료까지 남은 조건**: TASK-01 구현·검증 → AUTOLOAD 반영 감지 뒤 TASK-02 → 검증 → TASK-03 → 푸시 승인.
+
+### 2차 (2026-11-26) — TASK-01 중간 검토 (TASK-02 진행 대기 중)
+
+1. **판정: 부분 완료(진행 중).** TASK-01(문)은 승인 기준에 맞게 구현·검증됐다. TASK-02(앱)·TASK-03이 남아 작업 전체는 아직 완료가 아니다.
+2. **검증 조건**: 교차 모델(구현 codex, 검증 계획 담당). 대상 커밋 공개 worktree `hejo-owner-profile-public-20261125`의 `a6266cde188e17fb17942b5e90500c9cbfed9895`(부모 `c22e677`).
+3. **설계 적합성(4.2)**: 맞음. 원본은 `shared/hejo/owner.json`·`pictures/owner.png` 하나이고 쓰기는 문만 한다. 표시 이름은 `adapter.owner_label` 한 곳을 거쳐 맥락(`adapter.py` 두 곳, `rooms.py`)·텔레그램·디스코드·버튼·Hermes `user_name`에 쓰인다. welcome·명단 요청 응답·변경 알림 모두 `roster_frame`/`owner.profile`로 `owner`를 싣는다. 새 프레임 종류·레코드 종류 없음. `gate/journal.py`의 변경(공용 폴더를 새로 만들 때 0700)은 spec REQ-OP-01.AC-01 "없으면 0700"을 첫 기동 경로에서 지키기 위한 것이고 기존 폴더 권한은 바꾸지 않아 범위 안이다.
+4. **직접 확인한 것**
+   - `git show a6266cd`: 15파일. 스키마 diff는 `owner_profile` 정의와 welcome·roster의 선택 `owner`뿐. AT-SM-02는 해시와 주석 한 줄만 바뀜(D-03 조건 충족).
+   - 이름 검증(`owner.valid_name`): 제어 문자·U+2028/2029 거절 뒤 공백 제거, 20자 초과 거절, 빈 값은 지움. 읽기 실패·심볼릭 링크는 "설정 안 됨". 원자적 쓰기·0600.
+   - `broadcast`는 seq 없는 프레임을 방 없는 프레임으로 보고 모든 연결에 넣는다(`server.py:581-589`) → `ref:owner` roster가 모든 기기에 간다.
+   - 시험 함수 `gate/tests/test_owner_profile.py`가 AT-OP-01~14를 모두 다룸(13함수·매개변수 포함 17건).
+   - 로그(공개 worktree `.build/owner-profile/`): `task01-d03-suite.exit`=0, 566 통과(기준 549 + 새 17), `task01-d03-private.exit`=0. 앱 `task01-d03-app.exit`=1, 첫 실패 `AT92 opening takes key focus`. TASK-01은 앱 파일을 바꾸지 않았고 기준에서도 AT92(다른 단언)로 실패했으므로 TASK-01에 의한 새 실패로 보지 않는다. 다만 앱 시험이 첫 실패에서 멈춰 뒤 시험이 돌지 않으므로, TASK-02 검토 때 이 AT92 실패가 환경(포커스) 때문인지 분리해 확인해야 한다.
+5. **지적**: 없음(TASK-01 범위).
+6. **미검증 범위**: AT-OP-20~36(TASK-02), 앱 전체 회귀.
+7. **완료까지 남은 조건**: AUTOLOAD 반영 감지 → TASK-02 → 앱 시험(AT92 실패 원인 분리 포함) → 검증 → TASK-03 → 푸시 승인.
