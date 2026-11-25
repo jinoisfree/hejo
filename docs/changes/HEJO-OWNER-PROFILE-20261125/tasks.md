@@ -18,3 +18,4 @@
 ## 결정 기록
 - D-01 (사용자, 2026-11-25): 채팅 A안, 직원 글 전부 말풍선, 표·코드 말풍선 안 폭 맞춤, 말풍선 모양 통일, 내 글 머리줄 시간이 가장 바깥쪽, 이름을 앱·텔레그램·직원 모두에 사용, 공용 창고 저장.
 - D-02 (계획 담당 제안): 디스코드도 텔레그램과 같이 이름 사용, 이름 1~20자, 사진 규칙은 직원 사진과 같음, 설정 화면은 기존 설정 창의 영역.
+- D-03 (계획 담당, 2026-11-26): 기존 `tests/acceptance/test_slack_move_gate.py` AT-SM-02의 wire 스키마 SHA-256 고정값을 갱신하는 것을 허용한다. 이전 작업들(DEADLINE-CLOSE, TELEGRAM, HISTORY, DISCORD)도 같은 방식으로 갱신했다. 조건: 스키마 변경이 `owner_profile` 정의와 welcome·roster의 선택 속성 `owner` 두 곳 추가뿐임(계획 담당이 스테이지 diff로 확인), 해시값과 그 위 설명 주석 한 줄(`# HEJO-OWNER-PROFILE added the optional owner field and its definition only`)만 바꾸고 같은 시험의 다른 단언은 그대로 둔다.
