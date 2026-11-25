@@ -91,3 +91,33 @@ TASK-01·02 **완료**. 작업 전체는 **부분 완료**다. 사장의 실제 
 
 ## 결론
 미완료(미착수 적용). [handoff-task03.md](handoff-task03.md) 2판: 루트 1회 전환·루트 1회 되돌리기, D-04 허가 범위로 진행한다.
+
+# 판정 4회 — TASK-03 서버 적용 (handoff-task03 2판) (2026-11-25)
+
+검토 대상: `.build/history-ops/impl-report-task03.md`, `task03/` 증거, 실제 서버 상태.
+
+## 직접 확인(계획 담당, 2026-11-25 20:10)
+- **운영 문:** `~/.hermes/plugins/hejo` → `/Users/Shared/hejo-releases/6f4c4b85a20d-history-ops/hejo/gate`, 그 릴리스의 `RELEASE` = C2 `6f4c4b85…`. round21 폴더는 그대로 남아 있다(되돌리기 원본).
+- **기록 경로:** `curl http://127.0.0.1:47820/v1/history/capabilities`가 `version 1, mode history-v1`을 돌려준다.
+- **보호 파일:** `hashes-before-v2.json`과 `hashes-after-v2.json`의 SHA-256 항목을 비교했다. 바뀐 것은 루트 `install-receipt.json` 하나뿐이고, 금고·admin·각 config는 그대로다(D-04 범위 안).
+- **절차:** `operation-v2.jsonl` 기준으로 서비스 내림·올림 순서, 설치기 루트 1회 실행(종료 0), 기존 플랫폼 9항목 재연결, 새 ERROR 0, 허브 PID 81252 유지.
+- **서버 화면:** 전체 화면 캡처(`task03/planner-screen-verdict4.png`)에서 서버 hejo 0.2.8에 방 목록·대화 카드·알림 2가 보인다(AC-07 서버 부분).
+
+## 새 관측 GAP-HO-02
+문을 갱신한 뒤에도, 이미 떠 있던 0.2.8 앱은 빈 화면 그대로였다. 앱을 다시 실행해야 회복됐다. 원인은 소스 흐름에서 확인했다: `GateClient.swift:163`이 404를 받으면 `updateRequired`로 연결 작업을 끝내고 다시 시도하지 않는다. 그래서 **맥북 hejo도 한 번 종료 후 다시 실행해야 한다.** 공개 사용자도 문을 갱신한 뒤 같은 일을 겪는다.
+
+| 기준 | 판정 |
+|---|---|
+| AC-07 서버 | 통과(증거 수준 3·4: 실제 운영 응답, 서버 화면) |
+| AC-07 맥북 | 사장 확인 대기 |
+
+## 설계 적합성(4.2)
+- 루트 1회 전환, D-04 범위의 보호 파일 해시 비교, 되돌리기 원본 보존을 지켰다.
+- 앱 재실행은 사장 승인("기존 앱만 다시 열기")에 따른 것이고, 앱 교체는 없었다.
+- 허브·team-kit·venv 설치·원격 쓰기는 없었다. 적합.
+
+## 결론
+TASK-03 서버 적용 **완료**. 작업 전체는 **부분 완료**이며 남은 일은 셋이다.
+1. 사장의 맥북 확인(앱을 종료 후 다시 실행)
+2. TASK-04 0.2.9: 공개 후보 `cad31dc`, requirements 주석 정리, GAP-HO-02 처리 여부
+3. HEJO-DISCORD 03a 기준을 C2로 갱신
