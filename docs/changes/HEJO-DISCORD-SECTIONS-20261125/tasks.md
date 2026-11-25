@@ -17,3 +17,4 @@
 
 - HEJO-AUTOLOAD(공개 앱 `ConversationModel.swift`·`ConversationView.swift`·`NativeThreadList.swift` 등)와 HEJO-WAIT-JITTER가 공개 줄 앱을 고친다. TASK-02는 그 파일들을 고치지 않는다. 시작 때 `github/main`이 기준(`c22e677`)에서 움직였으면 새 tip에서 시작하고 기준을 보고한다.
 - 앱 버전 번호(TASK-04)는 그때의 `github/main` 다음 번호다. 다른 작업의 릴리스와 겹치면 멈추고 보고한다.
+- HEJO-TELEGRAM-REMOVE TASK-03(2026-11-26 허가)이 운영 문을 운영판 Q `adf54d7`(7617b0d 위, 텔레그램 제거)로 바꾼다. 이 작업의 운영 릴리스 `438b711495ae-discord-sections`는 7617b0d 위라 텔레그램 코드를 다시 가져온다 → TASK-03을 다시 할 때는 운영판 변경을 Q(또는 그 뒤 운영 RELEASE) 위로 옮겨 새 릴리스를 만든다. 시작 때 운영 RELEASE를 확인한다.
