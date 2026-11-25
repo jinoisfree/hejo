@@ -13,5 +13,5 @@
 - 계획 검증 1회차 BLOCKED → 2판: [plan-review.md](plan-review.md).
 
 남은 작업(검증 4회 기준):
-- TASK-04 공개 통합·현재 명세 반영: 개발 커밋 `3b9da3d`를 공개 원격(`github/main`, 개발 main과 공통 조상 없음)의 현재 tip 위로 옮겨 다시 검증하고, `docs/ARCHITECTURE.md`(디스코드 창: 칸·저장 위치·닫힘 운영)와 `docs/spec/current/`에 반영한다. 사용자 허가 뒤 별도 인계.
+- TASK-04 공개 통합·현재 명세 반영 — 검증 완료(verdict 6회, 공개 커밋 `86fb981` + 문서 커밋), 푸시 승인 대기: 개발 커밋 `3b9da3d`를 공개 원격(`github/main`, 개발 main과 공통 조상 없음)의 현재 tip 위로 옮겨 다시 검증하고, `docs/ARCHITECTURE.md`(디스코드 창: 칸·저장 위치·닫힘 운영)와 `docs/spec/current/`에 반영한다. 사용자 허가 뒤 별도 인계.
 - TASK-03 운영 적용·실물 확인: `handoff-task03.md`로 별도 허가.

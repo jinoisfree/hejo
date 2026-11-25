@@ -73,3 +73,18 @@
    - P-2 / `settings_guard.py` / 환경 요인 / 기술 부채(기준 재현, 유휴 상태에서도 변경) / 보낼 곳: 기록만, 조건부 허용(handoff-task04 보충 1).
    - P-3 / 시험 임시 경로의 `dc-`가 AT-HD-08 검사와 충돌 / 환경 요인(경로 이름) / 구현 담당이 중립 경로로 해소, 기대값 무변경 — 수락. 단 시험이 임시 경로 이름에 영향을 받는 점은 기술 부채.
 6. 원인 분류: 환경·외부 요인(P-1 공개 기준의 기존 검출, P-2 실행 중 앱). 남은 조건: 보충 1대로 두 커밋 → 계획 담당 재검증 → 문서 커밋(ARCHITECTURE·docs/spec/current·작업 문서) → 푸시 승인.
+
+## 검증 판정: HEJO-DISCORD-20261124 — 검증 6회 (2026-11-25, TASK-04 공개 통합, 커밋 `86fb981ebba63264e73f84bf773199b05bd1c8c8`)
+
+1. 판정: **완료**(TASK-01·02·04). TASK-03 운영 적용·실물 확인은 별도 인계로 남음.
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 검토한 코드 상태: 공개 worktree `../.worktrees/hejo-discord-public-20261125`, 브랜치 `hejo-discord-public-20261125`, `27e0e95`(공개 원격 tip) → `b68aaf2`(목업 14개) → `86fb981`(디스코드 19개). 작업 트리 깨끗함(계획 담당 문서 편집 전).
+3. 설계 적합성(4.2): 충족. 공항 설계 대조(사용자 지시) — 금고 `<HOME>/hejo/discord.json`, 공용 창고 `<HOME>/shared/hejo/discord/`(문 단독), 기록장 `client_msg_id`(레코드 종류 불변), 봇 토큰 미열람, 웹후크 토큰 메모리, 앱은 표시 전용·AppKit, 로그 종류만, `install/` 무변경. 새 칸·두 번째 원본 없음. 공개판 `docs/ARCHITECTURE.md`가 아이메시지 시절 문구로 남아 있어 개발판 현재 문구(텔레그램)로 맞추고 디스코드 3곳을 더함(문서 커밋).
+4. 직접 확인한 것:
+   - `git ls-remote github refs/heads/main` → `27e0e95` 그대로. 커밋 부모 사슬 확인.
+   - 제품·시험 19개 중 16개 blob이 개발 검증본 `3b9da3d`와 동일. 나머지 3개(`GateClient.swift`·`ConversationController.swift`·`TestMain.swift`)의 변경 줄을 개발판과 비교: 두 파일 동일, `GateClient.swift`는 공개판의 `knownHead = nil;` 앞부분만 다르고 디스코드 추가분 같음.
+   - 목업 14개 blob이 개발 main `20f1f7c`와 동일.
+   - 직접 실행(수준 2), 공개 worktree, Hermes venv: `python -m pytest tests/acceptance gate/tests -q -p no:cacheprovider` → 종료 0, **475 passed**. `python scripts/scan_private.py` → 종료 0. 로그 `.build/verify-plan/`.
+   - 구현 로그 대조: `public-supp1-build` 0, `public-supp1-discord` 0(48개, 정착 2.028초), `public-supp1-suite.log`의 `scripts/test.sh` 종료 1 — Python 475·게이트웨이·앱 단위(APP_TEST_OK 17)·연동 12·훅 9·다운로드 보호 통과, 마지막 `settings_guard.py` 단언만 실패(handoff-task04 보충 1의 조건부 합격). mutation은 이전 공개 staged 실행(`public-mutation.exit` 0) 그대로 — 제품 트리 동일.
+5. 지적과 처분: P-1 해소(목업 정리 이식, 검사 종료 0). P-2 기술 부채(설정 보호 검사, 실행 중 앱). P-3 기술 부채(시험 임시 경로 이름 영향). 미해결 차단 없음.
+6. 현재 명세 반영: 공개 브랜치 문서 커밋에 `docs/ARCHITECTURE.md`(3절 금고·공용 창고, 4절 디스코드 문), `docs/spec/current/hejo-discord.md`(새), 작업 문서와 수락 시험 명세(절대 경로는 자리표시로 바꿈).
+7. 미검증 범위와 남은 위험: 실물 디스코드(M1~M10·M6b), 보관 글 묶음 재열림, 파일 한도, 앱 화면 실물. 공개 이력의 과거 커밋에는 목업 속 실명이 남아 있다(이력 재작성은 별도 결정).
