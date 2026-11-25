@@ -156,8 +156,14 @@ struct ConversationFailedSend: Identifiable {
         HejoSmoothProbe.calendars[message.id,default:0]+=1
         #endif
         let result:[BubbleReveal.Action]
-        if message.role == "owner" || message.pending {result=[]}
-        else {result=BubbleReveal.Action.content(message.text,events:calendarEvents,at:ThreadTools.date(message.timestamp)).filter(\.isCalendar)}
+        if message.role == "owner" || message.pending || calendarEvents.isEmpty {
+            result = []
+        } else {
+            // Cards only show the calendar action. Link discovery belongs to the notification bubble.
+            let events = CalendarMatch.related(to: message.text, at: ThreadTools.date(message.timestamp),
+                                               events: calendarEvents, calendar: input.calendar)
+            result = events.isEmpty ? [] : [.calendar(events)]
+        }
         if calendarValues[message.id]==nil {
             if calendarOrder.count>=Self.calendarCapacity {calendarValues[calendarOrder.removeFirst()]=nil}
             calendarOrder.append(message.id)
