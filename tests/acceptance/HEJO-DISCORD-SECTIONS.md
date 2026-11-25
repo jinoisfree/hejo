@@ -44,11 +44,11 @@
 
 ## 자동 시험 — 앱 (`app/Tests/`)
 
-공통: 섹션 `[{id:"1",name:""},{id:"2",name:"Ops"}]`, 스택 이름 없음, `zone:G`=`2`, `zone:H`=`9`(없는 섹션), `pin:beta`=`1`, `zone:beta`=`2`, `hide:alpha`=`1`. 방: 직원 `default`·`alpha`·`beta`, 단체방 `G`·`H`, 보관한 단체방 `K`, 홈 방.
+공통: 섹션 `[{id:"1",name:""},{id:"2",name:"Ops"}]`, 스택 이름 없음, `zone:G`=`2`, `zone:H`=`9`(없는 섹션), `pin:beta`=`1`, `zone:beta`=`2`, `hide:alpha`=`1`. 방: 직원 `default`·`alpha`·`beta`, 단체방 `G`·`H`, 보관한 단체방 `K`, 가상 홈 행, 펫 홈으로 지정한 단체방 `P`(`zone` 기록 없음).
 
 | 시험 ID | AC | 절차 | 합격 기준 |
 |---|---|---|---|
-| AT-DK-50 | 01.AC-01 | 위 상태에서 보낼 배치 계산 | `sections` = [{`1`,`section 1`,[`H`]}, {`2`,`Ops`,[`G`,`beta`]}], `stack` = {`DM`,[`alpha`,`default`]}. 각 `rooms`는 id 오름차순. `K`·홈 방 없음. 모든 방 id 한 번씩 |
+| AT-DK-50 | 01.AC-01 | 위 상태에서 보낼 배치 계산 | `sections` = [{`1`,`section 1`,[`H`,`P`]}, {`2`,`Ops`,[`G`,`beta`]}], `stack` = {`DM`,[`alpha`,`default`]}. 각 `rooms`는 id 오름차순. `K`·가상 홈 행 없음. (4판, 검증 1회 V-01·사용자 D-06: 펫 홈 단체방 `P`는 첫 섹션) 모든 방 id 한 번씩 |
 | AT-DK-51 | 01.AC-01·03 | 가짜 문 연결. (a) `discord_status` 받기 전 (b) 허브 계정 있음·`hasFetched` 거짓 상태에서 `discord_status` 받음 (c) 허브에서 받음 (d) 허브 계정 없음 상태의 새 연결에서 `discord_status` 받음 | (a)(b) `discord_layout` 0개. (c) 1개(내용 = AT-DK-50). (d) 1개 |
 | AT-DK-52 | 01.AC-02 | (c) 뒤 아무 변경 없이 회원 상태 갱신 알림 → `zone:H`=`2` → 연결 끊고 다시 연결해 `discord_status` 받음 | 갱신 알림: 0개. `zone` 변경: 1개(`H`가 섹션 `2`). 재연결: 1개 |
 | AT-DK-53 | 01.AC-03 | (c) 뒤 문이 그 요청 `ref`로 `error{code:"unexpected_frame"}` → `zone` 변경 | 오류 뒤 `discord_layout` 0개, `DiscordState.problem` = `""`, 상태 문구 불변 |
