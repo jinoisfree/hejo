@@ -57,6 +57,7 @@
 | AT-HD-42 | NFR-05 | `sent.jsonl` 끝 덜 쓰인 줄·중간 깨진 줄, `channels.json`·`settings.json`·`discord.json` 각각 깨진 JSON으로 문 시작. 각 경우 유효 코드 글과 `alpha` 글 묶음 사장 글, 직원 글 기록 | 네 경우 모두 문 연결 성공. 금고·설정 손상이면 짝짓기 0·기록 0·발신 0. `channels.json` 손상이면 다음 동기화가 다시 씀. `sent.jsonl` 손상이면 성한 줄의 대응은 유지 |
 | AT-HD-43 | 06.AC-01·02 | 활성. AT-HD-31 글 묶음이 있는 스레드에서 문 `send_typing` 3회 1초 안 → 9초 뒤 1회. 글 묶음 없는 새 스레드에서 `send_typing`. `N.http.send_typing` 실패 주입 | `send_typing` 호출 2회(`post-1`), 글 묶음 없는 스레드는 0회, 표시용 발신 0. 실패 때 차례·발신 정상, 경고 1줄 |
 | AT-HD-44 | 07.AC-01 | `tests/acceptance/test_telegram.py` 전체 | 통과(수정 없음) |
+| AT-HD-46 | 05.AC-09 | 활성, 짝 사장 계정 `U`. 가짜 봇 `http.add_user_to_thread(채널 id, 사용자 id)` 기록. (a) AT-HD-31처럼 새 포럼 글 발신 → 같은 스레드에 직원 글 2개 더 (b) 문 재시작 뒤 같은 스레드에 직원 글 1개 (c) `add_user_to_thread`가 예외를 내도록 주입한 뒤 새 스레드 발신, 이어 주입 해제 후 같은 스레드에 글 1개 | (a) 호출 1회 `(post, U)`, 웹후크 발신 순서·내용은 AT-HD-31과 같음 (b) 호출 1회 더(총 2) (c) 첫 발신은 성공하고 로그 `discord_follow_failed kind=…` 1줄(id 없음), 다음 글에서 호출 성공 1회. 모든 경우 기록장·앱 프레임 변화 없음 |
 | AT-HD-45 | NFR-01·03 | `bash scripts/test.sh`, `python3 scripts/scan_private.py`(Hermes 환경 Python) | 둘 다 종료 0 |
 
 ## 자동 시험 — 앱
@@ -95,3 +96,4 @@
 | M8 | 텔레그램도 켜진 상태에서 M3 | 텔레그램 토픽에도 `[사장]` 글과 직원 답 |
 | M9 | 단체방 이름 바꾸기·보관 | 채널 이름 바뀜·`hejo 보관`으로 이동 |
 | M10 | `#일반`에서 봇을 멘션해 `@hejo 안녕`, 방 채널 글 묶음에서도 멘션 | Hermes 답·자동 스레드 0. `#일반`엔 hejo 안내 하나, 글 묶음 글은 hejo에 그대로 기록. 앱 상태에 `Hermes 디스코드 허용이 열려 있음` 없음 |
+| M11 | (2026-11-25 추가) 폰 화면을 끈 채 hejo 앱에서 새 스레드로 질문 | 직원 답이 올 때 휴대폰 알림이 온다(사장이 그 포스트 팔로우 상태) |
