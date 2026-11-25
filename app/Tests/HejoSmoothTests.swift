@@ -160,13 +160,20 @@ private func smoothFrames() -> [[String: Any]] {
 }
 
 /// AT-SM-04/06: real PetController snapshot order, actual run loop and all transition timestamps.
-@MainActor private func smoothTransitions(_ frames: [[String: Any]], output: URL, resources: URL, checking: Bool) async throws {
+@MainActor private func smoothTransitions(_ frames: [[String: Any]], output: URL, resources: URL, checking: Bool, screenSample: Int? = nil) async throws {
     var results: [[String: Any]] = []
-    for run in 0...5 {
+    for run in screenSample.map({ [0, $0] }) ?? Array(0...5) {
         print("SM_STAGE transition run=\(run)"); fflush(stdout)
         let f = try SmoothFixture(frames)
         let pet = PetController(store: f.store, atlas: try SpriteAtlas(resourceDirectory: resources))
-        pet.displays = { [PetDisplay(frame: CGRect(x: 0, y: 0, width: 2400, height: 2200), visible: CGRect(x: 0, y: 40, width: 2400, height: 2100))] }
+        if screenSample != nil {
+            guard let screen = NSScreen.main else { throw TestFailure.assertion("S3 requires a real AppKit screen") }
+            pet.placePet(at: CGPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.midY))
+            pet.show()
+            try check(pet.panel.isVisible && pet.panel.screen != nil,"S3 panel must attach to a real display")
+        } else {
+            pet.displays = { [PetDisplay(frame: CGRect(x: 0, y: 0, width: 2400, height: 2200), visible: CGRect(x: 0, y: 40, width: 2400, height: 2100))] }
+        }
         pet.preferredChatSize = CGSize(width: 840, height: 760)
         pet.pet.installConversation(f.view); pet.installDrawer(f.view)
         pet.onExpansionChanged = { f.controller.model.setVisible($0) }
@@ -181,7 +188,17 @@ private func smoothFrames() -> [[String: Any]] {
                 snapshotExpected = Double(min(max(0, rect.midY - f.view.history.contentView.bounds.height / 2), max(0, f.view.history.table.bounds.height - f.view.history.contentView.bounds.height)))
             }
         }
-        HejoSmoothProbe.started = { before = HejoSmoothProbe.refreshes; HejoSmoothProbe.reset() }
+        var activity: NSObjectProtocol?
+        defer { if let activity { ProcessInfo.processInfo.endActivity(activity) } }
+        HejoSmoothProbe.transitionPath = ""
+        HejoSmoothProbe.started = {
+            before = HejoSmoothProbe.refreshes
+            HejoSmoothProbe.reset()
+            if screenSample != nil && ProcessInfo.processInfo.environment["HEJO_S3_LATENCY"] == "1" {
+                activity = ProcessInfo.processInfo.beginActivity(options: [.latencyCritical,.userInitiated],
+                                                                reason: "Hejo transition timing control")
+            }
+        }
         HejoSmoothProbe.reset()
         HejoSmoothProbe.events=[]
         let observer=HejoSmoothProbe.profiling ? CFRunLoopObserverCreateWithHandler(nil,CFRunLoopActivity.allActivities.rawValue,true,0) {_,activity in
@@ -194,6 +211,7 @@ private func smoothFrames() -> [[String: Any]] {
         while HejoSmoothProbe.transitionEnd == nil && ProcessInfo.processInfo.systemUptime < deadline { await pause(0.005) }
         if let observer {CFRunLoopRemoveObserver(CFRunLoopGetMain(),observer,.commonModes)}
         if HejoSmoothProbe.profiling {try smoothWrite(HejoSmoothProbe.events,output.appendingPathComponent("profile-\(run).json"))}
+        if let token = activity { ProcessInfo.processInfo.endActivity(token); activity = nil }
         duringRefresh = HejoSmoothProbe.refreshes; duringScroll = HejoSmoothProbe.scrollStarts
         let start = HejoSmoothProbe.transitionStart, steps = HejoSmoothProbe.transitionSteps, end = HejoSmoothProbe.transitionEnd
         await pause(0.8)
@@ -202,6 +220,7 @@ private func smoothFrames() -> [[String: Any]] {
         let valid = start != nil && end != nil && steps.count >= 6 && gaps.count == steps.count && gaps.allSatisfy { $0 >= 0 && $0 <= 0.050 } && end! - start! <= 0.350
         let placement = snapshotY.isFinite && snapshotExpected.isFinite && abs(snapshotY - snapshotExpected) < 1
         results.append(["run": run, "warm_up": run == 0, "start": start as Any? ?? NSNull(), "steps": steps, "end": end as Any? ?? NSNull(), "gaps": gaps,
+            "path": HejoSmoothProbe.transitionPath, "real_screen": screenSample != nil && pet.panel.screen != nil,
             "frame_pass": valid, "snapshot_y": snapshotY.isFinite ? snapshotY : -1, "expected_y": snapshotExpected.isFinite ? snapshotExpected : -1,
             "final_y": finalY, "placement_pass": placement, "before_refreshes": before, "during_refreshes": duringRefresh, "during_scroll_starts": duringScroll])
         try smoothWrite(results, output.appendingPathComponent("transitions.json"))
@@ -726,6 +745,10 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
         return
     }
     if mode == "manual" {try await smoothManual(frames,output:output,resources:resources);return}
+    if mode.hasPrefix("s3-frame-"), let sample = Int(mode.dropFirst("s3-frame-".count)), (1...5).contains(sample) {
+        try await smoothTransitions(frames,output:output,resources:resources,checking:false,screenSample:sample)
+        return
+    }
     if mode == "transitions" {try await smoothTransitions(frames,output:output,resources:resources,checking:true);try await smoothTransitionBoundaries(frames,output:output,resources:resources);return}
     if mode == "cards" {try await smoothInvalidation(frames);return}
     if mode == "derived" {try smoothDerived(frames,output:output);try await smoothMemberState(frames,output:output);return}
