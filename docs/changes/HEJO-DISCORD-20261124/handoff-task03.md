@@ -1,4 +1,4 @@
-# 설계 인계: HEJO-DISCORD / TASK-03a 운영판 디스코드 이식 (1판, 2026-11-25)
+# 설계 인계: HEJO-DISCORD / TASK-03a 운영판 디스코드 이식 (2판, 2026-11-25 — 계획 검증 1회차 PR-01~03 반영: [plan-review](../ca0a8db5-9a01-4107-a5eb-58a76ef0bf7b/plan-review.md))
 
 TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운영판+디스코드 이식", [tasks.md](tasks.md) 결정 기록 D-03).
 이 인계서는 **TASK-03a만** 허가한다. 운영 공항(`~/.hermes`)과 공용 릴리스 폴더에 쓰는 TASK-03b는 03a 검증과
@@ -21,12 +21,12 @@ TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운�
 3. 유지할 계약: 운영판의 gate·install·schemas 동작 전부, 통신 규격 기존 정의(추가만 — 검증 2회 B-1과 같은 규칙,
    AT-SM-02 해시는 운영판 규격 + 디스코드 6종 기준으로 다시 계산해 갱신 허가), check_google_compat 지원 선언
    (google-connection-support/1) 무변경, 앱의 Google 화면 무변경.
-4. 흐름: 운영판 632d090 → (f6ec800 diff 적용, 3b9da3d F-1 적용) → 운영 이식 커밋 P → 전체 시험·Google 호환 검사·
-   임시 위치 릴리스 조립 → 커밋. 서버 설치는 하지 않는다.
+4. 흐름: 운영판 632d090 → (f6ec800 diff 적용, 3b9da3d F-1 적용, AT-SM-02 해시) → 이식 커밋 P 확정(깨끗한
+   트리) → 같은 P로 비교·전체 시험·Google 호환 검사·임시 위치 릴리스 조립. 서버 설치는 하지 않는다.
 5. 경로 판정: 유지 — 운영판 경로 전부. 추가 — 디스코드 문(공개 main에 이미 있는 것과 같은 코드). 공개 main과 운영판의
    갈라짐(공개: 기록 전송 HISTORY / 운영: 텔레그램 댓글·Google 연결)은 이번에 합치지 않는다(사장 결정. 합치기는 별도 작업).
 6. 위험도: 고위험(운영에 들어갈 코드, 인증·권한·데이터 무결성 — spec 첫 절). 필요한 증거 수준: 3(실제 Hermes 시험 환경
-   Python으로 전체 시험·호환 검사·릴리스 조립 실행). 실물(4)은 TASK-03b 뒤 사장 M1~M10.
+   Python으로 전체 시험·호환 검사·릴리스 조립 실행). 실물(4)은 TASK-03b 뒤 사장 M1~M10과 M6b(수락 시험 명세 실물 확인 절 전체).
 7. 변경 성격: 의미 변경(디스코드 추가) 이식. 비교: 디스코드 19개 경로의 변경 줄이 검증본(236b017..f6ec800 + F-1)과 같음,
    그 밖의 경로는 632d090과 같음(AT-HD-60).
 8. 수락 시험: AT-HD-60~63(아래 9번 절차와 짝), 기대값 출처 spec REQ-HD-09.AC-04와 verdict 4회 검증본.
@@ -37,6 +37,11 @@ TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운�
    (2) 이식: f6ec800을 cherry-pick(계획 담당 사전 확인: git merge-tree로 236b017 기준 3자 병합 시 충돌은
        gate/README.md 1곳뿐 — 운영판 문구와 디스코드 절을 모두 남겨 정리). 이어 3b9da3d를 cherry-pick
        (단독 변경 2파일). 그 밖의 파일을 고치지 않는다. AT-SM-02 해시만 예외(3번).
+   (2b) P 확정(PR-02): 허용된 수정(README 충돌 정리, AT-SM-02 해시)까지 모두 커밋한 뒤 `git status --porcelain`이
+       빈 깨끗한 트리에서 `git rev-parse HEAD`를 P로 기록한다(메시지 예: "Add Discord forum support to the operating
+       hejo line", git commit --only). 아래 (3)~(6)은 모두 이 P, 이 깨끗한 트리에서 실행한다. 시험 중 코드 수정이
+       필요해지면 고치지 말고 멈춰 보고한다(고치면 새 P를 확정하고 (3)~(6)을 전부 다시 실행해야 하므로 계획 담당
+       판단을 먼저 받는다).
    (3) AT-HD-60 비교: git diff --stat 632d090 P 가 디스코드 19개 경로뿐인지, 각 경로의 추가·삭제 줄이 검증본과 같은지
        (README 정리 줄과 AT-SM-02 해시 값 제외) 기록.
    (4) AT-HD-61: Hermes 시험 환경(메모: test-environment venv Python + runtime workspace를 PYTHONPATH,
@@ -54,15 +59,15 @@ TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운�
    (6) AT-HD-63: Hermes runtime venv Python으로 `scripts/scan_private.py` 종료 0.
    (7) 설치 경로 조사(읽기 전용, AT-HD-64의 준비): P의 install/hejo-install에서 "이미 운영판이 설치된 홈들을 새 불변
        릴리스 폴더로 바꾸는" 정상 경로(--upgrade-legacy가 아닌 경로)의 명령·대상 홈·영수증·링크 동작과 되돌리기 명령을
-       코드 행 번호와 함께 impl-report에 적는다. 현재 설치된 릴리스에 대해 `hejo-install --home ~/.hermes --check`
-       1회 실행은 허용(값을 출력하지 않는 운영 도구 — HEJO-TELEGRAM handoff-task07 3번 예외와 같은 조건, 값처럼 보이는
-       줄이 나오면 증거에 옮기지 말고 멈춤). 그 밖의 hejo-install·team-kit 실행 금지.
+       코드 행 번호와 함께 impl-report에 적는다. **소스 판독만** 한다(PR-01: `hejo-install --check`도 `run`이
+       check_google_compat.deployment_guard로 운영 홈의 잠금 파일을 만들고 배타 잠금을 잡는다 — 632d090
+       install/hejo-install 837·853행, install/check_google_compat.py 659~676행). 운영 홈 대상 실물 검사는 03b 인계에서
+       정한다. hejo-install·team-kit을 어떤 모드로도 운영 홈에 실행하지 않는다.
    (8) Hermes venv에 discord.py가 있는지 import만 확인(계획 담당 관측: 없음). 설치하지 않는다.
-   (9) 커밋: git commit --only로 이식 커밋 P(메시지 "Add Discord forum support to the operating hejo line").
-       보고서는 worktree에 커밋하지 않고 main 작업 폴더의 .build/discord-ops/impl-report-task03a.md(추적 제외)에 쓴다.
+   (9) 보고: P 이후 추가 커밋을 만들지 않는다(커밋은 (2b) 하나). 보고서는 worktree에 커밋하지 않고 main 작업 폴더의 .build/discord-ops/impl-report-task03a.md(추적 제외)에 쓴다.
        계획 담당이 검증 때 impl-report.md로 옮긴다.
    금지: ~/.hermes 쓰기(설정·.env·config.yaml·금고·플러그인 링크), 공용 릴리스 폴더 쓰기, 게이트웨이
-   재시작, hejo-install 설치 실행, team-kit 실행, discord.py 설치, 비밀 파일 열기, 실제 디스코드·텔레그램·Slack 메시지,
+   재시작, hejo-install 실행(--check 포함, 운영 홈 대상), team-kit 실행, discord.py 설치, 비밀 파일 열기, 실제 디스코드·텔레그램·Slack 메시지,
    Hermes 본체·ddots·운영 저장소 수정, 공개 main·운영판 브랜치 원본 변경, git push.
    병렬 갈래: 없음(갈래 3개 미만: 이식·검사가 한 커밋에 대한 직렬 절차).
 10. 가정·미확정:
@@ -73,7 +78,7 @@ TASK-03(서버 적용)은 두 단계로 나눈다(사장 결정 2026-11-25 "운�
       (hermes-agent gateway/config.py PLATFORM_TOKEN_ENV_NAMES·플러그인 플랫폼 활성 규칙, plugins/platforms/discord/
       adapter.py check_discord_requirements). 그래서 TASK-03b에서 config.yaml 편집이 필요 없을 가능성이 높다 —
       [미확정] 03b 계획에서 확정.
-    - [미확정] 운영판 hejo-install의 정상 갱신 경로. (7) 조사 결과로 03b를 설계한다. 03a 착수는 막지 않는다.
+    - [미확정] 운영판 hejo-install의 정상 갱신 경로. (7) 소스 판독 결과로 03b를 설계한다. 03a 착수는 막지 않는다.
 11. 사용자 확인: 사장이 2026-11-25 설치판(운영판+디스코드 이식)을 골랐다. 운영 쓰기는 이 작업에 없다.
 
 [인계 전 점검]
