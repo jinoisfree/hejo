@@ -102,3 +102,21 @@ HEJO-SMOOTH handoff의 TASK-10 방식. 공개 작업 공간 `../.worktrees/hejo-
 HEJO-SMOOTH handoff의 TASK-11 절차 그대로: 공개 이식 커밋의 배포 빌드, 현재 설치 앱 새 백업, 정상 종료·교체·재실행, 대화 창 열림 확인, 복구 방법 기록.
 
 결과는 계획 체크아웃의 `docs/changes/HEJO-SMOOTH2-20261125/impl-report.md`에 'v3' 절로 덧붙인다(명령·실제 종료 코드·로그 경로·원시 계측·커밋 해시·백업 위치). 공개 작업 공간 사본에도 같은 내용을 넣는다.
+
+## 보완 인계 v4 — TASK-S2-07·08 (2026-11-25)
+0. 기준: 개발 브랜치 `hejo-smooth-20261124` HEAD 착수 시 확인(현재 `2861fcd74cfca44d0a3b72bdfee7434b7426c076`, 개발 `main`과 같음), 공개 브랜치 `hejo-smooth2-public-20261125` `eb68ac320bf177b999c10028662cd95565517b29`(미푸시), 공개 원격 `github/main` `27e0e95…`(착수 시 `git ls-remote`로 재확인) / spec v4 / 사용자 "전환방식도 넣자" / 연합개발.
+1. 문서: spec v4 절, tasks v4, [verdict](verdict.md) 3회, 보완 인계 v3(설계 5·5-1과 금지 9는 그대로 유효).
+2. 요구: AC-11, AC-12(v4 조정), AC-13, AC-14.
+3. 계획 담당 코드 검토(판정 3회 뒤): `b804566` 시점의 `PetTransitionClock.swift`와 `PetController.swift` diff를 읽었다. deinit 정리, 약참조 대리 target·상자, `#available` 분기, 화면 변경 재지정, 대체 Timer, 대체된 구동의 늦은 신호 무시, `timer` 사용처 전부 교체를 확인했다. 그대로 되살린다.
+4. 위험도 일반. 증거 1·2·3. 복구: 커밋 되돌림, 설치는 새 백업으로 복구.
+
+### TASK-S2-07 (개발 작업 공간)
+1. `git revert --no-edit 970bffa`로 화면 주기 방식(B)을 되살린다. 결과의 `app/Sources/PetTransitionClock.swift`, `PetController.swift`가 `b804566`과 같은지 확인하고, 절전 해제(C) 코드가 없음을 확인한다.
+2. AC-11 단위 시험, AC-12 실제 화면 교대 계측 1세션(A `2861fcd`, B 되돌림 커밋, 각 5회, 표본별 경로 기록), AC-13 비회귀(여섯 동작·room_first·room_revisit·스크롤, 의미 동결 58단계, 전체 카드 대조, 전체 시험 두 명령, 실패는 기존 Python 4건·AT-UC-32·설정 메타데이터 보호 밖에 없음).
+
+### TASK-S2-08 반영·재설치
+1. 개발 `main` 반영: v3의 S2-05a와 같은 방법(개발 브랜치에 `git merge --no-ff main` 후 시험, 계획 담당 체크아웃에서 보호 절차 뒤 `git merge --ff-only`).
+2. 공개 이식: 공개 작업 공간의 `hejo-smooth2-public-20261125`(`eb68ac3`)에 이어서 `dba9586`, `3999dba`, `9d27892`, `b804566`(또는 같은 결과의 단일 이식)을 cherry-pick한다. `PetTransitionClock.swift`·`PetController.swift`가 개발 쪽과 같은지 확인한다. `docs/changes/HEJO-SMOOTH2-20261125/`를 계획 체크아웃 최신으로 갱신. 개인값 검사·전체 시험 두 명령·의미 동결·교대 계측 요약·AC-11 단위 시험 재실행. 결과가 `github/main`의 빨리감기인지 확인. 푸시하지 않는다.
+3. 재설치: HEJO-SMOOTH handoff TASK-11 절차(배포 빌드, 지금 설치본 `4c10c82` 빌드의 새 백업, 정상 종료·교체·재실행, 대화 창 열림과 접기·펼치기 전환이 끝나는지 확인, 복구 방법 기록).
+
+결과는 계획 체크아웃 `impl-report.md`에 'v4' 절로 덧붙이고 공개 사본에도 넣는다(명령·실제 종료 코드·로그 경로·커밋 해시·백업 위치). 금지는 v3 9번과 같다.

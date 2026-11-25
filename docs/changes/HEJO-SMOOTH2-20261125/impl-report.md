@@ -203,3 +203,81 @@ AC-10의 **미귀속 80% 귀속은 미달**이다. 같은 새 표본에서 기�
 | 레이어 제출·합성 과정 | 화면 주기와 명시적 제출/완료에 시스템 추적을 연결해 병목이 합성으로 확인될 때 레이어 변경 수를 줄이는 후보 비교 | 실제 제출 프레임 수와 연속성, 이미지·그림자 등 모양이 동일한지 별도 검증 필요 |
 
 필요 증거 수준 1·2·3을 확보했다. AC-07·08은 통과, AC-09는 표시·동결은 일치했으나 실패 집합 엄격 일치 미달, AC-10은 계측과 한계 보고 완료 및 80% 목표 미달이다. 개발 브랜치의 두 커밋만 만들었다. 개발 main 통합·공개판·설치 앱·서버·운영 설정·디스코드 작업 공간 및 푸시는 이번 단계에서 수행하지 않았다.
+
+## v3 — 전환 구동·개발 통합·공개 반영
+
+착수 기준은 개발 브랜치 `a9659d424b40184c65dd83c9794713ede2f7d616`(깨끗함), 계획 체크아웃 `2b0946d90fc2c5cf8bb407047e356bdaeed5279f`, 공개 원격 main `27e0e95fab5de0294ae925c188bb50f5ba361411`(ls-remote 종료 0)이다. 위험도 일반, 요구 증거 1·2·3. 개발 증거는 `../.worktrees/hejo-smooth-20261124/app/.build/smooth2-v3/` 아래에 둔다.
+
+- 제품 커밋 `dba95860128463bd8a266aaef27507855cab2eeb`. `PetTransitionClock`이 기존 전환 Timer의 소유 자리와 진행 중 판정을 맡는다. macOS 14 이상 Window display link와 약참조 target, macOS 13 CoreVideo 링크와 링크가 보유하는 약참조 상자를 쓴다. 상자는 주 스레드에서 단계가 끝날 때까지 추가 작업을 하나만 허용한다. 창 display link는 창이 있는 화면을 따르며 CoreVideo는 화면 변경 알림에서 재지정한다. 화면이 없거나 CoreVideo 시작·재지정이 실패하면 기존 60Hz Timer를 사용하고 진단에 경로를 남긴다.
+- 반전·완료·끌기·화면 설정 갱신·소멸에서 기존 구동을 정리한다. 반전 때 진행률 유지, 첫 main.async 단계, 기존 진행률·총 길이, 동작 줄이기, 스냅샷과 배치는 그대로다. 펫 이동·미리보기 등 다른 타이머는 같은 코드로 남았다.
+- 시험 커밋 `3999dba497ae708d5a3e06cea3ce480b149f99dc`. AC-11용 무화면 대체 경로, 멈춘 콜백, 반전, 종료, 동작 줄이기와 실제 화면의 교대 계측 시작점. 비교 A·C는 a9659d4 소스 사본에 같은 하네스와 시험 전용 경로 기록만 사용했다. C에서만 전환 중 latencyCritical/userInitiated와 tolerance 0을 적용한다. 해당 비교용 코드는 제품 커밋에 없다.
+- 숨김 메뉴가 `orderOut`을 직접 호출하는 경로를 확인해 제품 커밋 `9d2789243c9c5e01ac40cf3b3e5375cc0f867523`에서 macOS 14 이상 백엔드를 현재 화면의 display link로 바꿨다. 화면 변경 때 이전 링크를 무효화하고 세대로 이전 콜백을 차단한다. 시험 커밋 `b8045667aa2a2b1ad54e1e36aa9118f05ebfe15c`는 패널을 숨겨도 진행 중인 닫기가 끝나는지 확인한다. 처음 Window 백엔드의 전체 앱 빌드는 소스 갱신과 겹쳐 종료 1(`window-link-checks/app.log`). 검증은 소스를 고정한 화면 백엔드의 새 실행을 사용한다.
+
+`runner.py build A/B` 각각 종료 0(`build-A.log`, `build-B.log`, 양쪽 build.json). 배포 대상 macOS 13으로 두 화면 구동 분기가 컴파일됐고 실행 호스트 macOS 27.2에서는 NSScreen 경로를 밟았다. `runner.py unit` 종료 0(`unit/run.log`), `HEJO_S3_DRIVER_PASS screen_display_link`. macOS 13의 실제 CVDisplayLink 실행·다중 화면 이동은 이 호스트에서 미검증이다.
+
+최종 후보 `b8045667`에서 `bash scripts/test.sh` 종료 1(423 통과, 기준 Python 4건 실패), 별도 `bash app/scripts/test.sh` 종료 1(빌드·서명 후 기존 AT-UC-32 단언). 보호 검사 통과. `screen-checks/full.log`, `screen-checks/app.log`. 실행 환경 Python 개인값 검사 종료 0(`screen-checks/private.log`).
+
+### S2-06 교대 계측과 채택 결정
+
+`python3 app/.build/smooth2-v3/runner.py frames` 종료 0(모든 계측 완료). 실제 화면 패널에 붙은 본 표본 한 실행당 준비 1회 후, 갈래마다 5개를 집계했다. 대체 Timer로 판정에서 제외한 B·D 표본은 0개다. 모든 50ms 초과 간격을 그대로 넣었다.
+
+| 갈래 | 최장 간격 5회(ms) | 중앙값(ms) | 총 시간 중앙값(ms) |
+|---|---|---:|---:|
+| A 기준 세 갈래 세션 | 75.53, 102.41, 46.75, 46.12, 75.39 | 75.39 | 336.88 |
+| B 화면 주기 | 32.94, 38.52, 46.99, 41.01, 49.43 | 41.01 | 315.33 |
+| C 타이머+지연 제어 | 50.64, 71.90, 63.29, 125.49, 87.67 | 71.90 | 339.06 |
+| A 기준 조합 세션 | 84.64, 31.67, 82.55, 82.84, 48.62 | 82.55 | 324.42 |
+| D 화면 주기+지연 제어 | 53.98, 39.91, 47.65, 48.77, 45.50 | 47.65 | 308.27 |
+
+B·D 모두 25ms 기준 미달이므로 화면 드라이버와 관련 시험을 되돌리고 일정 버튼 개선만 반영한다. 별도 지연 제어도 채택하지 않는다. B의 최장 간격은 5회 중 4회가 전환 시작부터 첫 단계까지였고, 이후 화면 간격은 대체로 16.67ms에 모였다. 첫 단계 제출 시점을 변경해 통과시키지 않았다. `frames.log`, `frames/{samples,summary}.json`, `frames-combined/{samples,summary}.json`과 각 실행의 `transitions.json`, `execution.json`이 원시 근거다. 화면 주기 후보의 별도 카드·의미·동작 교대 시험은 채택되지 않아 진행하지 않고, 되돌린 실제 반영 코드의 나머지 검증으로 이어간다.
+
+### S2-05a 개발 main 반영
+
+전환 제품·시험 네 커밋의 되돌림 `970bffa97e04ed84d790d751e842252dbfe642a4`, `git revert --no-commit` 및 커밋 종료 0(`revert.log`). 검증된 일정 버튼·시험의 `a9659d4`와 앱·게이트·스크립트·시험 트리가 동일하다. `git merge --no-ff --no-commit main` 종료 0, 검사 뒤 통합 커밋 `2861fcd74cfca44d0a3b72bdfee7434b7426c076` (main 부모 `9bf18368873135c79ab0b9763da365f7ead5dd33`, `merge-main.log`). 추가된 main 문서는 다른 작업의 커밋이며 수정하지 않았다.
+
+통합 커밋에서 `bash scripts/test.sh` 종료 1(423 통과, 기준과 같은 Python 4건), `bash app/scripts/test.sh` 종료 0, 개인값 검사 종료 0. `integrated-checks/{full,app,private}.log`, `integrated-acceptance.json`. 의미 동결·전체 카드·비회귀 교대 시험은 위 v2에서 시험한 코드와 정확히 같다.
+
+계획 체크아웃에서 `git merge --ff-only 2861fcd74cfca44d0a3b72bdfee7434b7426c076` 종료 0. 유입 파일 두 개, 추적 수정·미추적 겹침 모두 0개, 옮긴 파일 없음. 이번 보고 1개와 다른 작업 9개를 합친 추적 변경 10개의 해시와 남은 미추적 파일 해시·모드를 검사했다. staged patch SHA-256 전후 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`, unstaged patch SHA-256 전후 `17f3dee77b2bd135fda65e216ba3208276dda15a17719c740fc9d89d5210abd7`(이번 보고의 단계별 기록 포함). `ff-preflight.log`, `ff-apply.json`, `ff-merge.log`, `ff-after.json`.
+
+### S2-05b 공개 이식과 재검증
+
+공개 worktree `../.worktrees/hejo-smooth-public-20261124`, 새 브랜치 `hejo-smooth2-public-20261125`. `git ls-remote --exit-code github refs/heads/main` 종료 0으로 `27e0e95fab5de0294ae925c188bb50f5ba361411`을 재확인했다. `git switch -c` 및 두 커밋 cherry-pick 종료 0. 제품 `abc4ba0c5541d3b72886e7ce25700e3f805e9f19`, 시험 `4eeb260aed473d9d55d9873a777e6f2375d876ae`, 검증·배포 빌드 대상 `4c10c825dbe7bdd0746b3ab33efbca81bb69662e`. 공개판 전환·레이아웃에 손으로 옮긴 변경은 없었다. 공개 기준과 제품 차이는 ConversationController 일정 구간 하나다. 계획 문서 섹션을 복사해 별도 커밋했고 27개 상대 링크를 확인했다. 이번 공개 로그는 공개 worktree `app/.build/smooth2-v3-public/` 기준이다. `public-tip.log`, `switch.log`, `cherry-pick.log`, `docs-commit.log`, `relative-links.log`.
+
+기존 공개 v7 로그는 그때 시험한 `e745466`과 현재 공개 기준 `27e0e95` 사이 앱·게이트·스크립트·수집되는 Python 시험 입력이 같음을 확인하고 사용했다(`reference-equivalence.log`, git diff 종료 0). 새 공개 후보의 `bash scripts/test.sh` 종료 1은 두 버전에서 같은 기존 Python 4건(각 423 통과)이다. `bash app/scripts/test.sh` 종료 1은 기준·후보 모두 시험과 임시 통합 fixture 완료 뒤의 같은 설정 메타데이터 보호 단언이며 앱 시험 본문은 통과했다. 운영 설정의 값을 열거나 바꾸지 않았다. 실행 환경 Python 개인값 검사 종료 0. `final-full/full.log`, `final-full/app.log`, `final-full/private.log`, `public-assess.log`.
+
+기준·후보에 같은 시험 파일·빌드 옵션. 양쪽 최적화 시험 빌드 종료 0, Swift 156개 중 제품 Controller만 다르다. `verify_public.py semantic A B` 및 `cards A B` 종료 0. 의미 동결 58단계가 양쪽 모두 기대 바이트와 일치했고 전체 카드 대조도 통과했다. `semantic.log`, `semantic/*/observed.json`, `cards.log`, `cards-*/run.log`, 양쪽 build.json. `verify_public.py bench A B` 종료 0. 같은 세션 각 5본 표본, 제외는 준비뿐이다. 아래 시간은 ms이고 기준 최대는 비회귀 상한이다.
+
+| 동작 | 기준 중앙값 | 후보 중앙값 | 기준 최대 |
+|---|---:|---:|---:|
+| new_post | 32.677 | 32.737 | 34.033 |
+| notification_prepare | 45.746 | 44.100 | 47.769 |
+| pile_close | 30.790 | 30.681 | 31.528 |
+| pile_open | 34.006 | 33.143 | 35.377 |
+| receive | 38.217 | 37.671 | 39.819 |
+| room_first | 338.608 | 194.952 | 339.410 |
+| room_revisit | 61.510 | 61.175 | 61.926 |
+| select | 43.462 | 36.367 | 46.388 |
+| scroll | 0.019 | 0.019 | 13.953 |
+
+- 공개 A 첫 방 원시 5회(ms): 334.176, 330.195, 338.608, 338.649, 339.410.
+
+- 공개 B 첫 방 원시 5회(ms): 194.952, 208.693, 193.205, 194.183, 196.990.
+
+`nonregression/samples.json`, 표본별 `performance.json`, `nonregression/summary.json`, `bench.log`. `public-assess.py` 종료 0. 직전 원격 main 읽기 및 그 후손인지 검사도 종료 0(`pre-install-tip.log`).
+
+### S2-05c 배포 빌드·로컬 설치
+
+공개 검증 대상 `4c10c825dbe7bdd0746b3ab33efbca81bb69662e`에서 정상 배포용 `bash app/scripts/build.sh` 종료 0. 기존 무시된 배포 빌드 입력과 고정 Sparkle을 사용하고 시험 옵션을 쓰지 않았다. 설치 전후 버전 0.2.7 / 빌드 9을 유지했다. Google·업데이트 구성 키의 존재, 기존 리소스 13개의 바이트 동일성, 서명 종료 0, BuildInfo의 `dirty=false` 및 트리 `5c36badb84a17e4657fa6b6b3e3c38f4bd88f77b`와 해당 커밋 일치를 확인했다. 입력 값은 열람·출력하지 않았다. `install/normal-build.log`, `normal-command.log`, `install/candidate.json`, `install/resource-compare.json`.
+
+`python3 app/.build/smooth2-v3-public/public-install.py` 종료 0. 실행 중이던 앱의 서명과 해시를 다시 확인하고 `app/.build/smooth2-v3-public/install/backup/hejo.app`(공개 작업 공간 기준)에 기존 앱을 새로 백업했다. 서명과 파일 manifest 검증 뒤 앱만 정상 종료하고 같은 설치 파일시스템에서 교체했다. 정상 재실행 뒤 실행 경로와 실제 바이너리의 해시가 후보와 일치한다. 표준 메뉴로 대화 창을 열어 창이 표시됨을 확인했다. 메시지는 전송하지 않았다. 운영 서버·설정은 변경하지 않았다. `install/install-command.log`, `install/installed.json`, `install/lifecycle.local.json`, `install/backup-manifest.json`.
+
+| 설치 증거 | SHA-256 |
+|---|---|
+| 기존 및 백업 실행 파일 | `3294cc8a443f6dde7cad127510a0689d2bc547ef34a566b0f41e615be94dcec9` |
+| 후보 및 설치 실행 파일 | `20bbb3a29868c67839b21290f8497e89b9074e20f20243a0c0bddc15f0cad4ed` |
+| 기존 백업 번들 manifest | `3f4f9cbe46ae93861c0723e46eb24ac0dc9945d857532eb6683d2a43a42e2f82` |
+| 후보 및 설치 번들 manifest | `50ea49e2ab01c2d8cc5f8343b28d4272b79fd944e27c1262562ee17d3b335d9d` |
+
+복구는 미실행(교체 성공). 필요하면 새 앱을 정상 종료하고, `install/transaction-paths.local.json`이 가리키는 같은 파일시스템의 보존 원본을 원래 설치 경로로 되돌린다. 또는 위 백업을 같은 설치 파일시스템에 준비해 manifest·서명 대조 뒤 되돌린다. 정상 재실행과 기존 실행 파일 해시를 확인한다. 강제 종료나 운영 자료 복원은 하지 않는다. 실제 절대 경로는 추적하지 않는 로컬 영수증에만 있다.
+
+이 보고서를 공개 작업 공간에 문서 전용 후속 커밋으로 반영한다. 설치 영수증의 커밋은 실제 빌드에 사용한 위 커밋이며, 후속 문서 커밋에서 앱·시험·게이트·스크립트의 내용은 같다. 공개 main의 후손임을 읽기 확인했다. 설치 후 사용자의 체감 확인과 플러그인 푸시 승인은 계획 담당 단계에 남아 있다.
