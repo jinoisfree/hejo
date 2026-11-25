@@ -1,4 +1,4 @@
-# HEJO-OWNER-PROFILE 설계 (1판, 2026-11-25, 초안)
+# HEJO-OWNER-PROFILE 설계 (2판, 2026-11-25, 계획 검증 1회차 반영)
 
 명세: [spec.md](spec.md). 행 번호는 기준 커밋 `github/main` `c22e677` 기준이며 착수 시 tip이 바뀌면 같은 함수를 따라간다.
 
@@ -16,14 +16,14 @@
 ### 2.1 저장
 - 새 모듈 `gate/owner.py`(사장 프로필 하나의 책임): `read(home) -> {"name": str|None}`, `write_name(home, name)`, `valid_name(value) -> str|None|ValueError`, `profile(home) -> {"name","avatar"}`.
   - 읽기: 파일·폴더(`shared/hejo`, `shared`)가 심볼릭 링크면, 또는 JSON·형식 위반이면 `name=None`(오류 기록만, 값 내용은 기록하지 않음).
-  - 쓰기: `Pictures.put`과 같은 방식(같은 폴더 임시 파일 → fsync → `os.replace`, 파일 0600, `shared/hejo` 폴더는 이미 쓰는 권한 유지). 이름 지우기는 `{"v":1,"name":null}`을 쓴다.
+  - 쓰기: `Pictures.put`과 같은 방식(같은 폴더 임시 파일 → fsync → `os.replace`, 파일 0600). `shared/hejo`가 없으면 `mkdir(mode=0o700)`(기록장 `journal.py:36`·첨부 `files.py:37`과 같은 값), 있으면 권한을 바꾸지 않는다(다른 기능이 함께 쓰는 폴더라 chmod하지 않음, spec REQ-OP-01.AC-01). 이름 지우기는 `{"v":1,"name":null}`을 쓴다.
   - `avatar`: `Pictures.path("owner","owner")`가 파일이면 `/v1/pictures/owner/owner?v=<st_mtime_ns>`, 아니면 None.
 - `gate/pictures.py` `Pictures.path`: `kind=="owner"`는 identifier가 `owner`일 때만 `shared/hejo/pictures/owner.png`(room과 같은 심볼릭 링크 검사, 0700/0600). 그 밖의 id는 `KeyError`.
 - `gate/server.py` `_picture`: `owner` 종류 허용. 성공한 PUT·DELETE 뒤 `roster`(`ref:"owner"`)를 모든 연결에 보낸다. 직원 사진 변경 roster에도 `owner`를 넣는다.
 
 ### 2.2 HTTP·wire
 - `PUT /v1/owner` 본문 `{"name": string|null}` → 200 `{"ok":true,"owner":profile}` / 400 `invalid_name` / 401. `GET /v1/owner` → 200 `{"ok":true,"owner":profile}`. 인증은 사진 경로와 같은 `await self.http_auth(request)`(`server.py:451`).
-- welcome(`server.py:671`)과 모든 roster 프레임(`server.py:500`, `:709`)에 `"owner": profile`. 스키마 `schemas/hejo-wire-v1.json`의 `welcome`·`roster` 정의에 선택 속성 `owner`(`{"name": string|null(1~20자), "avatar": string|null}`)를 더한다. `schemas/pictures.md`에 `owner` 종류를 적는다.
+- welcome(`server.py:671`)과 모든 roster 프레임(직원 사진 알림 `server.py:500`, 앱의 명단 요청 응답 `:709`, 새 사장 프로필 알림)에 `"owner": profile`. 스키마 `schemas/hejo-wire-v1.json`의 `welcome`·`roster` 정의에 선택 속성 `owner`(`{"name": string|null(1~20자), "avatar": string|null}`)를 더한다. `schemas/pictures.md`에 `owner` 종류를 적는다.
 
 ### 2.3 이름을 쓰는 곳(표시 이름 함수 하나)
 - `adapter.owner_label(default)`: 이름이 있으면 이름, 없으면 `default`. 호출마다 `owner.read`를 한다(파일 하나, 글 보낼 때만; 캐시 없음 → 다른 기기에서 바꾼 값도 바로 반영).
@@ -34,12 +34,12 @@
 
 ## 3. 앱 설계
 ### 3.1 프로필 받기
-- `ConversationModel`에 `owner: OwnerProfile?`(`name: String?`, `avatar: String?`). welcome·roster 처리(`ConversationModel.swift:682`)에서 `owner`가 있으면 갱신, 없으면 `nil`(옛 문). `ownerName`(표시 이름) = `owner?.name ?? "사장"`.
+- `ConversationModel`에 `owner: OwnerProfile?`(`name: String?`, `avatar: String?`). welcome·roster 처리(`ConversationModel.swift:682`)에서 `owner`가 있으면 갱신한다. 없을 때는 welcome이면 `nil`(옛 문), roster면 그대로 둔다(spec REQ-OP-02.AC-04). `ownerName`(표시 이름) = `owner?.name ?? "사장"`.
 - `ConversationController.ownerAvatar() -> ProfileAvatar`: 색은 `PictureCodec.color(name: ownerName, hex: nil)`, 사진은 기존 `pictures.image(owner?.avatar)`(이미 welcome·roster 때 `pictures.invalidate()`가 돈다, `ConversationController.swift:546`).
 
 ### 3.2 저장 요청
 - `GateHTTP`에 `setOwnerName(_:)`(PUT `/v1/owner`)을 더한다. 사진은 기존 `changePicture(kind:"owner", id:"owner", …)`(PictureCodec PNG 변환·512 KiB·오류 문구 재사용).
-- 저장 응답의 `owner`를 바로 모델에 반영하고, 다른 기기는 roster로 받는다.
+- 저장 응답의 `owner`를 바로 모델에 반영하고, 다른 기기는 roster로 받는다. 사진 주소는 `?v=<mtime_ns>`가 바뀌므로 새 사진이 이전 캐시 이미지와 구별된다. 앱 사진 캐시는 주소 기준이고 welcome·roster 때 비운다(`Pictures.swift:68`, `:74`, `ConversationController.swift:546`). 저장한 앱은 roster를 받기 전에도 응답 주소가 바뀌어 새 사진을 받는다. 이전 이미지가 남으면 이 캐시 자리에서 고친다(새 캐시 만들지 않음).
 
 ### 3.3 채팅 그리기 (`NativeThreadCard.swift`, `ConversationView.swift`, `ChatStyle.swift`)
 - 말풍선 모양 상수 하나: `ChatMetrics.bubbleCorner = 12`, `ChatMetrics.bubbleInset = (12, 8)`(지금 직원 말풍선 값). 내 말풍선(지금 반지름 16, `NativeThreadCard.swift:793`)도 이 값을 쓴다.

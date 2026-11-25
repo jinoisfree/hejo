@@ -1,6 +1,6 @@
 # [설계 인계: HEJO-OWNER-PROFILE TASK-01·02 / 사장 이름·사진과 말풍선 통일]
 
-0. **기준**: base_commit 공개판 `github/main` `c22e6774604398f84351d69dd926ba3510d31aa2`(2026-11-25 `git fetch` 뒤 읽기로 확인). TASK-02 시작 때는 그때의 `github/main`(AUTOLOAD 반영분)을 작업 브랜치에 merge하고 그 해시를 impl-report에 적는다 / spec·design 1판 / 작성 2026-11-25 / 승인 상태: 사용자가 방향·범위 결정(brainstorm), 계획 검증 대기 / 운영 모드: 교차 모델(+계획 검증)
+0. **기준**: base_commit 공개판 `github/main` `c22e6774604398f84351d69dd926ba3510d31aa2`(2026-11-25 `git fetch` 뒤 읽기로 확인). TASK-02 시작 때는 그때의 `github/main`(AUTOLOAD 반영분)을 작업 브랜치에 merge하고 그 해시를 impl-report에 적는다 / spec·design 2판·수락 시험 2판 / 작성 2026-11-25 / 승인 상태: 사용자가 방향·범위 결정(brainstorm), 계획 검증 1회차 BLOCKED 지적 5건 수용·반영(plan-review.md), 2회차 대기 / 운영 모드: 교차 모델(+계획 검증)
 
 1. **공식 문서**: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md), [수락 시험](../../../tests/acceptance/HEJO-OWNER-PROFILE.md), [brainstorm.md](brainstorm.md), 시안 [mock-chat.png](mock-chat.png)·[mock-profile.png](mock-profile.png), 근간 `docs/ARCHITECTURE.md`, 계약 `schemas/hejo-wire-v1.json`·`schemas/pictures.md`.
 
@@ -16,7 +16,7 @@
 
 7. **변경 성격**: 의미 변경. 비교 방법: 기준 커밋에서 `bash scripts/test.sh`와 앱 시험의 통과·실패 목록을 먼저 기록하고(AUTOLOAD 인계서가 적은 기존 실패가 있을 수 있음), 구현 뒤 같은 명령의 실패 목록이 기준과 같고 새 실패가 없음을 보인다. 기대값을 바꾼 기존 시험은 수락 시험 문서 "기존 회귀 시험의 기대값 변경" 절 범위만.
 
-8. **수락 시험**: `tests/acceptance/HEJO-OWNER-PROFILE.md` AT-OP-01~14(문), AT-OP-20~34(앱). 기대값 출처는 spec AC와 사용자 결정. 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_owner_profile.py`, `app/Tests/OwnerProfileTests.swift`로 옮기고 시험 스크립트에 등록) / 실행 전 / 독립 검토는 계획 검증. 기대값·합격 기준은 바꾸지 않는다. 틀렸다고 판단되면 멈추고 보고한다. impl-report에는 시험 함수 ↔ AT 번호 ↔ 결과 ↔ 로그 표를 적는다.
+8. **수락 시험**: `tests/acceptance/HEJO-OWNER-PROFILE.md` AT-OP-01~14(문), AT-OP-20~36(앱, 35는 앱 둘↔실제 loopback 문 왕복). 기대값 출처는 spec AC와 사용자 결정. 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_owner_profile.py`, `app/Tests/OwnerProfileTests.swift`, `app/Tests/OwnerProfileTransport.sh`(기존 HistoryTransport 하네스 방식)로 옮기고 시험 스크립트에 등록) / 실행 전 / 독립 검토는 계획 검증. 기대값·합격 기준은 바꾸지 않는다. 틀렸다고 판단되면 멈추고 보고한다. impl-report에는 시험 함수 ↔ AT 번호 ↔ 결과 ↔ 로그 표를 적는다.
 
 9. **작업 범위**
    - 범위: tasks.md "영향 파일". 수락 시험 문서의 공개판 사본(내용 그대로)을 작업 브랜치에 넣는다.
@@ -40,5 +40,5 @@
 - 현재 코드·계약·명세가 base_commit과 호환되는가: `github/main`이 `c22e677`임을 읽기로 확인. 인용 행 번호는 그 커밋 기준.
 - G1: spec 요구·범위·제외, 미확정 없음(제안 표시만).
 - G2: design 1~4절에 칸·경로 근거·판정.
-- G3: AC ↔ AT-OP 연결(수락 시험 문서). 독립 검토는 계획 검증 대기.
+- G3: AC ↔ AT-OP 연결(수락 시험 문서). 독립 검토는 계획 검증 2회차 대기(1회차 처리: plan-review.md).
 - G4: 일반, 증거 3, REQ→AC→시험→TASK(tasks.md), 기준 커밋 고정.

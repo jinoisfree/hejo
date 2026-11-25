@@ -1,15 +1,15 @@
-# HEJO-OWNER-PROFILE 작업 (1판, 2026-11-25)
+# HEJO-OWNER-PROFILE 작업 (2판, 2026-11-25)
 
 | TASK | 내용 | REQ/AC | 수락 시험 | 선행 | 상태 |
 |---|---|---|---|---|---|
 | TASK-01 | 문: 사장 프로필 저장·HTTP·사진 종류·wire `owner`·표시 이름 사용처(맥락·텔레그램·디스코드·버튼·Hermes user_name)·스키마 문서 | REQ-OP-01~03 | AT-OP-01~14 | 계획 검증 통과 | 계획 |
-| TASK-02 | 앱: 프로필 받기·저장 요청·설정 "내 프로필"·우클릭·말풍선 통일·내 글 머리줄·"나" 표기·미리보기 | REQ-OP-02.AC-03(앱 쪽), REQ-OP-04~07 | AT-OP-20~34 | TASK-01, HEJO-AUTOLOAD TASK-01의 `github/main` 반영 | 계획 |
+| TASK-02 | 앱: 프로필 받기·저장 요청·설정 "내 프로필"·우클릭·말풍선 통일·내 글 머리줄·"나" 표기·미리보기 | REQ-OP-02.AC-02·04(앱 쪽), REQ-OP-04~07 | AT-OP-20~36 | TASK-01, HEJO-AUTOLOAD TASK-01의 `github/main` 반영 | 계획 |
 | TASK-03 | 현재 명세 반영(`docs/spec/current/`, ARCHITECTURE 공용 창고 행, 계약 원본 확인) | 전체 | — | TASK-01·02 검증 완료 | 계획(계획 담당) |
 | 후속(별도 작업) | 서버 설치: 운영 문 줄(`632d090` 계열)과 공개판 차이 정리 뒤 설치 | — | — | TASK-03 | 범위 밖 |
 
 ## 영향 파일
 - TASK-01: `gate/owner.py`(새), `gate/pictures.py`, `gate/server.py`, `gate/adapter.py`, `gate/context.py`, `gate/rooms.py`, `gate/buttons.py`, `gate/telegram.py`, `gate/discord.py`, `gate/tests/test_owner_profile.py`(새), 기존 문 시험 중 바뀐 시그니처 호출부, `schemas/hejo-wire-v1.json`, `schemas/pictures.md`, `gate/README.md`(HTTP 경로 목록이 있으면).
-- TASK-02: `app/Sources/ConversationModel.swift`, `ConversationController.swift`, `GateHTTP.swift`, `NativeThreadCard.swift`, `ConversationView.swift`, `ChatStyle.swift`, `AppearancePreview.swift`, `ThreadTools.swift`, `WorkspaceViews.swift`, `PetSettingsWindow.swift`, `AppDelegate.swift`(필요 시), `app/Tests/OwnerProfileTests.swift`(새), 기존 앱 시험 중 "기존 회귀 시험의 기대값 변경" 절 해당분, 앱 시험 실행 스크립트 등록.
+- TASK-02: `app/Sources/ConversationModel.swift`, `ConversationController.swift`, `GateHTTP.swift`, `NativeThreadCard.swift`, `ConversationView.swift`, `ChatStyle.swift`, `AppearancePreview.swift`, `ThreadTools.swift`, `WorkspaceViews.swift`, `PetSettingsWindow.swift`, `AppDelegate.swift`(필요 시), `app/Tests/OwnerProfileTests.swift`(새), `app/Tests/OwnerProfileTransport.sh`와 그 하네스·문 fixture(새), 기존 앱 시험 중 "기존 회귀 시험의 기대값 변경" 절 해당분, 앱 시험 실행 스크립트 등록.
 
 ## 다른 작업과의 겹침
 - HEJO-AUTOLOAD(진행 중), HEJO-WAIT-JITTER·HEJO-ALERT-SEEN(AUTOLOAD 대기)이 `ConversationView.swift`를 고친다. AUTOLOAD는 `NativeThreadCard` 계열도 고칠 수 있다. 그래서 TASK-02는 AUTOLOAD 반영 뒤 시작한다. TASK-01(문)은 겹치지 않는다(AUTOLOAD는 문 제품 파일 변경 금지).
