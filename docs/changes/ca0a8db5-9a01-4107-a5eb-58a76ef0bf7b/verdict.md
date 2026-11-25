@@ -31,3 +31,20 @@
 6. 지적과 처분: V-03a-1(기준 변경)·V-03a-2(시험 환경)는 **해소**. TD-03a-1(AT-UC-32)·TD-03a-2(전체 pytest의 Google 시험 순서 의존과 환경 공통 실패 8개)는 기술 부채로, 별도 작업에서 다룬다.
 7. 미검증 범위: 운영 적용 전부(03b), 실제 Discord 연결, 실물 M1~M10·M6b, 앱 AT-UC-32 원인.
 8. 다음 조건: 사장 준비 완료("준비끝": 서버·커뮤니티·봇·Message Content·초대, `DISCORD_BOT_TOKEN`은 적용 직전 또는 03b 절차 안에서) → 계획 담당이 `handoff-task03b.md`를 쓴다(HEJO-HISTORY-OPS TASK-03의 루트 1회 전환 절차를 P 릴리스로 적용, 되돌리기 원본은 C2 릴리스, hejo-install 907~911행 자동 롤백 부재 반영) → 03b 실행 → 판정. 푸시: 운영 설치는 로컬 커밋 P로 조립하므로 원격 푸시가 필요 없다. 공개 main에는 디스코드가 이미 있다.
+
+## 검증 판정: HEJO-DISCORD TASK-03b (작업 ca0a8db5) — 검증 3회 (2026-11-25, handoff-task03b 1판)
+
+1. 판정: **부분 완료**. 운영 문은 P로 바뀌었고 기존 기능은 모두 정상이다. 다만 디스코드 봇이 로그인하지 못했다(토큰 거부). AT-HD-64의 디스코드 연결 항목과 실물 M1~M10·M6b가 남았다.
+2. 검증 조건: 교차 모델, 다른 대화. 대상: 운영 상태(실측), 구현 보고 `.build/discord-ops-c2/impl-report-task03b.md`와 `task03b/` 증거. 코드 변경·커밋 없음(운영 작업).
+3. 설계 적합성(4.2): 충족. 인계서대로 진행했다 — 사전 확인 → P 릴리스 → 메일 신호·gateway 내림 → `hermes pm install --extra discord` 1회 → 루트 1회 hejo-install → gateway·메일 신호 올림. 보호 파일은 영수증 외 해시 불변(계획 담당이 `hashes-before/after.json`을 직접 비교 — 바뀐 키는 `receipt`뿐), 허브 PID 불변. 디스코드 단독 실패라 인계서 예외대로 롤백하지 않았다. 증거 실행기 대기 조건을 고친 것(종료 143 → 보정)은 증거 도구 쪽 문제이며, 게이트웨이·설치기 재실행은 없었다.
+4. 직접 확인한 것(계획 담당, 실측):
+   - `readlink ~/.hermes/plugins/hejo` → `8287d8a50c83-discord` 릴리스, `RELEASE` = P `8287d8a5…`. C2·round21 폴더 보존.
+   - `curl /v1/history/capabilities` → `version 1, mode history-v1`.
+   - `.env` 키 이름: `DISCORD_BOT_TOKEN` 1개(값 미열람).
+   - 게이트웨이 로그 끝부분: `discord.errors.LoginFailure: Improper token has been passed.` → `discord failed to connect` → "1 configured platform(s) failed to start and are parked (fix the reported error, then `hermes gateway restart`)". 다른 플랫폼 오류는 없음(구현 요약 `gateway-log-summary-new.json`: 비디스코드 ERROR 0).
+   - 꾸러미 추가: discord-py 2.7.1, pynacl 1.6.2, davey 0.1.6, audioop-lts 0.2.2, 기존 변경 0(`package-diff.json`).
+5. 지적과 처분:
+   - V-03b-1 / 디스코드 로그인 실패 / 원인: Discord가 `.env`의 토큰을 거부(`LoginFailure` = 토큰 형식·값 불일치. 예: 다른 값(Client Secret·Application ID)을 붙여 넣음, 또는 붙여 넣은 뒤 Reset Token을 다시 눌러 무효화) / 등급: 차단(디스코드 기능) / 보낼 곳: 사용자 — 개발자 포털에서 토큰을 새로 받아 `.env`의 해당 줄을 교체하고 `hermes gateway restart`.
+6. 원인 분류: **환경·외부 요인**(사용자가 넣은 비밀 값). 설계·구현 오류는 아니다.
+7. 미검증 범위: 디스코드 로그인 뒤 연결·닫힘 운영 로그, 앱 상태, M1~M10·M6b.
+8. 다음 조건: 사장이 토큰 교체 + 재시작 → 계획 담당이 로그에서 디스코드 로그인 성공과 새 ERROR 0을 확인(읽기만) → 사장 M1(짝짓기)~M10·M6b → 완료 판정 → 현재 명세에 운영 적용 표시.
