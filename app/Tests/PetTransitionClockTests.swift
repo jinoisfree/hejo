@@ -32,7 +32,7 @@ private final class OffscreenTransitionWindow: NSWindow {
     pet.reducedMotion = { reduce }
     pet.showChat()
     let openingClock = HejoSmoothProbe.transitionPath
-    try check(["window_display_link","cv_display_link"].contains(openingClock),"S3 opening must use the display")
+    try check(["screen_display_link","cv_display_link"].contains(openingClock),"S3 opening must use the display")
     try await waitFor(1) { pet.transitionSteps >= 1 }
     now += ChatMorph.genieDuration * 0.4
     pet.stepTransition()
@@ -43,8 +43,9 @@ private final class OffscreenTransitionWindow: NSWindow {
     now += ChatMorph.genieDuration * 0.4
     pet.stepTransition()
     try check(pet.transitionProgress < openProgress && pet.transitionProgress > 0,"S3 reversed motion must close")
+    pet.panel.orderOut(nil)
     now += ChatMorph.genieDuration
-    pet.stepTransition()
+    try await waitFor(1) { pet.transitionProgress == 0 }
     try check(pet.transitionProgress == 0 && !pet.chatExpanded && pet.pet.genie.isHidden,"S3 completed close")
     let completed = pet.transitionSteps
     await pause(0.06)
