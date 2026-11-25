@@ -30,3 +30,43 @@ C1은 범위·금지 사항을 지켰다. C2 후보도 지시된 방식대로 �
 
 ## 결론
 미완료. 보완 계획 3판: 분리 함수를 ICU 글자 경계(`libicucore`)로 바꾸고, 시험 문자열 묶음을 넓히고, pytest 임시 경로를 짧게 고정한다. [handoff.md](handoff.md) 3판, [tasks.md](tasks.md) D-03을 따른다.
+
+# 판정 2회 — TASK-01·02 (handoff 3판) (2026-11-25)
+
+검토 대상:
+- 운영 브랜치 `hejo-history-ops-20261125`: C1 `542e3ac`, C2 `6f4c4b85a20d708a96aceda05f0230e7dfe1bc35`
+- 공개 브랜치 `hejo-history-public-20261125`: `93dfad6`(문) → U `cad31dc2254b3df1325a1530c117e97a92aa7699`(앱), 부모 `570c611`
+
+구현 보고: `.build/history-ops/impl-report.md`(추적 제외)
+
+## 직접 확인
+- **C2 코드:** `clusters`는 `/usr/lib/libicucore.A.dylib`의 `ubrk_open(UBRK_CHARACTER)`·`ubrk_next`·`ubrk_close`를 쓰고, 입력은 `utf-16-le` `surrogatepass`다. 오류 상태이거나 반복자가 없으면 `HistoryError('unavailable', 503)`. `available()` = CF와 ICU가 모두 있을 때. `prefix`는 `clusters(limit=)`를 쓴다. `check_requirements`=`("aiohttp","jsonschema")`, `requirements.txt`에 regex 없음. HEAD의 `gate/`에서 regex 참조는 시험 보조 `history_baseline.py`의 문자열뿐이다(AC-02, AT-HO-02).
+- **계획 담당이 직접 다시 실행:**
+  - C2 트리, Hermes 시험 환경, `--basetemp=/tmp/hho.*`로 `test_grapheme_parity.py`·`test_history_transport.py`·`test_history_queries.py`·`test_history_index.py` → **73 passed**. 조사 묶음 24개, 홀로 선 서로게이트 2개, ICU·CF 각각 부재 시 503 포함(AT-HO-03·04b).
+  - 실행 환경 Python `-I -B`, `sys.path` 인자 방식으로 C2와 공개 후보 각각 `check_requirements()` 참, `import gate.server` 성공. `gate.__file__`이 각 후보 아래에 있음(AT-HO-04 가).
+- **보고 증거 확인:**
+  - 텔레그램 댓글을 포함한 기록 시험 176 passed(`ops-history-telegram.log`, 실행 환경 경로 포함). 계획 담당 환경에서는 `telegram` 모듈 경로가 없어 그 파일만 수집 오류가 났고, 이것은 환경 차이다.
+  - 전체 pytest 대조(`ops-normalized-comparison.log`, 짧은 basetemp): `632d090` 50 실패/765 통과, C2 50 실패/838 통과, **실패 집합 동일**. 모두 Google legacy 수락 시험 49개와 `test_delivery_parity` 1개로, 이 작업과 무관한 기존 실패다(AT-HO-04 나).
+  - Google 호환 검사 `GOOGLE_COMPAT_OK`. 임시 조립본 `RELEASE` = C2, 조립본 requirements에 regex 없음, 조립본 import 종료 0.
+- **공개 줄:**
+  - 문 5개 파일이 C2와 바이트가 같다. `gate/__init__.py`는 공개 줄의 디스코드 등록 2줄만 다르다(기대대로).
+  - 앱 diff: 섬의 `connectionProblem`에서 `.updateRequired`는 action nil·red, 상태가 바뀌면 끊김·복구 표시를 지운다. 서랍 `warning`은 updateRequired를 우선하고 `GateClient.status`를 읽기만 하며 새 원본이 없다.
+  - `app/.build/app-tests` 단독 종료 0, `AT-HO-05 DRAWER PASS`·`ISLAND PASS`(AT-HO-05·06b).
+  - `scripts/test.sh`는 기준·후보 같은 1 실패(설정 보호)이고, 빌드·개인값 검사는 종료 0(AT-HO-06).
+- 원격·운영 쓰기 없음. 공개 기준 `570c611`은 그대로다(`public-remote-final.log`).
+
+## 사소한 지적(차단 아님)
+- `gate/requirements.txt`에 지운 regex를 설명하던 주석 한 줄("Extended grapheme clusters…")이 남았다. 기능 영향은 없다. TASK-04 릴리스 전 정리 대상으로 기록한다.
+
+| 기준 | 판정 |
+|---|---|
+| AC-01~04 | 통과(TASK-01, 증거 수준 3) |
+| AC-05·06 | 통과(TASK-02, 수준 2·1) |
+| AC-07 | 미착수 — TASK-03 |
+
+## 설계 적합성(4.2)
+- D-03대로 ICU 한 곳에서 분리하고 덧대기 규칙은 없다. 운영판 기능은 그대로다. 앱은 기존 상태 원본만 읽는다.
+- 금지 범위(운영 쓰기·설치·원격) 준수. 적합.
+
+## 결론
+TASK-01·02 **완료**. 작업 전체는 **부분 완료**다. 사장의 실제 문제(빈 화면)는 서버 적용 TASK-03 전까지 남아 있다. [handoff-task03.md](handoff-task03.md)로 진행한다.
