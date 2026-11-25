@@ -1,4 +1,4 @@
-# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (3판, 2026-11-26 — 검증 3회: 리허설 명령 형식·config.yaml 바이트 백업, 검증 4회: 운영 홈 무쓰기 판정 대상 한정·AT-HTR-43 통과)
+# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (4판, 2026-11-26 — 검증 3회: 리허설 명령 형식·config.yaml 바이트 백업, 검증 4회: 운영 홈 무쓰기 판정 대상 한정·AT-HTR-43 통과, 검증 5회: AT-HTR-40·42 판정 기준 정정·재시도 경로 정리)
 
 절차 원본: [design.md](design.md) 4절(0~10, [롤백]). 설치·내림·올림 방법의 선례: [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md)
 9(1)(3)(4b)(5)·[롤백], [handoff-task05.md](../HEJO-DISCORD-20261124/handoff-task05.md) 9(4), 원본 [HEJO-HISTORY-OPS handoff-task03.md](../HEJO-HISTORY-OPS-20261125/handoff-task03.md)
@@ -48,25 +48,30 @@
        루트 영수증 해시, 서비스 2개 상태, 허브 PID, gateway_state.json platforms 목록, 진행 중 턴·작업 0(선례 preflight 방법).
        유휴가 아니면 멈춘다. `hermes config get platforms.telegram.enabled` 출력(파일 열기 금지). 텔레그램 자료 경로별
        이름·크기·sha256·권한 비트(파일·디렉터리), 내용 출력 금지.
-   (2) 릴리스: HEJO_PYTHON=<실행 환경 Python> <Q 트리>/install/hejo-release /Users/Shared/hejo-releases/adf54d76c967-telegram-remove/hejo
-       (새 빈 경로만). 종료 0, RELEASE = Q 전체 해시, 조립본에 telegram*.py 0개·discord.py·history.py 있음.
-       실행 환경 Python으로 조립본 import gate.server·check_requirements() True.
+   (2) 릴리스: 5회 시도에서 조립한 /Users/Shared/hejo-releases/adf54d76c967-telegram-remove/hejo(RELEASE = Q)를 **재사용**한다
+       (다시 조립하지 않음). 조립본 파일 목록 sha256이 release-v5 기록과 같고 RELEASE = Q 전체 해시, telegram*.py 0개임을 확인.
+       실행 환경 Python으로 조립본 import gate.server·check_requirements() True. 다르면 멈추고 보고.
+       (0') 기준 구간 기록(AT-HTR-42용): 내리기 직전 `gateway.error.log`의 지난 24시간 ERROR 종류 집합(로거의 hejo__home_<해시>/
+       platforms__*__home_<해시>를 *로 바꾼 로거 + 메시지 첫 낱말)과 두 로그 크기·inode.
    (3) 내림: 선례와 같은 순서(메일 신호 → gateway). 앱·허브는 건드리지 않는다.
-   (4) 백업: <루트 홈>/hejo/backups/telegram-remove-20261125/(0700)에 hejo/telegram.json과 shared/hejo/telegram/ 전체를 권한 보존 복사
+   (4) 백업: 5회 시도의 <루트 홈>/hejo/backups/telegram-remove-20261125/는 그대로 두고(지우지도 덮어쓰지도 않음) **새 빈 폴더**
+       <루트 홈>/hejo/backups/telegram-remove-20261126/(0700)에 hejo/telegram.json과 shared/hejo/telegram/ 전체를 권한 보존 복사
        (cp -Rp 류). 같은 폴더에 <루트 홈>/config.yaml을 내용 출력 없이 `cp -p`로 바이트 복사(config set이 파일을 다시 쓰며 형식이 바뀔
        수 있어 롤백 때 바이트 복원용). 원본과 백업의 경로별 sha256·권한 일치 기록. 불일치면 (5) 이후로 가지 않고 [롤백](올림만 하면 됨 — 아직 아무것도 안 바뀜).
    (5) `hermes config set platforms.telegram.enabled false` 1회 → `hermes config get platforms.telegram.enabled`로 반영 확인.
    (6) 전환: 보호 파일 전후 해시, "/Users/Shared/hejo-releases/adf54d76c967-telegram-remove/hejo/install/hejo-install" --home "<루트 홈>"
        기본 모드 1회. 멈춤 조건은 선례와 같음.
    (7) 원본 삭제: <루트 홈>/hejo/telegram.json, <루트 홈>/shared/hejo/telegram/ 만. 삭제 뒤 두 경로 없음·백업 존재 확인.
-   (8) 올림: gateway → 메일 신호.
-   (9) 확인(AT-HTR-40~42): 링크 6개·영수증·공용 RELEASE = Q. capabilities 200·history-v1(curl). gateway_state platforms에 telegram 없음,
-       discord·hejo·프로필 hejo 5개·slack·photon 있음. 재시작 이후 로그 줄: 새 ERROR/Traceback 0, 텔레그램 어댑터 연결 줄 0,
+   (8) 올림: gateway → 메일 신호(두 서비스를 모두 올린 뒤 (9)를 본다 — 5회는 메일 신호 전에 판정했다).
+   (9) 확인(AT-HTR-40~42): 링크 6개·영수증·공용 RELEASE = Q. capabilities 200·history-v1(curl). gateway_state platforms: 현재 pid가 쓴
+       telegram 항목 없음(이전 pid가 남긴 disconnected 항목은 허용 — Hermes는 최상위 항목을 지우지 않음, 수락 시험 4판 AT-HTR-40),
+       discord·hejo·프로필 hejo 5개·slack·photon은 현재 pid가 쓴 connected. 재시작 이후 로그 줄: Traceback 0, 새 ERROR는 (0') 기준
+       종류에 있는 것만(새 종류 0, AT-HTR-42 4판), 텔레그램 어댑터 연결 줄 0,
        디스코드 봇 로그인 있음, Hermes "explicitly disabled" 경고 1회는 허용. hejo 로거 줄에 토큰·id 원문 없음. 허브 PID 불변.
        재시작 뒤 shared/hejo/telegram/이 다시 생기지 않았음.
    보고 뒤 사장 M1(디스코드 방 채널에 직원 앞 글 1개 → 앱·디스코드에 답)을 요청한다(에이전트는 메시지를 보내지 않음).
    금지: 선례 금지 전부(허브·team-kit·앱 교체·Hermes 본체·비밀 파일 열람·메시지 발송·push·코드 수정) + .env 수정, 백업 폴더 삭제
-   (TASK-04 AT-HTR-45 전까지), 다른 hermes config 키 변경, pm·pip 설치, 7617b0d·438b711495ae 등 기존 릴리스 폴더 수정·삭제.
+   (두 백업 폴더 모두, TASK-04 AT-HTR-45 전까지), 다른 hermes config 키 변경, pm·pip 설치, 7617b0d·438b711495ae 등 기존 릴리스 폴더 수정·삭제.
    병렬 갈래: 없음(운영 단일 절차).
 10. 가정·미확정:
     - [확인] design 1절: Hermes는 platforms.<x>.enabled=false가 env 자격보다 우선, config get·set·unset 있음. 텔레그램 자료를 쓰는

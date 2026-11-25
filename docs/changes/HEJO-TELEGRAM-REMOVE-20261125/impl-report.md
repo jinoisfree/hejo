@@ -98,3 +98,26 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 - 첫 시도는 명령 전에 운영 홈 `find` 1건으로 멈췄다. 다음 시도는 최초 조회와 복원 조회의 전체 stderr가 달라 중단했고, 후속 `find`에 6건이 있었다. 최종 시도는 사전 `find` 종료 0·0건, 사후 `find` 종료 0·16건이었다. 명세가 지정한 설정 키 응답과 종료 코드를 비교했으며 최초 조회의 추가 stderr 6줄은 내용 없이 개수만 기록했다. 최종 사후 `find`의 일치 분류는 루트 1, 프로필 아래 7, cron 아래 4, 기타 4다. 변경 주체는 확인하지 못했다.
 - 인계서의 운영 홈 무쓰기 조건을 입증하지 못해 AT-HTR-43 통과를 선언하지 않았다. 리허설에서 설정·백업·복사·삭제한 경로는 에이전트가 만든 임시 홈으로 지정했고 실행 뒤 정리했다. 9(1)의 운영 사전 확인부터 서비스 제어, 운영 설정 변경, 설치, 자료 삭제, 푸시는 미실행이다. 운영 롤백 대상은 없다. AT-HTR-40~42와 M1도 미실행이다.
 - 증거는 `.build/telegram-remove/task03/rehearsal-v2.json`, `rehearsal-v2-run.json`, `rehearsal-v2-confirm.json`이다. 사후 운영 경로는 범주와 개수만 기록했다. 재개 전에 운영 파일 변경의 주체를 구분하면서 리허설 프로세스의 무쓰기를 판정할 방법을 계획 담당이 확정해야 한다.
+
+## 5회 — TASK-03 운영 적용 시도 및 롤백
+
+- **구현자 판단은 미완료, 롤백 확인**이다. `handoff-task03.md` 3판(`9b1b371`)과 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489`를 대상으로 했다. 검증 4회의 AT-HTR-43 통과를 재사용했다.
+- 사전 확인에서 시스템 볼륨 가용 84.7 GiB, 깨끗한 Q, 기존 `7617b0d76dd3f21765e27d9a7f87e3454afdbac1`, 링크 6개와 설치 영수증 일치, 게이트웨이·메일 신호 실행, 활성 턴·작업 0을 확인했다. 기존 설정 키는 없음이었다. 서비스를 내리기 직전 동일한 유휴 조건을 다시 확인했다.
+- Q로 새 공용 릴리스를 조립했다. `RELEASE`는 Q, `telegram*.py`는 0개, `discord.py`와 `history.py`가 있었다. 조립은 기존 시험 venv로 수행했다. 운영에서 현재 선택된 런타임을 확인한 뒤 조립본 import와 `check_requirements()`를 다시 검증했다. 새 릴리스 상위 폴더는 조립 직후 0700에서 공용 릴리스 선례의 0755로 조정했다.
+- 메일 신호 → 게이트웨이 순서로 내렸다. 텔레그램 자료 두 경로와 `config.yaml`을 승인된 0700 백업 폴더에 복사하고 SHA-256·권한 일치를 확인했다. 내림 구간의 `hermes config set platforms.telegram.enabled false`와 조회가 각각 종료 0이었다. Q 설치 1회는 종료 0이었다. 설치 전후 금고·관리 파일 해시는 같았고, 설정 해시 변경 0건과 영수증의 링크 전환 일치를 확인했다. 이어 원본 두 경로가 없어지고 백업이 유지됨을 확인했다.
+- Q 게이트웨이를 올린 뒤 `/v1/history/capabilities`는 HTTP 200·`history-v1`이었다. 디스코드 로그인과 현재 작성자 기준 hejo·프로필 hejo 5개·디스코드·Slack·photon 연결을 관측했다. 그러나 AT-HTR-40의 `gateway_state.json`에 이전 작성자의 `telegram: disconnected` 항목 한 건이 남았다. 실제 텔레그램 연결 로그는 0건, 비활성화 경고는 1건이었다. AT-HTR-42의 신규 ERROR는 3건(hejo `hejo_primary_unavailable` 2건, cron 1건), Traceback 0건, hejo 민감값 패턴 검출 0건이었다. 오류의 발생 원인은 미확정이다.
+- 두 실패 조건을 직접 확인한 뒤 준비 대기 중인 작업 프로세스에 인터럽트를 보내 인계서의 롤백 경로를 실행했다. 작업 로그의 `KeyboardInterrupt`는 이 수동 전환 기록이며 실패 원인은 위의 두 수락 조건이다. Q에서 메일 신호를 재개하기 전에 되돌리기에 들어갔다.
+- 롤백에서 텔레그램 원본 두 경로를 복원하고 설정 키를 해제했다. 기존 설정 파일 복사본과 바이트가 달라 `cp -p`로 복원했으며 이전 릴리스 설치를 한 번 실행했다. 게이트웨이 → 메일 신호 순서로 올렸다. **AT-HTR-44 확인**에서 6개 링크·RELEASE·영수증 해시, 설정 키 없음, 설정 파일과 두 자료 경로의 목록·SHA-256·권한, 기존 플랫폼 연결, 허브 PID 불변, 기록 응답 200·`history-v1`을 확인했다. 롤백 재시작 로그의 새 ERROR/Traceback은 0건이었다.
+- 승인된 백업은 보존했고 Q 조립본도 보존했다. 다음 시도 전에 Q에서 상태 파일의 이전 작성자 항목을 판정하는 계약과 신규 오류 원인을 검토하고, 이미 존재하는 두 경로를 어떻게 다룰지 인계서에 명시해야 한다. TASK-04와 푸시는 미실행이다.
+- M1은 최종 운영 적용 통과 뒤 요청한다. 요청 문구는 “디스코드 방 채널에서 직원에게 글을 한 건 보내고, 그 직원의 답이 hejo 앱과 디스코드 양쪽에 보이는지 확인해 주세요.” 이번에는 메시지 발송 시험이나 M1을 수행하지 않았다.
+
+### 실행 근거
+
+증거는 `.build/telegram-remove/task03/`에 권한 0700/0600으로 보존했다. 민감값과 자료 내용 대신 상태·개수·해시·권한을 기록했다.
+
+| 단계 | 명령·판정 | 증거 |
+|---|---|---|
+| 사전 확인 | `df -k`·Git·`launchctl print`·리스너와 상태 파일 대조 종료 0. 일반 `hermes config get`은 키 없음 종료 1 | `preflight-v5-readonly.json`, `preflight-v5-details.json` |
+| 조립 | `install/hejo-release` 종료 0. 현재 런타임 Python 조립본 import 종료 0 | `release-v5.txt`, `release-import-v5.txt`, `release-active-runtime-v5.json` |
+| 운영 전환·확인 | 내림 두 명령, config 쓰기와 확인, Q 설치 종료 0. AT-HTR-40·42 실패 | `operation-v5.jsonl`, `hashes-before-install-v5.json`, `hashes-after-install-v5.json`, `verification-observation-v5.json`, `new-error-groups-v5.json`, `new-error-allowlisted-markers-v5.json` |
+| 롤백 | 이전 릴리스 설치·서비스 시작 종료 0. 운영 작업 전체는 롤백을 나타내는 종료 1. 후속 AT-HTR-44 직접 확인 종료 0 | `rollback-trigger-v5.json`, `final-v5.json`, `logs-rollback-v5.json`, `rollback-verify-v5.json` |
