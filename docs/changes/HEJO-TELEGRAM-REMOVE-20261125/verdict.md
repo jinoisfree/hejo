@@ -1,0 +1,46 @@
+# HEJO-TELEGRAM-REMOVE 검증 판정
+
+## 1회 (2026-11-25) — TASK-01·02: 미완료 (보류, 환경 원인)
+
+- 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex). 대상: [impl-report.md](impl-report.md), 두 worktree `hejo-telegram-remove-public-20261125`(기준 `c22e677`)·`hejo-telegram-remove-ops-20261125`(기준 `7617b0d`).
+- 직접 확인:
+  - 두 worktree 추적 파일 변경 0(`git status --short` 빈 출력). P·Q 커밋 없음. 플러그인 수집 증거("변경 파일 없음")와 일치. 개발 main 작업 폴더 `gate/` 5개 경로도 그대로(되돌리기 미실행, 보고와 일치).
+  - 기준선 증거 파일이 `.build/telegram-remove/`에 있음(baseline-*.txt, pytest-baseline-*.xml, exit-codes.txt).
+  - `df -h`: 시스템 데이터 볼륨(`/System/Volumes/Data`, TMPDIR·홈·`~/.hermes`가 있는 곳) 여유 233 MiB(100%). 작업 볼륨 `/Volumes/ServerData`는 여유 772 GiB. 이어서 검증 셸이 임시 파일을 만들지 못해(ENOSPC) 더 이상의 명령 실행이 불가능했다.
+- 설계 적합성(4.2): 판정 대상 변경 없음. 설계·수락 시험 결함은 관측되지 않았다. 구현 담당이 AT-HTR-32 (c1)·(a)의 "기준선이 깨지면 고치기 전에 멈춤" 조건을 지켜 멈춘 것은 인계서대로다.
+- 원인 분류(10-planning 7절): **환경·외부 시스템 차이** — 시스템 디스크 가득 참. 운영판 기준선 pytest errors 413, 앱 빌드·시험의 `No space left on device`는 이 원인으로 설명된다.
+- 열린 항목(디스크 해소 뒤 확인): 공개판 필수 시험 `test_at_hd_46_follow_once_per_post_and_retry_after_failure`가 기준선에서 상태 프레임 1건 초과로 반복 실패. 디스크 압박에 의한 타이밍 문제인지 기존 경쟁 조건인지 미확정. 여유 공간 확보 뒤 기준선에서 다시 실패하면 계획 담당이 원인(시험 오류 / 구현 오류)을 판단하고, 이 작업 범위 밖의 기존 결함이면 사용자 결정으로 올린다. 공개판 `test_at_hf_08[True]`(선택 모듈 `hermes_facility` 없음)는 (a) 목록 밖 기존 실패로 (c3) 허용 대상.
+- 위험: 같은 볼륨에 운영 Hermes 홈(`~/.hermes`: 기록장·세션 DB·로그)이 있어 운영 게이트웨이 쓰기 실패 위험이 있다. 에이전트는 사용자 확인 없이 파일을 지우지 않는다.
+- 다음: 사용자가 시스템 디스크 여유 공간을 확보(권장 최소 20 GiB — 앱 빌드·전체 시험·임시 파일 여유, 근거: 이번 실패 시점 TMPDIR 사용량 3.8 GiB와 Swift 빌드 중간 파일) → 구현 담당이 인계서 9(0) 기준선부터 다시 실행(기존 worktree 재사용, 기준선 재측정).
+
+## 2회 (2026-11-26) — TASK-01·02: 완료
+
+1. 판정: **완료**(TASK-01 공개판·TASK-02 운영판 범위). TASK-03(서버 적용)·TASK-04(공개 푸시·현재 명세 반영·새 앱 배포)는 남아 있다.
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 별도 대화. 검토한 코드 상태:
+   - 공개판 P `774c36169b03a58114a0908e363e74904a8101ba`(부모 `c22e677` = `github/main` tip, ls-remote 확인), worktree `hejo-telegram-remove-public-20261125`, 37개 경로.
+   - 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489`(부모 `7617b0d`), worktree `hejo-telegram-remove-ops-20261125`, 37개 경로.
+   - 두 worktree 모두 `git status --short` 빈 출력. 플러그인 수집 증거의 "변경 없음"은 호스트 배정 worktree(`role-workflow/45-ed2e4abe`)를 본 것이고, 인계서가 지정한 작업 worktree는 위 둘이라 불일치가 아니다.
+3. 설계 적합성(4.2): 적합. 문 등록은 discord와 hejo만 남고(AT-HTR-01), 옛 앱의 텔레그램 프레임은 서버의 기존 `unexpected_frame` 경로(ref 일치)로 처리되며 연결이 유지된다(AT-HTR-05·06). 앱은 `welcome`마다 discord 조회 1건을 유지한다(`GateClient.swift`, `network_fixture.py`·`history_baseline.py` 단언, AT-HTR-22). 텔레그램 저장 위치는 읽기·쓰기·생성 0(AT-HTR-03, 감사 훅). 안내판은 정의 6종과 참조만 빠졌다(AT-HTR-04, 기준판 JSON에서 그 키만 뺀 것과 같음). 설계 2절의 유지 항목(`gate/buttons.py` `platform.telegram.*` 번역 키)은 그대로다. 운영판에서만 지운 `expected_lead`/`room_lead_changed` 입장 검사는 생산자가 `telegram_comments.py`뿐(Q 이전 트리 검색)이라 댓글 기능과 함께 지우는 것이 맞다. 설계와 달라진 점 없음.
+4. 직접 확인한 것:
+   - diff 정독: `gate/{__init__,adapter,server,rooms}.py`, 앱 `GateClient`·`AppDelegate`·`PetSettingsWindow`·`DiscordTests`·`HistoryBaseline`, `network_fixture.py`, `history_baseline.py`, `test_discord.py`, `HEJO-DISCORD.md`(디스코드 개정 표 각 행과 일치), `test_slack_move_gate.py`, 새 `test_telegram_remove.py`.
+   - 수락 시험 원본 무변경: 두 worktree의 `tests/acceptance/HEJO-TELEGRAM-REMOVE.md`가 개발 main HEAD와 같다. `test_discord.py`는 251행과 `test_at_hd_34_*` 삭제뿐이며 두 판이 바이트 동일하다. AT-HD-37 기대 문구는 기존 시험 597행과 일치한다.
+   - 남은 `telegram` 검색: 설계상 유지되는 번역 키와 TASK-04 대상(`docs/ARCHITECTURE.md`, 공개판 `docs/spec/current/hejo-discord.md`)만 남았다.
+   - AT-HTR-32 (a) 직접 실행(두 판, 구현 담당과 같은 시험 환경): `test_telegram_remove.py`+`test_discord.py`+`test_slack_move_gate.py`+`test_delivery_parity.py` 각 판 100 passed, 종료 0. `-m gate.tests.gateway_delivery` 종료 0. `import gate.tests.history_baseline` 종료 0.
+   - (b) 런타임 venv `scripts/scan_private.py` 두 판 종료 0.
+   - (c) 구현 담당의 기준선·변경 후 JUnit을 직접 다시 비교: errors·skipped 0. 빠진 노드는 `test_telegram`·`test_telegram_comments`(운영판)·`test_at_hd_34_both_windows_reflect_only_other_ingress`뿐이고, 추가는 `test_telegram_remove`뿐이다. 남은 실패는 공개판 `test_gate_foundation::test_at_hf_08[True]`, 운영판 `test_google_bundle::test_process_death_after_kit_switch_is_detected_on_rerun` 각 1건이며 둘 다 기준선 실패 집합에 있고 (a) 목록 밖이다 → (c1)~(c4) 충족.
+   - 앱(AT-HTR-20~22, AT-HD-50~53): 공개판 `build.sh` 종료 0. `test.sh`는 1회차에서 AT89(행 페이드 애니메이션)로 종료 1, 2회차 종료 0, `AT-HD-50~53 PASS`. `network_fixture.py` 종료 0, `AT-HTR-22 PASS`. 운영판은 `build.sh` 종료 0이고 `AT-HD-50~53 PASS`이지만, `test.sh`가 두 번 모두 `AT-UC-32 four word-only judgment buttons without image`로 종료 1이었다(구현 담당 재실행은 종료 0). 그래서 운영판 기준판 `7617b0d`를 임시 worktree에서 두 번 돌렸고 1회 종료 0, 1회 같은 AT-UC-32로 종료 1이었다 → 이번 변경의 회귀가 아니라 원래 있던 불안정한 시험이다. 임시 worktree는 지웠다.
+   - (d) 운영판 Google 호환 검사·임시 조립 증거(`after-google-compat.txt`, `after-release*.txt`): 조립본에 `telegram*.py`와 `app/`이 없음을 확인하는 명령이 종료 0.
+   - REQ-08: 개발 main `git status --short -- gate/` 빈 출력.
+   - 증거 수준: 두 판 1(빌드)·2(대역 통합), 운영판 조립 3. 인계서가 요구한 수준에 도달했다. 실제 서버 실행(4)은 TASK-03 범위다.
+   - 검증 로그: 개발 main `.build/telegram-remove-verify/`(기준판 재현 `base-app1·2.txt`, 운영판 `ops-app3.txt`). 이전 실행 로그 일부는 검증 중 `/tmp`가 정리되면서 사라졌고, 위 결과는 실행 당시의 출력이다.
+5. 지적:
+   - 차단: 없음.
+   - 비차단: 없음.
+   - 기술 부채: TD-1 앱 UI 시험 AT-UC-32(운영판·기준판 모두)와 AT89(공개판)가 가끔 실패한다. 이번 변경과 무관하며 기록만 한다. 따로 고칠 때는 해당 UI 시험의 레이아웃 대기 조건을 보면 된다.
+6. 기획설계로 넘긴 것: 없음.
+7. 미검증 범위와 남은 위험:
+   - AT-HTR-02를 제외 없이 다시 실행하는 일은 TASK-04에서 ARCHITECTURE·현재 명세를 갱신한 뒤에 한다.
+   - 임시 조립본의 `RELEASE`는 Q가 아니라 기준 커밋을 표시한다(커밋 전에 조립). TASK-03에서는 Q로 새 불변 릴리스를 조립한다.
+   - 서버 적용(AT-HTR-40~45, M1·M2)은 아직 실행하지 않았다.
+8. 미완료 원인: 해당 없음.
+9. 현재 명세 반영 요청(TASK-04, 계획 담당): 공개판 `docs/ARCHITECTURE.md` 40·45·60행의 텔레그램 항목, `docs/spec/current/hejo-discord.md` REQ-HD-08(`hello.features` = `rooms`·`discord`, 텔레그램 구역 문구 삭제)을 반영한다. 반영 뒤 AT-HTR-02를 제외 없이 실행하고 공개 푸시를 진행한다.

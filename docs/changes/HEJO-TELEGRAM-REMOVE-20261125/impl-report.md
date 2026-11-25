@@ -1,0 +1,83 @@
+# 구현 인계 — HEJO-TELEGRAM-REMOVE TASK-01·02
+
+1. 받은 설계는 [handoff.md](handoff.md) 3판이다. 계획 커밋은 `cd3428b83b26e10bb556f7e4d0d822007ab34fd7`이며 3회차 계획 검증에서 승인됐다. 연합개발, 위험도 일반, 필요 증거는 수준 1·2와 운영판 조립 수준 3이다.
+2. **보류(기준선 중단 조건)**. 공개판 앱 시험이 디스크 공간 부족으로 실패했다. 운영판의 기준선 pytest도 파일 복사와 임시 파일 생성에서 같은 오류가 났고 JUnit에 errors 413건이 기록됐다. 인계서와 AT-HTR-32(a)·(c1)에 따라 소스 수정 전에 중단했다.
+3. 목표 구조는 디스코드만 등록하는 문과 연결마다 디스코드 조회를 한 번 보내는 앱이다. 이 단계에서는 기존 구조가 유지된다.
+4. 두 기준 커밋에서 전용 작업 트리를 만들고 기준선 증거를 남겼다. 제품 코드, 수락 시험과 개발 main의 gate/ 5개 경로는 수정하지 않았다. 되돌리기 전 검증으로 개발 main의 `gate/telegram.py`, `gate/telegram_comments.py`, `gate/tests/test_telegram_comments.py`가 운영판 기준 blob과 각각 바이트 단위로 같은 것을 확인했다.
+5. 설계 변경 없음. 전체 pytest의 설정 오류를 진단하기 위해 짧은 `PYTEST_ADDOPTS=--basetemp=…`로 다시 실행했다. Hermes 시험 venv와 실행 workspace에 이미 있는 runtime site-packages, 로컬 PyYAML 캐시와 Hermes 기본 번역 카탈로그를 읽기 전용으로 연결했다. 운영판 시험은 선례처럼 team-kit 라이브러리 경로를 지정했다. 가짜 Hermes 홈을 사용했다.
+6. 임시 제품 코드 없음. 시험 로그와 JUnit은 각 트리의 `.build/telegram-remove/`에 있다. `exit-codes.txt`에 진단 재시도를 함께 기록했다.
+7. 예정 변경은 기능 제거다. 변경 후 비교 증거는 미생성이다.
+8. 새 수락 시험, 디스코드 시험 개정과 mutation check는 미실행이다.
+
+## 9. 실행한 검사
+
+각 명령의 작업 디렉터리는 13절의 해당 worktree, 로그 경로는 그 디렉터리 기준이다. 표의 pytest는 마지막 기준선 실행으로 두 판 모두 같은 명령 옵션을 사용했다.
+
+| 검사 | 공개판 | 운영판 | 증거 파일 |
+|---|---|---|---|
+| `"$HEJO_PYTHON" -m pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider -rA --junitxml=.build/telegram-remove/pytest-baseline-final.xml` | 종료 1, 549건, 통과 547, 실패 2, errors 0, 건너뜀 0. (c1) 충족 | 종료 1, 937건, 통과 521, 실패 3, errors 413, 건너뜀 0. (c1) 불충족 | `.build/telegram-remove/baseline-pytest-final.txt`, `.build/telegram-remove/pytest-baseline-final.xml` |
+| `"$HEJO_PYTHON" -m gate.tests.gateway_delivery` (PyYAML 캐시 연결 후) | 종료 0, `GATEWAY_EXIT clean` | 종료 0, `GATEWAY_EXIT clean` | `.build/telegram-remove/baseline-gateway-isolated.txt` |
+| `bash app/scripts/build.sh` | 종료 0, `BUILD_OK` | 종료 1, Swift 중간 파일 생성 중 `No space left on device` | `.build/telegram-remove/baseline-build.txt` |
+| `bash app/scripts/test.sh` | 종료 1, Swift 출력 스트림 `No space left on device`. 종료 검사에서 `Real settings metadata changed`도 관측 | 종료 1, 스크립트 임시 파일 `No space left on device` | `.build/telegram-remove/baseline-app.txt` |
+
+- 실패 직후 `df -h`에서 기본 임시 경로가 놓인 데이터 볼륨의 여유 공간은 125 MiB(100% 사용), worktree 볼륨은 772 GiB였다. 공개판 설정 보호 검사에서 바뀐 항목과 변경 주체는 확인하지 못했다.
+- 공개판 필수 디스코드 시험 `test_at_hd_46_follow_once_per_post_and_retry_after_failure`는 최종 기준선과 별도 재실행에서 상태 프레임이 기대보다 1건 많아 실패했다. 두 실패 후보를 지정한 재실행은 종료 1(통과 1, 실패 1), 로그는 `.build/telegram-remove/baseline-discord-race-retry.txt`다. 공개판의 다른 최종 기준선 실패 `test_at_hf_08[True]`는 선택적 모듈 `hermes_facility` 누락이다.
+- 운영판 최종 기준선에서 디스코드 AT-HD-31 및 AT-HD-08 그룹은 실패했으나, 필수 기존 pytest 세 파일의 별도 실행은 91건 통과했다. 디스크 오류가 난 실행의 실패 목록은 합격 비교에 사용하지 않는다.
+- 실제 도달 evidence는 공개 기준판 빌드 1과 가짜 홈의 양쪽 기준판 게이트웨이 시험이다. 새 변경본을 대상으로 확보한 증거는 없다.
+
+## 10. 미검증과 남은 작업
+
+TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사, Google 호환 검사와 임시 조립, 개발 main의 5개 경로 복구를 수행하지 않았다. 디스크 공간 부족 때문에 운영판 앱 자체의 기존 빌드 실패 여부는 판정할 수 없으므로 AT-HTR-32(e) 면제 근거로 삼지 않는다. 운영 홈 쓰기, 게이트웨이 재시작, 운영 설정 변경과 푸시는 실행하지 않았다.
+
+## 11. 발견한 별도 문제
+
+필수 디스코드 시험에서 기준판 실패가 반복됐다. AT-HTR-32(a)·(c3)는 이 실패를 변경 후 기존 실패 예외로 허용하지 않는다. 시험 기대값과 디스코드 코드를 수정하지 않았다.
+
+## 12. 다시 검토할 사항
+
+임시 쓰기 공간을 확보하고 설정 보호 검사에 영향을 줄 수 있는 앱 시험 동시 실행이 끝난 뒤 기준 앱 시험과 운영판 기준선 pytest를 다시 실행할 수 있다. tmp 볼륨을 바꿀 경우 Unix 소켓 경로 길이 조건을 유지해야 한다. 안정된 환경에서도 필수 디스코드 시험 실패가 남으면 계획 담당이 원인과 수락 시험 범위를 판단한다. 기준선 중단 조건이 해소되면 인계서 9(1)부터 다시 시작한다.
+
+## 13. 검토 대상 변경본
+
+- 공개판 기준 `c22e6774604398f84351d69dd926ba3510d31aa2`, 브랜치와 worktree `hejo-telegram-remove-public-20261125`. 추적 파일 변경 없음. P 미생성.
+- 운영판 기준 `7617b0d76dd3f21765e27d9a7f87e3454afdbac1`, 브랜치와 worktree `hejo-telegram-remove-ops-20261125`. 추적 파일 변경 없음. Q 미생성.
+- 두 트리는 개발 main 작업 폴더의 형제 `../.worktrees/` 아래에 있다. 변경 후 JUnit은 두 판 모두 미생성이다.
+
+## 2회 (2026-11-26) — TASK-01·02 구현 및 자체 시험
+
+- 목적은 공개판과 운영판에서 텔레그램 연동을 제거하고 앱 연결당 디스코드 상태 조회 한 건을 보존하는 것이다. 인계서 3판을 적용했다. 설계와 수락 기준은 그대로다.
+- 착수 시 시스템 데이터 볼륨 여유는 21 GiB였다. 두 트리의 이전 기준선과 종료 코드 파일을 각각 `baseline-old-diskfull/`에 보존했다. 이번 판정에는 새 기준선만 썼다. `preflight-disk.txt`와 `baseline-environment.txt`에 시작 조건을 기록했다. 고정한 Hermes 시험 환경, 번역 카탈로그와 PyYAML 캐시를 읽기 전용으로 사용했다.
+- 문에서 텔레그램 시작·처리기 등록·기록과 작성 상태 전달을 제거했다. 앱에서는 설정 구역·상태 모델·프레임 처리를 제거했고 `welcome`마다 디스코드 조회를 유지했다. 안내판의 텔레그램 정의 여섯 개와 참조만 삭제했다. 운영판의 공용 댓글 어댑터와 그 전용 입장 규칙·시험·설치 안내도 제거했다. 디스코드 문·앱 상태와 공용 버튼 번역 소스는 각각 기준판과 바이트가 같다.
+- 수락 시험 원본을 양쪽에 내용 변경 없이 복사했다. 새 pytest 10건은 등록·추적 파일·옛 자료 접근과 변경·규격·옛 앱 요청·기록장 계약을 확인한다. 앱 시험은 디스코드 설정 구역과 기능 목록을 확인하고, 로컬 소켓에서 조회에 응답한 뒤 첫 기록 적재가 이어지는 것을 확인한다. `history_baseline.py`도 기록 외 요청 종류와 연결당 조회 수를 검증하도록 맞췄다. 별도 mutation check는 생략했다. 파괴적 동작이 없는 제거 변경이며 실제 게이트·로컬 앱 소켓과 변경 전후 규격 비교를 사용했다.
+- 두 판에서 수정 전 동일한 blob을 가졌던 기존 변경 경로 24개의 최종 결과가 같다. 운영판에는 기존 `HEJO-DISCORD.md`가 없어 공개판 문서만 개정했다. `test_discord.py`의 개정 결과는 바이트 단위로 일치한다. 두 판이 변경한 Swift 파일의 SwiftUI import는 각각 0건이다.
+
+### 기준선과 변경 후 검증
+
+증거 경로는 각 worktree의 `.build/telegram-remove/` 기준이다. 모든 pytest 실행은 지정 시험 venv로 `-m pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider -rA --junitxml=…`를 사용했다. 최종 후보판 pytest의 짧은 임시 경로는 기준선과 같은 `/tmp` 아래에 뒀다.
+
+| 명령 또는 판정 | 공개판 | 운영판 | 증거 |
+|---|---|---|---|
+| 기준선 전체 pytest | 종료 1, 549건 중 통과 548·실패 1 | 종료 1, 937건 중 통과 934·실패 3 | `baseline-pytest.txt`, `pytest-baseline.xml` |
+| 변경 후 전체 pytest | 종료 1, 520건 중 통과 519·실패 1 | 종료 1, 805건 중 통과 804·실패 1 | `after-pytest-final.txt`, `pytest-after.xml` |
+| JUnit 노드 비교 | 종료 0, 허용 삭제 39·추가 10 | 종료 0, 허용 삭제 142·추가 10 | `after-junit-compare-final.txt` |
+| `"$HEJO_PYTHON" -m gate.tests.gateway_delivery` | 기준선·변경 후 종료 0 | 기준선·변경 후 종료 0 | `baseline-gateway.txt`, `after-gateway.txt` |
+| `"$HEJO_PYTHON" -c 'import gate.tests.history_baseline'` | 종료 0 | 종료 0 | `after-history-import.txt` |
+| 런타임 Python `-B scripts/scan_private.py` | 종료 0 | 종료 0 | `after-scan-private-final.txt` |
+| `bash app/scripts/build.sh` | 기준선·변경 후 종료 0 | 기준선·변경 후 종료 0 | `baseline-build.txt`, `after-build.txt` |
+| `bash app/scripts/test.sh` | 기준선 0, 변경 후 재실행 0 | 기준선 0, 변경 후 재실행 0 | `baseline-app.txt`, `after-app-retry.txt` |
+| `"$HEJO_PYTHON" app/Tests/network_fixture.py app/.build/app-tests` | 종료 0, AT-HTR-22 | 종료 0, AT-HTR-22 | `after-app-network.txt` |
+| `bash app/Tests/HistoryBaseline.sh` | 종료 0, 측정용 앱 빌드 | 해당 측정용 앱이 운영판에 없음 | `after-history-driver-build.txt` |
+| 런타임 Python `-I -B install/check_google_compat.py --component hejo --target <트리> --validate-build` | 해당 없음 | 종료 0 | `after-google-compat.txt` |
+| `install/hejo-release <트리>/.build/telegram-remove/release-candidate/hejo` 및 `find -iname 'telegram*.py'` | 해당 없음 | 조립 0, 확인 0, 일치 파일 0. 조립 경로에 `app/` 없음 | `after-release.txt`, `after-release-files.txt` |
+
+- 기준선과 변경 후 모두 JUnit errors·건너뜀 0이다. (c1)~(c4)를 충족한다. (a)의 필수 pytest는 양쪽 각각 100건이 통과했다. 공개판에 남은 실패는 `test_at_hf_08[True]`의 선택 모듈 누락, 운영판에 남은 실패는 `test_process_death_after_kit_switch_is_detected_on_rerun`이다. 각 판의 기준선에서 확인한 노드이며 이번 변경 파일과 (a)의 범위 밖이다.
+- AT-HD-46은 공개판의 새 기준선에서 통과해 조건부 3회 재실행을 하지 않았다. 공개판 첫 후보 pytest는 작업 볼륨의 임시 경로가 기존 절대 경로 검사에 걸렸다. `after-volume-env/`에 보존했고 기준선과 같은 `/tmp` 경로 조건으로 전체 시험을 다시 실행했다. 초기 후보 앱 시험에서 공개판 AT92 키 포커스와 운영판 AT-UC-32 판단 버튼 표시가 각각 실패했다. 원래 기대값을 유지했고 재실행에서 두 판이 통과했다.
+- 증거 수준은 두 판 모두 1(소스·빌드)·2(대역 통합), 운영판 조립 3에 도달했다. 임시 조립은 Q 커밋 전에 수행했다. 조립본의 `RELEASE`는 그때의 HEAD인 운영 기준 커밋을 표시한다. 조립 원본의 트리 ID는 Q와 일치한다. TASK-03은 Q로 별도 불변 릴리스를 조립해야 한다.
+
+### 대상 변경본과 개발 main 정리
+
+- 공개판 P `774c36169b03a58114a0908e363e74904a8101ba`. 브랜치와 worktree는 `hejo-telegram-remove-public-20261125`이다.
+- 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489`. 브랜치와 worktree는 `hejo-telegram-remove-ops-20261125`이다.
+- 두 판에서 `git commit --only`로 이번 37개 경로만 각각 커밋했다. 검증한 소스 트리와 커밋 트리를 대조했고 두 worktree는 깨끗하다. `commit-P.txt`, `commit-Q.txt`, `after-tree-final.txt`에 기록했다.
+- 개발 main에서 텔레그램 관련 세 파일과 운영판 기준 blob을 비교한 뒤 지정된 gate/ 다섯 경로만 HEAD로 되돌렸다. 이후 `git status --porcelain -- gate/`는 빈 출력이다. gate/ 밖 상태의 일치는 `development-main-cleanup.txt`에 기록했다.
+- 서버 적용·설정 변경·메시지 발송·푸시는 미실행이다. 현재 명세 갱신과 운영 적용은 다음 작업에 속한다.
