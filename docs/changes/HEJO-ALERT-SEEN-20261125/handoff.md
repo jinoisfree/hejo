@@ -10,11 +10,11 @@
 5. **기존 경로 판정**: design 4절. `reveal`·`chooseThread`의 직접 `markAlertSeen` 호출은 지운다(호출은 입구 한 곳만, AT-AS-08). 자동 선택 경로·레거시 참조 제목은 유지.
 6. **위험도·증거**: 일반. 필요한 증거 수준 2(대역 문 + 앱 하네스, 문 pytest). 설치·게이트웨이 재시작 없음(범위 밖). 롤백: 커밋 되돌림은 동작만 되돌리고 이미 쓴 회원 읽음 상태는 남는다(design 5절). 허브 상태를 손으로 고치지 않는다.
 7. **변경 성격**: 의미 변경(작음). 비교: 수락 시험 파일의 "기준본 기대" 열. 보존 시험(AT-AS-01·02·03·05·06·07a~c·10)은 착수 커밋에서 통과해야 하고, 재현 시험(AT-AS-04·08·09의 멘션 줄 사례)은 착수 커밋에서 실패해야 한다. 어느 쪽이든 기대와 다르면 제품을 고치지 말고 멈추고 보고한다.
-8. **수락 시험**: AT-AS-01~06·07a~c·08~11(`tests/acceptance/HEJO-ALERT-SEEN.md` 2판). 기대값 출처: spec 4절·사용자 결정. 상태: 명세 확정 / 코드 미작성 / 실행 전 / 독립 검토 없음.
+8. **수락 시험**: AT-AS-01~06·07a~c·08~11(`tests/acceptance/HEJO-ALERT-SEEN.md` 2판). 기대값 출처: spec 4절·사용자 결정. 상태: 명세 확정 / 코드 미작성 / 실행 전 / 독립 검토: 계획 검증 1회차 BLOCKED → 2판 반영(plan-review.md).
 9. **작업 범위·순서**
    1. 공개 worktree를 착수 tip에서 만든다: `../.worktrees/hejo-alert-seen-public-20261125`, 브랜치 `hejo-alert-seen-public-20261125`. 증거는 그 worktree의 `.build/alert-seen/`(커밋하지 않음).
    2. **시험 먼저(제품 코드 수정 전):** 착수 커밋 위에 AT-AS 전부를 코드화한다(문 pytest, 기록 하네스, 대역 문의 action별 409 주입). 시험 파일·대역 파일만 바꾼 상태로 실행해 보존/재현 판정을 `.build/alert-seen/baseline.log`에 남기고, 이 상태를 첫 커밋(시험만)으로 만든다. 7번 기대와 다르면 멈추고 보고한다.
-   3. 문: `gate/history_queries.py` notice 미리보기 규칙 + `gate/tests/test_history_queries.py`에 AT-AS-09·10.
+   3. 문: `gate/history_queries.py` notice 미리보기 규칙. 2번의 AT-AS-09·10을 다시 돌린다.
    4. 앱: 직접 선택 단일 입구, 경로 이관(`reveal`·`chooseThread`·`writeReply`·남은 카드 안 여는 버튼). 2번에서 만든 시험을 그대로 다시 돌린다(시험 기대값은 바꾸지 않음).
    5. 회귀: `bash scripts/test.sh`(Hermes 시험 venv + 실행 workspace PYTHONPATH 필요), 기록 하네스 전체, `scan_private.py`(Hermes 실행 venv python). 실패 목록을 착수 커밋과 비교.
    6. 공개 worktree에 제품 수정을 두 번째 커밋으로(`git commit --only`로 자기 경로만). 커밋 전에 `github/main`이 바뀌었으면 그 위로 다시 올리고 AT-AS 재실행. impl-report.md를 이 폴더에 쓴다(planner checkout의 이 폴더, 자기 파일만).
