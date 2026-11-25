@@ -64,3 +64,17 @@
 6. 지적과 처분: V-03b-1(토큰) 해소. F-03b-2(RateLimited 대기·재시도 없음)는 운영 중 우회(재시작)로 해소했고, 코드 수정은 후속 작업. F-03b-3(제목 필수)은 디스코드 정책이며, 대안은 후속 브레인스토밍. TD-03a-1·2는 기술 부채.
 7. 미검증 범위: 디스코드 실제 첨부 한도(M7은 보수 상수 확인만), 장기 운영 중 재시작 뒤 슬래시 동기화 창과 방 추가가 겹칠 때(F-03b-2).
 8. 푸시: 불필요. 운영 설치는 로컬 커밋 P로 조립했고, 공개 main에는 디스코드가 이미 있다. 개발 main 문서 커밋은 로컬 계획 기록이다.
+
+## 검증 판정: HEJO-DISCORD TASK-05 (작업 ca0a8db5) — 검증 5회 (2026-11-25, handoff-task05 1판)
+
+1. 판정: **부분 완료**. 코드와 운영 적용은 충족했다. 사장 실물 M11(휴대폰 알림)과 공개 R 푸시가 남았다.
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 대상은 Q `7617b0d76dd3f21765e27d9a7f87e3454afdbac1`(운영판, P 위)와 R `c22e6774604398f84351d69dd926ba3510d31aa2`(공개, `38885c6` 위). 구현 보고는 `.build/discord-follow/impl-report-task05.md`다.
+3. 설계 적합성(4.2): 충족한다. 사장 추가는 본문 발신 뒤·첨부 전 `_follow` 한 곳에서 한다. (tag, post)는 await 전에 미리 예약하고 실패하면 해제해 다음에 다시 시도하며, 로그는 종류만 남긴다. 예외는 위로 올리지 않는다. 다른 경로·규격·기록장은 건드리지 않았고 바뀐 파일은 2개뿐이다.
+4. 직접 확인한 것:
+   - `git show c22e677` diff를 읽었다(gate/discord.py +18). `_send_message` 안의 `pair` 변수(문맥 7행)를 그대로 쓴다. 두 파일의 blob이 Q와 R에서 같다(5c856ebc, 834e28ee). R 트리는 깨끗하다.
+   - 직접 실행(수준 2): R에서 Hermes 시험 환경으로 `pytest tests/acceptance/test_discord.py tests/acceptance/test_telegram.py` → 종료 0, **87 passed**(AT-HD-46 포함). 로그는 R worktree의 `.build/verify-task05.log`다.
+   - 운영 실측(수준 3): `~/.hermes/plugins/hejo` → `7617b0d76dd3-discord-follow` 릴리스이고 RELEASE = Q다. capabilities는 history-v1이다. 게이트웨이 로그에 22:51:16 슬래시 동기화 건너뜀, 22:51:24 `✓ discord connected`가 있고 `discord_follow_failed`는 없다.
+   - 구현 로그 대조: Q pytest 종료 0(208), Google validate 0, Q·R scan 0, 변이 시험(호출 누락 시 AT-HD-46 실패) 확인.
+   - 원격: `github/main` = `38885c6`(안내 문서는 이미 푸시됨). R은 빨리 감기로 올릴 수 있다.
+5. 지적: 없다. 남은 것은 M11(사장)과 R 푸시 승인이다.
+6. 원인 분류: 해당 없음(남은 조건은 사용자 차례다).
