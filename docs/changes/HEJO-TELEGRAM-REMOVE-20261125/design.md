@@ -1,4 +1,4 @@
-# HEJO-TELEGRAM-REMOVE 설계 — 1판 (초안, 계획 검증 대기)
+# HEJO-TELEGRAM-REMOVE 설계 — 2판 (계획 검증 1회차 반영)
 
 칸: 새 칸 없음. 근간 [ARCHITECTURE.md](../../ARCHITECTURE.md)의 기존 칸(문·관제 화면·안내판·사장 금고·공용 창고·사장 지시서)에서 텔레그램 항목을 지운다. 쓰기 주체·수명은 그대로다. 변경 성격: 의미 변경(기능 제거). 비교 방법: 디스코드·기존 시험 무회귀 + 제거 검사.
 
@@ -16,7 +16,7 @@
   - 시험: `tests/acceptance/test_telegram.py`·`HEJO-TELEGRAM.md`, `app/Tests/TelegramTests.swift`(+`TestMain.swift` 등록), `gate/tests/telegram_settling.py`, `gate/tests/history_baseline.py` 90~97행(앱의 유일한 기록 외 요청을 텔레그램 조회로 가정), `test_discord.py` 251·671~689행, `test_slack_move_gate.py` 60~63행(안내판 해시 고정), 앱 대역 파이썬 픽스처들(`*_fixture.py`, `hejo_reconnect.py`, `hejo_smooth_regression.py`)의 `telegram` 프레임 응답.
   - 증거·문서: `evidence/HEJO-TELEGRAM/TASK-07.md`, `tests/acceptance/HEJO-DISCORD.md`·`HEJO-SLACK-MOVE.md`의 텔레그램 언급.
 - [확인] 운영판에만 더 있는 것: `gate/telegram_comments.py`, `gate/tests/test_telegram_comments.py`, `gate/README.md` 104~125행 "Telegram 공용 댓글", `adapter.py` 댓글 연결(공개 main 대비 +17행), `app/Tests/google_connection_fixture.py`, `README.md` 40행(설치 안내의 텔레그램 단계).
-- [확인] 안내판 `hello.features`는 자유 문자열 배열(297~303행) → 옛 앱의 `telegram` 기능 이름은 연결을 막지 않는다. 모르는 프레임은 `CLIENT_VALIDATOR` 실패 → `FrameError("invalid_frame")`(server.py 605~606행) → 오류 프레임, 연결 유지.
+- [확인] 안내판 `hello.features`는 자유 문자열 배열(297~303행) → 옛 앱의 `telegram` 기능 이름은 연결을 막지 않는다. 등록 안 된 종류의 프레임은 스키마 검사보다 먼저 `FrameError("unexpected_frame", ref)`(server.py 600~604행, 주석 "Removed feature frames are unknown") → 오류 프레임 뒤 `continue`(연결 유지, 692~695행). 계획 검증 PR-01로 정정(1판의 `invalid_frame`은 오류).
 - [확인] 개발 main 작업 폴더의 커밋 안 된 `gate/telegram_comments.py`·`gate/tests/test_telegram_comments.py`·`gate/telegram.py`는 운영판 `7617b0d`의 같은 파일과 바이트 동일(diff 0행) → 되돌려도 유일본이 사라지지 않는다. `gate/adapter.py`·`gate/README.md`는 같은 댓글 작업의 개발 main 쪽 덧붙임이다.
 
 ## 2. 변경 후 흐름과 판정
@@ -53,7 +53,8 @@
 
 선례: [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md) (1)~(7)·[롤백], [handoff-task05.md](../HEJO-DISCORD-20261124/handoff-task05.md) 9(4). 다른 점만 적는다.
 
-1. 사전 기록(읽기): 유휴, 링크·RELEASE = `7617b0d`, `gateway_state` platforms, 텔레그램 자료 파일 **이름·크기만**, `hermes config` 출력에서 `platforms.telegram` 항목 유무(값 마스킹 출력만, 파일 열기 금지).
+0. 리허설(AT-HTR-43): 임시 `HERMES_HOME`에서 단계 4·5·7과 [롤백]의 자료·설정 복원을 먼저 실행해 통과해야 1로 간다.
+1. 사전 기록(읽기): 유휴, 링크·RELEASE = `7617b0d`, `gateway_state` platforms, 텔레그램 자료 파일 **이름·크기만**, `hermes config get platforms.telegram.enabled` 출력(파일 열기 금지), 텔레그램 자료 경로별 sha256·권한 비트.
 2. 새 불변 릴리스: 운영판 새 커밋 Q로 `<공용 릴리스 폴더>/<Q 앞 12자>-telegram-remove/hejo`.
 3. 내림(메일 신호 → gateway).
 4. 백업: `<HOME>/hejo/backups/telegram-remove-20261125/`(0700)에 `telegram.json`과 `shared/hejo/telegram/`을 복사(권한 보존, 내용 출력 금지). 원본 해시와 백업 해시 일치 기록.
@@ -62,6 +63,6 @@
 7. 원본 삭제: `<HOME>/hejo/telegram.json`, `<HOME>/shared/hejo/telegram/`.
 8. 올림(gateway → 메일 신호).
 9. 확인: REQ-07.AC-01·02, 새 ERROR/Traceback 0, capabilities 200, 허브 PID 불변, 게이트웨이 로그에 텔레그램 어댑터 연결 줄 0 과 Hermes "explicitly disabled" 경고 1회 허용.
-10. 사장 실물(AC-03) 통과 뒤 백업 폴더 삭제.
+10. 백업 폴더는 M1(TASK-03)과 M2(TASK-04 새 앱 설치 뒤)가 모두 통과한 뒤 TASK-04 마지막 단계에서 삭제(AT-HTR-45).
 
-[롤백] 조건: 9의 hejo·디스코드·기존 플랫폼 확인 실패, 설치 멈춤 조건. 절차: 내림 → 백업에서 두 경로 복원(권한 0600/0700) → `hermes config set platforms.telegram.enabled true`(원래 상태는 키 없음 + `.env` 토큰 = 켜짐과 동등. `hermes config unset`류 명령이 있으면 그것으로 키 제거를 우선) → `<공용 릴리스 폴더>/7617b0d76dd3-discord-follow/hejo/install/hejo-install --home <루트 홈>` 1회 → 올림 → 링크·platforms가 1의 기록과 같음. 새 릴리스 폴더는 지우지 않는다. 백업 삭제(10) 뒤에는 자료 복원 불가 — 그래서 10은 실물 통과 뒤에만.
+[롤백] 조건: 9의 hejo·디스코드·기존 플랫폼 확인 실패, 설치 멈춤 조건. 절차: 내림 → 백업에서 두 경로 복원(권한 0600/0700) → `hermes config unset platforms.telegram.enabled`(원래 상태 = 키 없음. `hermes_cli/config.py` 4008~4010행에 get·set·unset 확인) → `<공용 릴리스 폴더>/7617b0d76dd3-discord-follow/hejo/install/hejo-install --home <루트 홈>` 1회 → 올림 → AT-HTR-44 확인. 새 릴리스 폴더는 지우지 않는다. 백업 삭제(10) 뒤에는 자료 복원 불가 — 그래서 10은 M1·M2 통과 뒤에만. 릴리스 되돌리기는 현재 운영본(`7617b0d`)을 설치한 것과 같은 `hejo-install --home` 경로라 별도 리허설을 두지 않는다(HEJO-DISCORD TASK-05 운영 적용에서 이 경로로 설치 성공).
