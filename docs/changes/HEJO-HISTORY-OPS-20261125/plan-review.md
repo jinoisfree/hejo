@@ -9,3 +9,7 @@
 | R3 | 차단 | `python -I`는 PYTHONPATH를 무시하는데 import 시험이 PYTHONPATH에 기대고 있다. 그러면 후보 트리나 runtime workspace를 실제로 읽지 않은 채 통과·실패할 수 있다 | **수용** | 사실 확인: `-I`는 `PYTHON*` 환경 변수를 무시한다. 1판 AT-HO-04(가)는 runtime workspace를 PYTHONPATH로만 넣었다(`5958959` `gate/server.py:24`의 Hermes `gateway` import에 필요). 반영: AT-HO-04(가) 명령을 `sys.path[:0]=[후보 트리, runtime workspace]`(명령 인자)로 바꾸고, 출력한 `gate.__file__`이 후보 아래인지 확인한다. 소스 트리와 조립본 모두 같은 방식. handoff 9-(5) |
 
 반박·보류 없음. 수정 문서: `tests/acceptance/HEJO-HISTORY-OPS.md`(AT-HO-04 수정, 04b·06b 추가), `handoff.md` 2판.
+
+## 2회차 (2026-11-25) — APPROVED, planHash `2bb45f4a…f6320`
+
+지적 없음. 계획(handoff 2판, AT-HO-01~06b)을 그대로 유지한다.
