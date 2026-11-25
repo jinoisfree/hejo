@@ -48,3 +48,8 @@
 6. 원인 분류: **환경·외부 요인**(사용자가 넣은 비밀 값). 설계·구현 오류는 아니다.
 7. 미검증 범위: 디스코드 로그인 뒤 연결·닫힘 운영 로그, 앱 상태, M1~M10·M6b.
 8. 다음 조건: 사장이 토큰 교체 + 재시작 → 계획 담당이 로그에서 디스코드 로그인 성공과 새 ERROR 0을 확인(읽기만) → 사장 M1(짝짓기)~M10·M6b → 완료 판정 → 현재 명세에 운영 적용 표시.
+
+### 검증 3회 보충 (2026-11-25 21:52, 사장 토큰 교체·`hermes gateway restart` 뒤)
+
+- V-03b-1 **해소**. 계획 담당이 게이트웨이 로그를 읽어 확인했다(수준 3): `[Discord] Connected as` 봇 로그인, `[Discord] Wired native handlers from plugin 'hejo'`, `✓ discord connected`. hejo(루트·프로필 5개)·slack·photon·telegram도 모두 연결됐다. 21:52 이후 `gateway.error.log`에는 텔레그램 연결 경고 2줄만 있고 ERROR·Traceback은 없다. capabilities는 history-v1, 링크는 P 릴리스 그대로다.
+- AT-HD-64 서버 쪽 항목 충족. 남은 것은 사장 실물 M1~M10·M6b다(짝짓기부터).
