@@ -1,4 +1,4 @@
-# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (1판, 2026-11-26)
+# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (2판, 2026-11-26 — 검증 3회 반영: 리허설 명령 형식, config.yaml 바이트 백업)
 
 절차 원본: [design.md](design.md) 4절(0~10, [롤백]). 설치·내림·올림 방법의 선례: [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md)
 9(1)(3)(4b)(5)·[롤백], [handoff-task05.md](../HEJO-DISCORD-20261124/handoff-task05.md) 9(4), 원본 [HEJO-HISTORY-OPS handoff-task03.md](../HEJO-HISTORY-OPS-20261125/handoff-task03.md)
@@ -26,10 +26,17 @@
 9. 절차(증거: 개발 main 작업 폴더 .build/telegram-remove/task03/, 디렉터리 0700·파일 0600, 비밀 값·토큰·id·자료 내용 기록 금지):
    (0) 리허설 AT-HTR-43: 임시 HERMES_HOME(0700, /tmp 아래 새 경로)에 가짜 hejo/telegram.json(0600)·
        shared/hejo/telegram/{settings.json,topics.json,sent.jsonl}(디렉터리 0700·파일 0600, 가짜 내용)을 만든다. 경로별 sha256·권한·
-       목록과 `HERMES_HOME=<임시> hermes config get platforms.telegram.enabled` 출력을 기록 → 아래 (4)(5)(7)을 임시 홈에 실행 →
-       [롤백]의 자료 복원·`HERMES_HOME=<임시> hermes config unset platforms.telegram.enabled` → 시작 기록과 전부 같아야 통과.
-       모든 hermes 명령에 HERMES_HOME을 명시한다(운영 홈 접근 0). get/set/unset 하위 명령이 없거나 임시 홈에서 실패하면
-       운영 단계로 가지 않고 멈춰 보고한다. 통과 뒤 임시 홈은 지운다(에이전트가 만든 것만).
+       목록과 설정 조회 결과(출력·종료 코드)를 기록 → 아래 (4)(5)(7)을 임시 홈에 실행 → [롤백]의 자료 복원·config unset →
+       시작 기록과 전부 같아야 통과. 통과 뒤 임시 홈은 지운다(에이전트가 만든 것만).
+       리허설의 hermes 명령 형식(1판의 `HERMES_HOME=<임시> hermes …`는 Hermes PM이 임시 루트에서 의존성 환경을 못 찾아
+       "no dependency environment is committed" 종료 1 — 검증 3회 원인): Hermes가 내는 실행 명령의 스크립트를 venv 인터프리터로 돌린다.
+         S=$(hermes --print-runtime-command config | python3 -c 'import json,sys;print(json.load(sys.stdin)[3])')
+         V=<HEJO 시험에 쓰는 실행 환경 venv Python, 예: ~/.hermes/installs/<키>/environments/<id>/venv/bin/python>
+         HERMES_HOME=<임시> "$V" -I -c "$S" config get|set|unset platforms.telegram.enabled [false]
+       첫 실행은 임시 루트 안에 의존성을 준비한다(임시 홈 안의 installs/·cache/만 생김, 시간이 걸릴 수 있음). 검증 담당 실측:
+       get(키 없음) = 종료 1·"Config key not set", set false = 종료 0, get = "false" 종료 0, unset = 종료 0, 다시 get = 종료 1.
+       리허설 전후 `find ~/.hermes -maxdepth 3 -newermt <시작 시각>`(logs·sessions·shared 제외) 결과가 비어 있어야 한다(운영 홈 쓰기 0).
+       운영 단계 (1)(5)와 [롤백]은 운영 홈이므로 평소 `hermes config …`를 그대로 쓴다(HERMES_HOME 지정 없음).
    (1) 사전 기록(읽기만): 시스템 데이터 볼륨 여유 `df -h /System/Volumes/Data` ≥ 20 GiB(미만이면 멈춤 — HEJO-DISCORD-SECTIONS
        TASK-03이 디스크 부족으로 롤백된 전례). Q worktree HEAD = Q·트리 깨끗. 설치 링크 6개(루트 + 프로필 5개 plugins/hejo)
        대상과 공용 RELEASE가 **7617b0d**인지 확인 — 다르면(예: 다른 작업이 438b711495ae-discord-sections 등을 설치함) 멈추고 보고.
@@ -41,7 +48,8 @@
        실행 환경 Python으로 조립본 import gate.server·check_requirements() True.
    (3) 내림: 선례와 같은 순서(메일 신호 → gateway). 앱·허브는 건드리지 않는다.
    (4) 백업: <루트 홈>/hejo/backups/telegram-remove-20261125/(0700)에 hejo/telegram.json과 shared/hejo/telegram/ 전체를 권한 보존 복사
-       (cp -Rp 류). 원본과 백업의 경로별 sha256·권한 일치 기록. 불일치면 (5) 이후로 가지 않고 [롤백](올림만 하면 됨 — 아직 아무것도 안 바뀜).
+       (cp -Rp 류). 같은 폴더에 <루트 홈>/config.yaml을 내용 출력 없이 `cp -p`로 바이트 복사(config set이 파일을 다시 쓰며 형식이 바뀔
+       수 있어 롤백 때 바이트 복원용). 원본과 백업의 경로별 sha256·권한 일치 기록. 불일치면 (5) 이후로 가지 않고 [롤백](올림만 하면 됨 — 아직 아무것도 안 바뀜).
    (5) `hermes config set platforms.telegram.enabled false` 1회 → `hermes config get platforms.telegram.enabled`로 반영 확인.
    (6) 전환: 보호 파일 전후 해시, "/Users/Shared/hejo-releases/adf54d76c967-telegram-remove/hejo/install/hejo-install" --home "<루트 홈>"
        기본 모드 1회. 멈춤 조건은 선례와 같음.
@@ -68,7 +76,8 @@
 [롤백]
 - 조건: (9)의 hejo·디스코드·기록 전송·기존 플랫폼 확인 실패, 전환 멈춤 조건, (4)~(7) 중 명령 실패.
 - 절차(design 4절 [롤백]): 내림 → (7) 이후라면 백업에서 두 경로 복원(권한 0600/0700, 해시가 (1) 기록과 같음) →
-  (5) 이후라면 `hermes config unset platforms.telegram.enabled`(원래 = 키 없음; (1) 기록이 다르면 그 값으로) →
+  (5) 이후라면 `hermes config unset platforms.telegram.enabled`(원래 = 키 없음; (1) 기록이 다르면 그 값으로) → config.yaml sha256이
+  (4) 복사본과 다르면 복사본으로 `cp -p` 복원 →
   (6) 이후라면 "/Users/Shared/hejo-releases/7617b0d76dd3-discord-follow/hejo/install/hejo-install" --home "<루트 홈>" 1회 →
   올림 → AT-HTR-44 확인(해시·권한·config get·링크·RELEASE = 7617b0d·gateway_state platforms가 (1)과 같음). 새 릴리스·백업 폴더는 지우지 않는다.
   되돌리기도 실패하면 더 손대지 말고 상태를 기록해 보고한다.

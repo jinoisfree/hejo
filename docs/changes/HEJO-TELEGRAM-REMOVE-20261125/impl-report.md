@@ -81,3 +81,12 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 - 두 판에서 `git commit --only`로 이번 37개 경로만 각각 커밋했다. 검증한 소스 트리와 커밋 트리를 대조했고 두 worktree는 깨끗하다. `commit-P.txt`, `commit-Q.txt`, `after-tree-final.txt`에 기록했다.
 - 개발 main에서 텔레그램 관련 세 파일과 운영판 기준 blob을 비교한 뒤 지정된 gate/ 다섯 경로만 HEAD로 되돌렸다. 이후 `git status --porcelain -- gate/`는 빈 출력이다. gate/ 밖 상태의 일치는 `development-main-cleanup.txt`에 기록했다.
 - 서버 적용·설정 변경·메시지 발송·푸시는 미실행이다. 현재 명세 갱신과 운영 적용은 다음 작업에 속한다.
+
+## 3회 — TASK-03 서버 적용 보류
+
+- 대상은 `handoff-task03.md` 1판(`402f3e2d5c7efc91015ddeb5f3ee5e8dbb541975))과 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489`다. Q의 HEAD와 깨끗한 트리를 확인했다. 위험도는 고위험이며 운영 증거 수준 3과 사장 실물 확인 4가 필요하다.
+- AT-HTR-43 리허설을 시작해 권한 0700의 임시 `HERMES_HOME`에 가짜 자료를 만들었다. 첫 `hermes config get platforms.telegram.enabled`는 종료 1이었다. 별도의 읽기 전용 진단에서 같은 명령의 종료 1과 Hermes 시작 단계의 오류 `no dependency environment is committed for this install`을 확인했다. 이는 키 없음 응답이 아니다. 첫 조회가 차단되어 백업·설정 쓰기·삭제·복원을 수행하지 않았다. 이 작업이 만든 두 임시 홈은 정리했다.
+- 리허설 실패 시 운영 단계로 진입하지 않는 인계서 9(0)을 적용했다. 착수 대조 중 `df -h /System/Volumes/Data`는 가용 85 GiB였으나 9(1)의 정식 링크·영수증·유휴 확인은 미실행이다. 서버 조립·서비스 내림·운영 백업·설치 전환·원본 삭제·설정 변경·푸시는 미실행이다. 롤백이 필요한 운영 변경은 발생하지 않았다.
+- 증거는 `.build/telegram-remove/task03/rehearsal.json` 및 `rehearsal-diagnosis.json`이다. 시작 명령 형식과 실제 종료 코드, 정제된 오류 분류를 기록했다. 디렉터리는 0700, 파일은 0600이다. 운영 검증 AT-HTR-40~42와 실물 M1은 미실행이다.
+- 재개 조건은 운영 홈 데이터와 분리된 임시 홈에서 이미 설치된 Hermes 실행 환경을 사용하는 승인된 방법으로 AT-HTR-43을 처음부터 통과하는 것이다. 9(1)부터는 그 뒤 실제 사전 조건을 다시 확인한다.
+- 서버 적용과 AT-HTR-40~42 검증 뒤 보낼 M1 요청 문구는 다음과 같다. “디스코드 방 채널에서 직원에게 글을 한 건 보내고, 그 직원의 답이 hejo 앱과 디스코드 양쪽에 보이는지 확인해 주세요.” 이번 보류 결과에서 실물 메시지를 요청하거나 전송하지 않는다.

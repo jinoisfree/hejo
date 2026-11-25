@@ -44,3 +44,21 @@
    - 서버 적용(AT-HTR-40~45, M1·M2)은 아직 실행하지 않았다.
 8. 미완료 원인: 해당 없음.
 9. 현재 명세 반영 요청(TASK-04, 계획 담당): 공개판 `docs/ARCHITECTURE.md` 40·45·60행의 텔레그램 항목, `docs/spec/current/hejo-discord.md` REQ-HD-08(`hello.features` = `rooms`·`discord`, 텔레그램 구역 문구 삭제)을 반영한다. 반영 뒤 AT-HTR-02를 제외 없이 실행하고 공개 푸시를 진행한다.
+
+## 3회 (2026-11-26) — TASK-03: 미완료 (리허설에서 멈춤, 설계 오류)
+
+1. 판정: **미완료**. 운영 변경 0. 리허설 AT-HTR-43이 첫 명령에서 멈췄고, 인계서 9(0)대로 운영 단계에 들어가지 않았다.
+2. 검증 조건: 교차 모델. 대상: [impl-report.md](impl-report.md) 3회, 인계서 [handoff-task03.md](handoff-task03.md) 1판, 증거 `.build/telegram-remove/task03/rehearsal*.json`(0700/0600). 코드 변경 없음(플러그인 수집 "변경 없음"과 일치).
+3. 설계 적합성(4.2): **결함**. 1판이 리허설 명령을 `HERMES_HOME=<임시> hermes config …`로 정했는데, 이 Hermes 설치에서는 그 형식이 동작하지 않는다.
+   - Hermes 실행기는 PM 스토어 Python으로 뜬다. 의존성 환경은 `<HERMES_HOME>/installs/<키>`에서 찾는다(`pm/environments.py` `dependency_home_root`·`activate_dependencies`). 임시 루트에는 그 환경이 없어 `_require_own_dependencies`가 "no dependency environment is committed for this install"로 거부한다.
+   - 구현 오류가 아니다. 구현 담당이 멈춘 것은 인계서대로다.
+4. 직접 확인한 것(검증 담당이 임시 홈 `/tmp/htr-rh.*`(0700)에서 실행한 뒤 삭제):
+   - `hermes --print-runtime-command`가 돌려주는 스크립트를 실행 환경 venv Python(`environments/aad19c97…/venv/bin/python -I -c`)으로 실행했다.
+   - 결과: get(키 없음) 종료 1 "Config key not set" → set false 종료 0 → get "false" 종료 0 → unset 종료 0 → get 종료 1. 첫 실행 때 의존성이 임시 루트 안(`installs/`·`cache/uv`)에만 준비됐다.
+   - 실행 뒤 `find ~/.hermes -maxdepth 3 -newermt '-4 minutes'`(logs·sessions·shared 제외) 결과가 비어 있음 → 운영 홈 쓰기 0.
+   - 운영 홈 기본 명령 `hermes config …`는 기존 환경을 그대로 쓰므로 이 문제가 없다.
+5. 지적: V3-01(차단, 보낼 곳: 기획설계) — 인계서 9(0) 리허설 명령 형식. **처분: 수정** — 인계서 2판에서 위 실행 형식, 기대 출력, 운영 홈 쓰기 0 확인을 넣었다.
+   추가 보완(설계): `hermes config set`이 config.yaml을 다시 쓰면 형식이 바뀌어 unset만으로는 바이트가 원래대로 돌아오지 않을 수 있다. 그래서 (4)에 config.yaml 바이트 복사를 넣고, [롤백]에 해시가 다르면 복사본으로 복원하는 단계를 넣었다.
+6. 기획설계로 넘긴 것: V3-01(수정 완료, 2판).
+7. 미검증 범위: 9(1)~(9) 전부, AT-HTR-40~42, M1.
+8. 원인 분류(10-planning 7절): **설계 오류**(인계서 명령 형식이 실제 Hermes PM 실행 경로와 맞지 않음). 완료까지 남은 조건: 2판으로 리허설을 처음부터 통과한 뒤 9(1)~(9)를 실행하고, 확인 항목 통과와 사장 M1을 받는다.
