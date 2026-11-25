@@ -10,6 +10,7 @@ final class PetTransitionClock {
     private var screenObserver: NSObjectProtocol?
     private var fallback: Timer?
     private var active = false
+    private var displayGeneration = 0
     private(set) var route = ""
 
     init(tick: @escaping (PetTransitionClock) -> Void) {
@@ -19,17 +20,16 @@ final class PetTransitionClock {
     deinit { stop() }
 
     func start(for panel: NSWindow) {
+        guard !active else { return }
         active = true
-        let screen = panel.screen
-        if #available(macOS 14.0, *), screen != nil {
-            let target = DisplayTarget(self)
-            // A window display link follows the window across displays.
-            let link = panel.displayLink(target: target, selector: #selector(DisplayTarget.update(_:)))
-            invalidateDisplayLink = { link.invalidate() }
-            record("window_display_link")
-            link.add(to: .main, forMode: .common)
-        } else if let screen, startLegacy(on: screen) {
-            record("cv_display_link")
+        if let screen = panel.screen {
+            if #available(macOS 14.0, *) {
+                startModern(on: screen)
+            } else if startLegacy(on: screen) {
+                record("cv_display_link")
+            } else {
+                startFallback()
+            }
         } else {
             startFallback()
         }
@@ -37,8 +37,10 @@ final class PetTransitionClock {
                                                                 object: panel, queue: .main) { [weak self, weak panel] _ in
             guard let self, let panel, self.active, self.fallback == nil else { return }
             guard let screen = panel.screen else { self.startFallback(); return }
-            if let link = self.legacyLink,
-               !Self.selectDisplay(for: link, screen: screen) {
+            if #available(macOS 14.0, *) {
+                self.stopDisplay()
+                self.startModern(on: screen)
+            } else if let link = self.legacyLink, !Self.selectDisplay(for: link, screen: screen) {
                 self.startFallback()
             }
         }
@@ -59,6 +61,7 @@ final class PetTransitionClock {
     }
 
     private func stopDisplay() {
+        displayGeneration &+= 1
         invalidateDisplayLink?()
         invalidateDisplayLink = nil
         if let legacyLink { CVDisplayLinkStop(legacyLink) }
@@ -101,12 +104,26 @@ final class PetTransitionClock {
     }
 
     @available(macOS 14.0, *)
+    private func startModern(on screen: NSScreen) {
+        // The screen keeps supplying ticks while the pet panel is temporarily hidden.
+        let target = DisplayTarget(self, generation: displayGeneration)
+        let link = screen.displayLink(target: target, selector: #selector(DisplayTarget.update(_:)))
+        invalidateDisplayLink = { link.invalidate() }
+        record("screen_display_link")
+        link.add(to: .main, forMode: .common)
+    }
+
+    @available(macOS 14.0, *)
     private final class DisplayTarget: NSObject {
         weak var clock: PetTransitionClock?
-        init(_ clock: PetTransitionClock) { self.clock = clock }
+        let generation: Int
+        init(_ clock: PetTransitionClock, generation: Int) {
+            self.clock = clock
+            self.generation = generation
+        }
         @objc func update(_ link: CADisplayLink) {
-            guard clock?.route == "window_display_link" else { return }
-            clock?.fire()
+            guard let clock, clock.displayGeneration == generation, clock.route == "screen_display_link" else { return }
+            clock.fire()
         }
     }
 

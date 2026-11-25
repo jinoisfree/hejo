@@ -45,9 +45,9 @@ enum ThreeTapDiagnostics {
         return observer
     }()
     static func transitionDriver(_ route: String) {
-        // Keep the trace numeric: 1 window display link, 2 CoreVideo, 3 fallback timer.
+        // Keep the trace numeric: 1 screen display link, 2 CoreVideo, 3 fallback timer.
         guard sample != nil else { return }
-        sample?["transition_driver"] = route == "window_display_link" ? 1 : (route == "cv_display_link" ? 2 : 3)
+        sample?["transition_driver"] = route == "screen_display_link" ? 1 : (route == "cv_display_link" ? 2 : 3)
     }
 
     static func firstTick() {
