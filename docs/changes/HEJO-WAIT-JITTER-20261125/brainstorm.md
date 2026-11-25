@@ -8,14 +8,14 @@
 - 하지 않는 것: 기다리는 동안 CPU 사용량(관측 약 24%) 개선, 스크롤 구조 전면 재설계, 게이트 변경.
 
 ## 칸·원본·쓰기 주체·수명
-- 칸: 앱 대화 화면. 원본 `app/Sources/NativeThreadList.swift`(읽기 위치·따라가기 책임), 갱신 호출자 `app/Sources/ConversationView.swift`(왼쪽 목록 포함). 새 칸 없음.
+- 칸: 앱 대화 화면(쓰기 주체·수명 점검표는 design 2.1절). 원본 `app/Sources/NativeThreadList.swift`(읽기 위치·따라가기 책임), 갱신 호출자 `app/Sources/ConversationView.swift`(왼쪽 목록 포함). 새 칸 없음.
 - 쓰기 주체: 스크롤 위치는 `NativeThreadList` 하나만 옮긴다(현행 원칙 유지).
 
 ## 실측
 - [확인] 사용자 화면 기록(11.4초, 640x416) 30fps 프레임 차분: 대화 내용 전체가 약 한 줄(~22px) 위아래로 튀었다가 0.03~0.1초 안에 돌아오는 일이 8회(0.47s, 1.67s, 2.0s, 2.1s, 4.67s, 4.8~5.0s, 5.77s, 6.83s). 같은 순간 왼쪽 목록도 이동.
 - [확인] 설치 앱 0.2.8(`/Applications/hejo.app`, 11-25 17:01), 공개판 계열. 개발 `main`과 소스가 다르다.
 - [확인] 공개판 `NativeThreadList.swift`는 5958959(11-25, 최근 대화 먼저·이전 기록 페이지)에서 마지막으로 바뀌었고 0.2.8에 포함.
-- [가정] 유력 원인: `apply`가 갱신마다 `keep(anchor|place)`로 0/0.06/0.2/0.4초 이동 4회를 예약하고 이전 예약을 취소하지 않음. `keep(place)` 경로는 입력·revision 검사도 없음. 답하는 중 잦은 갱신에서 옛 기준과 새 기준 이동이 번갈아 실행될 수 있음. 기준점도 글 기준/끝 기준(끝 2pt 이내)이 섞임. 계측으로 확정 필요.
+- [가정] 유력 원인: `apply`가 갱신마다 `keep(anchor|place)`로 0/0.06/0.2/0.4초 이동 4회를 예약하고 이전 예약을 취소하지 않음. (계획 검증 1회차 정정: 두 `keep` 모두 입력·revision을 검사하지만 revision은 같은 방 연속 갱신에서 그대로라 앞 갱신 예약이 유효함, design 1절.) 답하는 중 잦은 갱신에서 옛 기준과 새 기준 이동이 번갈아 실행될 수 있음. 기준점도 글 기준/끝 기준(끝 2pt 이내)이 섞임. 계측으로 확정 필요.
 - [확인] 진행 중인 HEJO-AUTOLOAD TASK-01(worktree `hejo-autoload-public-20261125`, 미커밋, 11-25 22:34 수정)이 같은 `NativeThreadList.swift`·`ConversationView.swift`의 기준점 로직(`readerAnchor(allowAtEnd:)`)을 바꾸고 있다.
 
 ## 선행 조사
