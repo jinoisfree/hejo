@@ -1,0 +1,205 @@
+# 구현 보고 — HEJO-SMOOTH2-20261125
+
+[설계 인계](handoff.md) v1의 개발 main 통합과 세 동작 계측. 위험도 일반, 필요 증거 수준 1·2·3. TASK-S2-01의 통합과 검증, TASK-S2-02의 빨리감기, TASK-S2-03의 계측과 방법 후보 정리를 완료했다. 프레임 간격의 미귀속 원인과 실제 사용자 환경에서의 재현은 미확정이다. TASK-S2-04는 사용자 결정 전 착수 차단이다.
+
+이 문서의 증거 경로는 개발 worktree `../.worktrees/hejo-smooth-20261124`의 루트를 기준으로 한다. 별도 표기가 없으면 로그와 JSON은 그곳의 `app/.build/smooth2/` 아래에 있다.
+
+## 통합과 다른 작업 보존
+
+- 개발 브랜치는 깨끗한 `fc756976ff5e52ed7498fcfd8231a37f05fdc59f`에서 시작했다. 착수 시 `main`은 인계의 `431d0dd`보다 디스코드 문서 커밋 한 건이 앞선 `71ba68e`였다. 시험 중 디스코드 인계 문서 한 건이 더 들어와 `1ea45ff29dcab1225b9fbdbcf2fbc39abfc34e63` 기준으로 개발 worktree의 미커밋 병합만 취소하고 다시 병합했다. 두 업데이트 모두 앱·게이트·시험 코드를 바꾸지 않았다. 계획 담당 체크아웃의 디스코드 변경과 별도 worktree는 직접 편집하지 않았다.
+- 통합 커밋 **`e54e1c70c3237c9d8662b019d8f959f56b8f19d8`**, 트리 `493e478eae5537bf96655ca25bc614779b643c5a`. 부모는 검증된 개발 커밋과 `1ea45ff`다. `app/`은 개발 커밋과 동일(AC-01). README, ARCHITECTURE, 텔레그램·사이드바 선택 문서, UI-CLEAN 판정 및 main에서 바뀐 모든 경로는 최신 main과 동일(AC-02). 개발 브랜치에만 있던 사이드바 통합 보고 사본은 main의 경로 상태를 따랐다.
+- 작업 문서·수락 시험·현재 명세 37개를 지정 경로에서 복사했다(AC-03). 파일별 SHA-256과 커밋 blob을 대조했다. 상대 링크 검사에서 작은 JSON 검토 영수증 한 건이 빠진 것을 발견해 해당 작업 문서의 JSON 두 개를 함께 반영했다. 큰 원시 증거는 복사하지 않았다.
+- 빨리감기 직전 65개 유입 경로를 검사했다. 수정된 추적 파일과 겹침은 0개, 겹친 미추적 파일 37개는 전부 유입 내용과 바이트 동일했다. 경로를 보존해 계획 담당 체크아웃의 `.build/smooth2-untracked-backup/`에 옮긴 뒤 `git merge --ff-only e54e1c70c3237c9d8662b019d8f959f56b8f19d8` 종료 0. 위 백업과 `ff-apply.json`의 이전 HEAD는 복구 근거이며 복구 실행은 사용자 승인 뒤에만 한다.
+- AC-04. `ff-apply.json`과 `ff-after.json`에서 다른 작업의 변경 파일 8개 내용·모드, 남은 미추적 파일 2,867개 내용·모드, 옮긴 37개와 백업의 SHA-256이 일치한다. 실제 실행 시점의 인덱스 패치는 비어 있었다. staged patch 양쪽 SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`, unstaged patch 양쪽 `664c97e9d358867d7299a8ccef7ea210a5ab2658b71980e87aedda7848ba857a`.
+
+## 실행한 검사
+
+| 명령 | 실제 종료 | 대상·로그 |
+|---|---:|---|
+| `git merge --no-ff --no-commit main` | 0 / 0 | `71ba68e` 시도 및 최종 `1ea45ff`. merge-71ba68e.log, merge.log |
+| `git merge --abort` | 0 | 개발 worktree에서 첫 미커밋 병합만 취소. merge-abort-stale.log |
+| `python3 app/.build/smooth2/prepare.py <계획 체크아웃>` | 0 | AC-01~03. prepare.log, candidate-tree.json, commit.json |
+| `python3 app/.build/smooth2/links.py <계획 체크아웃>` | 최초 1 / 최종 0 | 변경 문서 상대 파일 링크 122개, 최종 끊김 0. links-initial.log, links.log |
+| `<실행 환경 Python> scripts/scan_private.py --home <임시 홈>` | 0 | 최종 통합 트리의 개인값 검사. private-final.log |
+| `bash scripts/test.sh` | 1 | Python 423 통과·기존 4 실패. checks/full.log |
+| `bash app/scripts/test.sh` | 1 | 별도 실행에서 빌드·서명 통과 후 기존 `AT-UC-32 four word-only judgment buttons without image` 실패. checks/app.log |
+| `python3 app/.build/smooth2/verify_candidate.py` | 0 | 시험 대상 app/gate/scripts/수락 시험을 통합 트리와 대조. 전체 두 명령의 실패 집합은 `fc75697`과 일치. verify-candidate.log, candidate-checks.json |
+| `git commit -m 'Integrate verified hejo smoothness changes into development history'` | 0 | commit.log, commit.json |
+| `python3 app/.build/smooth2/ff.py <계획 체크아웃> apply <통합 커밋>` | 0 | 내부 git 빨리감기 종료 0, AC-04. ff-apply.log, ff-merge.log, ff-after.json |
+
+전체 시험은 HEJO-SMOOTH 인계 v4의 시험용 Python·실행 workspace와 짧은 임시 홈을 사용했다. 실행 뒤 바뀐 경로는 비시험 문서이며 시험 입력 트리는 통합 커밋과 일치한다. Python 실패의 정확한 ID는 candidate-checks.json에 있다. 기존 실패가 남아 있으므로 전체 시험은 통과로 기록하지 않는다.
+
+
+## 세 동작 계측 — TASK-S2-03 / AC-06
+
+통합 커밋의 추적 소스를 무시되는 작업 폴더에 복제했다. 제품 소스 쪽 관측은 모두 `HEJO_PERF_TESTING` 안에 있고 시험 진입점도 그 조건에서만 빌드했다. 계측 패치와 파일별 입력 해시는 `profile-only.patch`, `instrumentation-identity.json`, `profile-build/build.json`에 있다. 본 계측과 스택 표본은 서로 다른 실행이다. 임시 저장소·가짜 명부와 기존 현실 workload(8방 × 100스레드 × 4글, 글자 수 200/800/3000)를 썼으며, 생성한 fixture JSON이 동결 입력과 바이트 일치한다.
+
+AppKit 기존 핸들러와 동기 레이아웃을 실행했다. 방 표본은 핸들러 호출부터 기존 fixture의 동기 레이아웃이 끝날 때까지다. 알림은 클릭 동작에 해당하는 `showChat` 호출부터 종료를 관측할 때까지이며, 실제 타이머 등록·종료와 관측 지연은 별도로 기록했다. 표본마다 준비 1회와 본 표본 5회, 표본 폐기 없음. 알림의 다섯 목적지는 기존 하네스의 서로 다른 분기이며 1번은 모아보기 분기다. 실제 사용자의 메시지나 네트워크는 사용하지 않았다.
+
+주 스레드 CPU 시간은 `CLOCK_THREAD_CPUTIME_ID`, 경과 시간은 단조 시계로 관측했다. 중첩 구간에서는 가장 안쪽으로 계상해 중복을 제거했다. 전체에서 이름 붙은 구간을 뺀 시간은 미귀속으로 남겼다. 스레드 CPU 시간은 외부 렌더 서버의 CPU를 포함하지 않는다. 방 계측은 원래 하네스와 같은 화면 밖 AppKit 배치이고 강제 그리기는 넣지 않았다.
+
+| 동작 | 경과 시간 5회(ms) | 주 스레드 CPU 5회(ms) | 경과 / CPU 중앙값(ms) |
+|---|---|---|---:|
+| 처음 보는 방 | 348.18, 339.75, 342.95, 340.50, 377.57 | 348.00, 339.44, 342.88, 340.29, 377.35 | 342.95 / 342.88 |
+| 방 재방문 | 63.27, 63.08, 63.01, 62.48, 71.83 | 62.59, 63.03, 62.97, 62.27, 71.79 | 63.08 / 62.97 |
+| 알림 창 전환 | 6406.78, 841.42, 574.89, 925.76, 576.44 | 6179.43, 672.67, 459.04, 747.23, 359.75 | 841.42 / 672.67 |
+
+표본별 구간 합과 실제 전체의 최대 차이는 경과·CPU 모두 0초(기록 해상도)다. 미귀속 시간을 포함하는 등식이며 함수 귀속이 끝났다는 뜻은 아니다. 준비 표본 포함 원시 구간은 `profile-formal/intervals.json`, 동결 fixture는 `profile-formal/workload-frames.json`, 구간별 절대값·5회 통계·잔차는 `profile-analysis.json`에 있다. 표의 중앙값을 서로 더해 전체를 대신하지 않는다.
+
+| 겹치지 않는 구간 | 처음 보는 방 CPU 중앙값(ms) | 재방문 | 알림 전환 |
+|---|---:|---:|---:|
+| 모델 파생값 | 3.253 | 2.822 | 3.598 |
+| 카드/글 내용 조립 | 191.087 | 13.176 | 167.444 |
+| 캐시 미스 본문 꾸미기 | 24.151 | 관측 없음 | 19.886 |
+| TextKit 높이 | 76.679 | 관측 없음 | 238.407 |
+| 표/카드/대화 배치 | 12.485 | 12.237 | 14.909 |
+| 그리기 | 관측 없음 | 관측 없음 | 2.927 |
+| 설정 저장 | 0.569 | 0.665 | 1.167 |
+| 화면 갱신의 나머지 | 14.873 | 14.054 | 15.272 |
+| 방 선택 핸들러 나머지 | 1.585 | 1.597 | 관측 없음 |
+| 알림 핸들러 나머지 | 관측 없음 | 관측 없음 | 1.782 |
+| 창 표시·배치 | 관측 없음 | 관측 없음 | 9.672 |
+| 창 스냅샷 | 관측 없음 | 관측 없음 | 17.623 |
+| 전환 준비 나머지 | 관측 없음 | 관측 없음 | 6.072 |
+| 전환 단계 나머지 | 관측 없음 | 관측 없음 | 0.377 |
+| 애니메이션 층 갱신 | 관측 없음 | 관측 없음 | 2.986 |
+| 런루프 대기 구간의 CPU | 관측 없음 | 관측 없음 | 0.857 |
+| 미귀속 | 18.663 | 18.571 | 147.683 |
+
+### 어디에 시간이 들었는지
+
+- **처음 보는 방.** 카드·글 조립 191.09ms가 가장 컸다. 이 중 `ConversationView.postPieces`의 다른 이름으로 분리되지 않은 부분은 183.79ms였다. 다음은 `NativeThreadCard.layoutSize`의 TextKit 높이 76.68ms, 계측한 본문 꾸미기 24.15ms다. `postPieces`의 자기 구간은 카드 내용 생성과 안쪽 관측이 없는 접기·본문 전처리·달력값·표시값 등의 호출을 포함한다. 어느 하나가 183.79ms 전체라는 근거는 없다.
+- **재방문.** `ConversationView.chooseEmployee` 복귀 뒤 fixture의 동기 레이아웃 구간 전체는 29.81ms CPU였다. 겹치지 않는 분류에서는 미귀속 18.57ms가 가장 크다. 이름 붙은 구간은 `ConversationView.refresh` 나머지 14.05ms, 카드 조립 13.18ms, 표·배치 12.24ms 순이다. 배치의 가장 큰 함수는 `NativeThreadCard.layout()` 8.69ms였다. `LocalStore.save`는 경과 0.70ms, CPU 0.67ms여서 이 입력에서 주원인으로 보이지 않는다. 미귀속 내부의 AppKit 호출은 아직 특정하지 못했다.
+- **알림 클릭부터 열림까지.** 전체 CPU에서 가장 큰 이름 붙은 구간은 `NativeThreadCard.layoutSize`의 높이 238.41ms, 다음은 카드 조립 167.44ms다. 높이 계산은 대부분 타이머 이전에 발생했다. 표본 1의 모아보기에서만 타이머 전 6.087초(높이 3.181초, `postPieces` 2.355초)가 걸렸다. 이 값은 모아보기 분기의 해당 관측이며 일반 방 여는 속도를 뜻하지 않는다.
+- **알림 전환 중 끊김.** 실제 타이머부터 종료는 301~309ms, 최대 단계 간격은 67~74ms였다. 이번 계측 복제본에서는 이전 간격 기준을 만족한 표본이 0/5였다. 가장 긴 간격마다 58~71ms가 이름 붙은 함수와 런루프 대기 구간 바깥에 남았다. 같은 간격에 `GenieView.updateStrips`로 관측된 시간은 전부 0.27ms 이하였다. 따라서 열기 전 높이 비용과 열리는 중 끊김을 구분한다. 이번 측정의 목적은 구간 진단이며 설치된 공개판의 과거 4/5 판정을 재시험한 결과가 아니다. 미귀속에는 AppKit/합성 작업·스케줄 지연 등 가능성이 있고 정확한 함수는 확정하지 못했다. `transition-gap-analysis.json`에 타이머 전·타이머 후·최장 간격별 함수와 대기 시간을 따로 기록했다.
+
+### 다음 단계에서 비교할 후보
+
+| 동작 | 후보 | 달라질 수 있는 동작 |
+|---|---|---|
+| 처음 보는 방 | `postPieces` 안의 순수 전처리·달력값 의존을 더 세분해, 비용이 큰 부분을 처음부터 한 번만 계산 | 표시 시점과 모양은 유지할 수 있다. 최초 계산 자체가 필요한 값은 이득이 작을 수 있다. |
+| 처음 보는 방 | 유휴 시간에 자주 열 방의 폭별 카드·높이 값을 제한적으로 준비 | 첫 클릭에 드는 계산이 유휴 시간으로 이동한다. 백그라운드 CPU·메모리와 사용자 입력 우선순위가 달라진다. |
+| 처음 보는 방 | 첫 화면과 이동 목적지 우선 배치, 나머지 카드·높이는 필요할 때 계산 | 보이지 않는 카드의 배치 시점, 초기 스크롤 막대 길이 또는 이후 위치 보정이 달라질 수 있다. |
+| 재방문 | 동일한 폭·글·표시 입력의 행 배치 결과를 재사용하고 변경 행만 다시 배치 | 맞는 무효화 기준이라면 표시 시점·저장 순서를 유지한다. 폭·테마·접기 상태 입력이 바뀌면 다시 계산한다. |
+| 재방문 | 제목·컴포저·사이드바가 실제로 바뀐 경우만 AppKit 레이아웃 요청 | 화면 상태가 같을 때 반복 배치만 줄인다. 변경 판정이 빠지면 내용 표시가 늦거나 낡을 수 있다. |
+| 알림 창 전환 | 창 패널을 올리기 전에 대상 카드·필요 높이를 제한적으로 준비하거나 재사용 | 클릭부터 첫 프레임까지 줄일 수 있다. 준비를 다른 때로 옮기면 자원 사용 시점이 바뀌고, 타이머 중 끊김은 별도 검증이 필요하다. |
+| 알림 창 전환 | 단계 사이 미귀속을 AppKit 삽입점과 합성 제출 시점으로 더 좁힌 뒤, 확인된 부수 작업만 실제 종료 뒤로 이동 | 발견한 작업에 따라 초점·레이아웃·기타 갱신의 적용 시점이 늦어질 수 있다. |
+| 알림 창 전환 | 원인이 단계 예약·프레임 제출 경합으로 좁혀질 때 현재 곡선의 시간 기반 단일 제출 경로를 시험 | 프레임 스케줄·첫 프레임 시점이 달라진다. 모양·총 길이 보존 여부는 별도 계약과 계측이 필요하다. |
+
+권고: 최초 방에서는 `postPieces` 안쪽 호출을 먼저 분리하고, 재방문에서는 AppKit 배치의 외곽 시간을 확인한 뒤 같은 입력의 행 재사용을 검토한다. 알림은 프레임 간격의 미귀속을 좁히기 전 애니메이션 모양이나 길이 변경을 고르기 어렵다. 모두 다음 단계의 선택지다.
+
+### 시험 및 계측 영수증
+
+| 명령 | 실제 종료 | 원시 로그·판정 |
+|---|---:|---|
+| `python3 app/.build/smooth2/regress.py` | 0 | regression-command.log, regression/results.json, regression/revision.json. native 26/26. 최적화 시험 바이너리는 기존 빌드의 소스·옵션·컴파일러·실행 파일 SHA-256 검사가 모두 맞을 때만 재사용했다. |
+| `python3 app/.build/smooth2/capture.py` | 0 | capture-command.log, capture-s2/results.json. 8/8 |
+| `python3 app/.build/smooth2/network.py s2 app/.build/hejo-smooth/v6/regression-dates/build` | 0 | network-command.log, network-s2/results.json. 임시 loopback/hook 13/13 |
+| `python3 app/.build/smooth2/compare.py` | 1 | compare.log, regression-comparison.json. 기준 독립 시험의 `ui-clean-polish` 실패가 이번 표본에서는 통과해 전체 독립 실패 집합의 엄격한 일치 판정은 실패했다. 새 실패는 없다. 의미 동결 58단계는 기준 관측 및 기댓값과 바이트 일치했다. |
+| `python3 app/.build/smooth2/run_profile.py build` | 최초 1 / 최종 0 | profile-build-initial/compile.log, profile-build/compile.log. 첫 계측용 관측이 Swift if/else 사이에 삽입돼 실패했고 관측 위치만 고쳤다. 새 바이너리 입력과 SHA-256은 profile-build/build.json. |
+| `python3 app/.build/smooth2/run_profile.py formal` | 0 | profile-formal-command.log, profile-formal/execution.json, intervals.json, transitions.json. 통합 커밋 기반 공식 계측. |
+| `python3 app/.build/smooth2/analyze.py` | 0 | profile-analysis-command.log, profile-analysis.json. 동결 입력과 비교 후 CPU/경과 구간·합계 계산. |
+| `python3 app/.build/smooth2/analyze-gaps-fast.py` | 0 | analyze-gaps-fast.log, transition-gap-analysis.json. 타이머 앞·뒤와 최장 간격별 경과 시간. |
+| `python3 app/.build/smooth2/run_profile.py stack` | 제품 시험 0 / sample 0 | profile-stack-command.log, profile-stack/execution.json·stack.txt. 별도 25초 스택, fixture 준비가 섞여 있어 공식 시간의 비율로 쓰지 않았다. |
+| `python3 app/.build/smooth2/transition_stack.py` | 시험 0 / 표본 6개 모두 0 | transition-stack-command.log, transition-stack/execution.json·run-*.stack.txt. 알림 분기별 준비 시작부터 1초 스택. |
+
+**AC-05 대조.** 전체 Python과 앱 시험의 실패 집합은 이전 최종 개발 커밋과 동일하다. 독립 시험 47개 중 전부 통과했으나, 독립 `ui-clean-polish` 한 건은 이전 개발 기록에서 실패했다. 이전 반복 시험에서 같은 시험이 통과·실패를 오갔고 이번 전체 앱에서도 같은 AT-UC-32 단언이 실패했다. 어느 실패도 숨기거나 재표본으로 바꾸지 않았다.
+
+분기별 알림 스택에서 `NativeThreadCard.layoutSize`, `ConversationView.postPieces` 및 Core Animation의 `CA::Transaction::commit` / `CA::Context::commit_transaction`이 관측됐다. 모아보기 1초 스택은 주로 준비 단계의 `postPieces`를 잡았다. 다른 분기에서는 레이어 제출도 관측됐지만 공식 표본과 별개여서 해당 최장 간격을 특정 Core Animation 호출로 귀속할 수 없다.
+
+### 종료 범위
+
+증거 수준 1(검증된 소스·빌드), 2(가짜 데이터와 임시 loopback), 3(실제 AppKit 계산·시간 관측)을 확보했다. 임시 계측 코드는 무시되는 복제본에만 있고 통합 커밋의 제품·시험 코드는 `fc75697`의 `app/`과 같다. 계획 체크아웃의 이 보고서는 인계서대로 원본에만 작성했으며 후속 작업에서 반영한다. 공개 저장소·설치 앱·서버·운영 설정·디스코드 worktree는 변경하지 않았다. 푸시 없음. 다음 단계는 이 자료를 검토하고 사용자가 개선 방식과 동작 변경 허용 범위를 결정하는 것이다.
+
+## 04a·04b — 보완 인계 v2
+
+### 제품 변경 전 04a 분해 계측과 수정 목록
+
+기준 `e54e1c70c3237c9d8662b019d8f959f56b8f19d8`. 동일한 동결 workload에서 준비 1회와 본 표본 5회. 가장 안쪽 구간에 CPU를 한 번만 계상했다. 원시 로그는 개발 worktree `app/.build/smooth2-v2/` 기준이다. `run_profile.py build` 최초 종료 1(시험 관측 때문에 암묵적 return이 사라짐), 명시적 return을 넣은 시험 복제본 빌드 종료 0. `run_profile.py formal`과 최종 `analyze_subspans.py` 종료 0. `profile-build-initial/compile.log`, `subspans-build.log`, `subspans-run.log`, `profile-formal/intervals.json`, `subspans-analysis.json`에 보존했다. 완료 전 분석 시도 종료 1은 `subspans-analysis-pending.log`에 보존했다.
+
+| 하위 구간 | 배타 CPU 중앙값(ms) | 본 표본 호출 수 |
+|---|---:|---|
+| `calendar_actions` | 143.595 | 100, 100, 100, 100, 100 |
+| `display_time` | 37.634 | 100, 100, 100, 100, 100 |
+| `body_styling` | 26.739 | 100, 100, 100, 100, 100 |
+| `needs_folding` | 1.270 | 124, 124, 124, 124, 124 |
+| `fold_preview` | 1.269 | 49, 49, 49, 49, 49 |
+| `fitted_rules` | 0.993 | 100, 100, 100, 100, 100 |
+| `conversational` | 0.837 | 50, 50, 50, 50, 50 |
+| `strip_text` | 0.567 | 100, 100, 100, 100, 100 |
+| `person_lookup` | 0.504 | 175, 175, 175, 175, 175 |
+| `post_content` | 0.153 | 100, 100, 100, 100, 100 |
+| `body_input_and_render` | 0.150 | 100, 100, 100, 100, 100 |
+| `post_initializer` | 0.143 | 100, 100, 100, 100, 100 |
+| `post_tail` | 0.130 | 100, 100, 100, 100, 100 |
+| `appearance` | 0.109 | 100, 100, 100, 100, 100 |
+| `palette` | 0.100 | 100, 100, 100, 100, 100 |
+| `avatar` | 0.067 | 100, 100, 100, 100, 100 |
+| `model_assessment` | 0.048 | 100, 100, 100, 100, 100 |
+| `calendar_call` | 0.047 | 100, 100, 100, 100, 100 |
+| `probe_and_body_lookup` | 0.035 | 100, 100, 100, 100, 100 |
+| `thinking_path` | 0.034 | 100, 100, 100, 100, 100 |
+| `folding_preview` | 0.034 | 100, 100, 100, 100, 100 |
+| `streaming` | 0.027 | 100, 100, 100, 100, 100 |
+| `speaker_name` | 0.025 | 75, 75, 75, 75, 75 |
+| `speaker_palette_call` | 0.025 | 100, 100, 100, 100, 100 |
+| `post_flags` | 0.024 | 100, 100, 100, 100, 100 |
+
+`postPieces` 남은 자기 구간은 0.153ms로 AC-07의 20ms 이하다. 가장 큰 항목은 일정 버튼 143.595ms, 시각 표시 37.634ms였다. 수정 후보는 (1) 일정 버튼 경로에서 제거되는 링크 검출을 수행하지 않고, 일정이 없으면 동일한 빈 결과를 바로 계산, (2) 시각 표시의 ISO 날짜를 기존 날짜 파서 자원으로 처리할 수 있는지 검토다. 기존 현지화 표시를 다르게 할 수 있는 포매터 변경은 하지 않는다. 명부 색·이름·아바타 조회 비용의 합이 작아 새 재사용 키를 두지 않는다. 특히 그림 조회는 매번 유지한다. 파생값 상한·FIFO는 기존 값 그대로 유지한다. 달력 일정이 채워진 경우에는 날짜 해석과 일정 검색이 그대로 필요하므로 빈 입력의 측정만으로 그 비용을 없앴다고 판단하지 않는다.
+
+### 04a 변경 및 표시 검증
+
+- 제품 커밋 `01d08769acdfb800bd0a6b54beacb6df18bf014f`. `ConversationController.calendarActions`에서 일정이 없으면 빈 결과를 바로 계산한다. 일정이 있으면 기존의 `CalendarMatch.related`만 호출해 같은 이벤트 배열의 일정 버튼을 만든다. 원래는 같은 함수의 이벤트를 배열에 더한 뒤 링크 결과를 버렸다. 알림 말풍선의 링크 검출은 원래 경로에서 계속된다. 날짜 변환기·시각 표시·이름·색·아바타는 바꾸지 않았다. 새 재사용 값이나 키를 추가하지 않았고 기존 일정 버튼 FIFO 2,048개와 글·지역 달력·역할·대기 상태, 일정 목록 변경 시 무효화 규칙을 보존했다.
+- 시험 커밋 `a9659d424b40184c65dd83c9794713ede2f7d616`. 같은 시험 파일을 기준 소스 사본에도 적용했다. 컴파일 옵션과 151개 Swift 입력 중 150개가 같고, 유일한 차이는 제품이 수정된 Controller다. `pair-source-comparison.json`과 양쪽 `pair-*-build/build.json`에 입력·실행 파일 해시를 보존했다.
+- `python3 app/.build/smooth2-v2/check_scenes.py` 종료 0. 양쪽 전체 카드 대조(`AT-SM-02`)가 통과했고, 첫 방문 때 모든 표시 카드의 본문·속성·치수 스냅샷과 일정 장면 출력이 바이트 일치했다. `scene-comparison.json`, `base-scenes/`, `final-scenes/`, `base-cards/run.log`, `final-cards/run.log`. 일정 도착·삭제, 같은 글의 본문·시각·역할·전송 대기 상태 변경에서 기존 경로의 결과와 비교하고, 각각 이전 입력의 결과를 잘못 재사용하면 대조가 실패하는지 확인했다. 새 캐시 키나 프로필·날짜 경로를 만들지 않아 그것의 입력 제거를 위한 제품 변형은 없다.
+- `bash scripts/test.sh` 종료 1. Python 423 통과, 기준과 같은 네 실패. `bash app/scripts/test.sh` 종료 0. 기준의 전체 앱 시험은 간헐적 AT-UC-32 실패로 종료 1이었다. 이번 앱 실행에 새 실패는 없지만 전체 실패 목록의 엄격 일치 조건을 충족하지 않았다. `checks/full.log`, `checks/app.log`, 기준 `app/.build/smooth2/checks/`. 첫 시험 때 기록한 트리는 제품 커밋이고 앱 빌드 전에 시험 파일만 추가했다. 추가 모드는 전용 실행 인자로 분리돼 있다.
+
+- 독립 묶음 기록기 `regress.py`, `capture.py`, `network.py` 각각 종료 0. 하위 시험은 native 25/26, 캡처 8/8, 임시 loopback/hook 13/13. `ui-clean-polish`의 AT-UC-32만 종료 1이며 기준 e54 독립 묶음에서는 통과했다. 이전 기준 전체 시험에서 같은 단언이 실패한 기록은 유지한다. 의미 동결 58단계는 이전 e54 실측과 기댓값에 각각 바이트 일치한다. `regression/results.json`, `capture-s2/results.json`, `network-s2/results.json`, `compare-regression.log`와 `regression-comparison.json`. 엄격 실패 집합 대조가 일치하지 않아 비교 도구 종료 1(AC-09 부분 충족).
+
+### 04a 교대 지연 계측
+
+`python3 app/.build/smooth2-v2/pair.py run` 종료 0(AC-08). 같은 세션에서 기준 e54e1c7과 수정 a9659d4, 순서 AB/BA-AB/BA-AB, 각 5회. 각 실행은 준비 1회와 본 표본 1회다. 두 실행 파일에 같은 하네스를 적용했고 하위 구간 관측을 빼고 기존 HEJO-SMOOTH 관측만 유지했다. 원시 자료는 `pair-results/samples.json`, 각 실행의 `performance.json`, 요약은 `pair-results/summary.json`, 로그는 `paired-command.log`에 보존했다.
+
+| 동작 | 기준 경과 중앙값(ms) | 수정 경과 중앙값(ms) | 기준 최대(ms) |
+|---|---:|---:|---:|
+| new_post | 32.3635 | 31.3678 | 37.6262 |
+| notification_prepare | 45.2302 | 44.4975 | 46.2094 |
+| pile_close | 30.5173 | 30.4914 | 35.3797 |
+| pile_open | 34.7066 | 32.1407 | 39.2088 |
+| receive | 38.0600 | 36.8553 | 38.7281 |
+| room_first | 337.5872 | 192.3735 | 352.1237 |
+| room_revisit | 60.5117 | 60.7063 | 62.4733 |
+| select | 44.2824 | 35.0713 | 46.7158 |
+| scroll | 0.0190 | 0.0191 | 9.3685 |
+
+- 처음 보는 방 경과 5회(ms): 기준 334.861, 339.846, 352.124, 337.587, 333.147 / 수정 191.378, 191.531, 192.373, 194.709, 200.681. 중앙값 337.587 → 192.373ms.
+
+- 처음 보는 방 주 스레드 CPU 5회(ms): 기준 334.805, 339.615, 351.896, 337.376, 332.944 / 수정 191.319, 191.511, 192.179, 194.673, 200.601. 중앙값 337.376 → 192.179ms.
+
+처음 보는 방의 수정 경과 중앙값은 0.2초 이하다. 한 표본은 200.681ms였으며 표본을 빼지 않았다. 기준과 동일한 workload에서의 값이고, 일정이 있는 경로는 기존 달력 매칭 비용이 남는다. 승인 범위 안에서 유휴 미리 계산이나 방 재방문 전용 수정을 추가하지 않았다.
+
+### 04b 알림 창 전환 원인 계측
+
+`a9659d424b40184c65dd83c9794713ede2f7d616`에서 복제한 무시되는 소스에만 관측을 추가했다. `transition-source.py`, `run04b.py build`, `run04b.py run`, `analyze04b.py` 각각 종료 0. 대응 로그 `transition-source.log`, `transition-build/compile.log`, `transition-run.log`, `transition-analysis.log`. 실제 빌드 입력과 실행 파일 해시 `transition-build/build.json`, `transition-results/execution.json`, 전체 관측 diff `transition-only.patch`. 제품이나 저장소의 시험 코드는 04b에서 바뀌지 않았다.
+
+준비 1회와 본 표본 5회. 동결 workload 바이트 일치. 두 순서의 CFRunLoopObserver로 각 단계의 시작과 끝을 기록하고 창 표시·갱신, 대화/이력/카드 배치·그리기, 전환 단계와 레이어 갱신, 명시적 CATransaction 제출과 완료 블록을 기록했다. 타이머 예정 시각은 Foundation의 fireDate를 단조 시계로 옮긴 값이고 콜백 실제 진입을 별도로 기록했다. 화면 주기 CVDisplayLink 설치와 시작은 6회 모두 성공했다. 화면 주기 신호는 물리 화면의 후보 갱신 시각이며 새 프레임이 그려졌다는 증거로 사용하지 않았다. 완료 블록은 앱에서 받은 시각이며 합성기의 실제 제출 시간으로 해석하지 않았다.
+
+| 표본 | 최장 단계 간격(ms) | 대기 경계 사이(ms) | 간격 끝 타이머 지연(ms) | 화면 주기 신호 | 기존 구간 제외 미귀속(ms) | 추가 귀속률 | 남은 시간(ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 93.113 | 86.870 | 80.149 | 6 | 5.974 | 1.35% | 5.893 |
+| 2 | 93.964 | 92.274 | 80.284 | 5 | 0.803 | 7.38% | 0.744 |
+| 3 | 90.791 | 82.157 | 77.591 | 5 | 8.361 | 1.17% | 8.264 |
+| 4 | 91.542 | 88.676 | 77.527 | 5 | 1.151 | 13.59% | 0.995 |
+| 5 | 77.454 | 75.385 | 65.194 | 5 | 0.801 | 13.39% | 0.694 |
+
+최장 간격 77~94ms 중 75~92ms가 `beforeWaiting` 후반에서 `afterWaiting` 초반 사이였고, 간격을 끝낸 시험 타이머의 보고된 지연은 65~80ms였다. 각 간격에 화면 주기 신호 5~6개가 있었다. 화면 갱신 신호가 멈춘 것이 아니라 시험 타이머 콜백 간격이 길어진 정황이다. 운영 환경에서 타이머가 왜 늦는지, 합성기가 어느 시각에 실제로 이전·새 프레임을 표시했는지는 미확정이다. 관측 빌드에서 이전 구간 계측보다 최장 간격이 길어졌고, 런루프·완료 콜백 관측 자체가 스케줄링에 영향을 줄 수 있다. 이전 S2-03의 미귀속 수치와 이 실행의 분모를 같은 표본처럼 직접 빼지 않았다.
+
+AC-10의 **미귀속 80% 귀속은 미달**이다. 같은 새 표본에서 기존에도 이름을 붙일 수 있었던 작업과 대기 경계 사이를 먼저 제외했다. 추가 직접 관측과 같은 런루프 단계의 앞·뒤 관측으로 묶인 작업만 새 귀속으로 세었다. 남은 0.69~8.26ms는 주로 깨운 뒤 콜백까지 또는 소스 처리 경계 사이였다. 그 시간 전체를 타이머 또는 Core Animation에 중복 귀속하지 않았다. 표본별 겹치지 않은 구간 합은 실제 간격과 일치한다. `transition-results/trace-0.json`~`trace-5.json`에 원시 시간, `transitions.json`에 모든 단계 간격, `transition-analysis.json`에 미귀속·귀속 분할과 타이머 시각이 있다.
+
+| 원인 후보 | 다음에 검토할 방법 | 달라질 수 있는 동작 |
+|---|---|---|
+| 앱 타이머 스케줄링/기동 지연 | 실제 설치와 같은 별도 정상 실행 환경에서 관측 부하를 낮추고 재확인한 뒤, Timer 발화 정책 또는 화면 주기 구동을 비교 | 최초/중간 프레임 제출 시점, 전력과 CPU 사용, 백그라운드에서의 애니메이션 처리 |
+| 깨운 뒤 소스·블록 처리 | 최대 간격에 포함된 메인 큐 소스와 AppKit 이벤트를 더 좁힌 뒤, 확인된 부수 작업에 한해서만 다른 시점 검토 | 적용 시점이 바뀌는 초점·뷰 업데이트 등이 있을 수 있어 항목별 설계 필요 |
+| 레이어 제출·합성 과정 | 화면 주기와 명시적 제출/완료에 시스템 추적을 연결해 병목이 합성으로 확인될 때 레이어 변경 수를 줄이는 후보 비교 | 실제 제출 프레임 수와 연속성, 이미지·그림자 등 모양이 동일한지 별도 검증 필요 |
+
+필요 증거 수준 1·2·3을 확보했다. AC-07·08은 통과, AC-09는 표시·동결은 일치했으나 실패 집합 엄격 일치 미달, AC-10은 계측과 한계 보고 완료 및 80% 목표 미달이다. 개발 브랜치의 두 커밋만 만들었다. 개발 main 통합·공개판·설치 앱·서버·운영 설정·디스코드 작업 공간 및 푸시는 이번 단계에서 수행하지 않았다.
