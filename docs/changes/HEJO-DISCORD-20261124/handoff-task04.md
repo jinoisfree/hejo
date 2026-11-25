@@ -22,3 +22,9 @@
 8. 보고: impl-report.md 맨 위에 "TASK-04 공개 통합 결과" 절 — 공개 tip 해시, 통합 커밋 전체 해시, 손으로 옮긴 위치, 명령·종료 코드·로그 경로, 미검증 범위, 푸시 후보(저장소 경로·원격 `github`·브랜치 `main`·커밋, 원격 tip이 조상인지).
 
 9. 위험도: 고위험(통합 대상이 운영 설치 원본). 증거 수준 2 + 정착 3. TASK-03(운영 적용)은 이 커밋이 푸시된 뒤 `handoff-task03.md`로 별도 허가.
+
+## 보충 1 (2026-11-25, verdict 5회)
+
+- 목업 개인값: 공개 tip에도 같은 목업 14개(개발 기준과 blob 동일)가 있어 `scan_private.py`가 실패한다. 개발 main 커밋 `20f1f7cf30cd046e19201c153d7c217ed66f1925`의 목업 14개 변경을 공개 브랜치에 **별도 커밋**으로 이식한다(`git diff 236b017 20f1f7c -- docs/changes/HEJO-DRAWER-INLINE-20261122/mockups docs/changes/HEJO-UI-CLEAN-20261123/mockups`가 그대로 적용돼야 한다. 안 되면 멈춘다). 이식 뒤 공개 트리 `scan_private.py` 종료 0이 조건이다.
+- 설정 보호 검사(`app/Tests/settings_guard.py`, "Real settings metadata changed"): 공개 tip 단독에서도 같은 실패, 시험 프로세스가 없는 30초에도 hejo 설정 메타데이터가 바뀜(실행 중인 설치 앱이 쓰는 것으로 보임) — 환경 요인, 기술 부채로 기록한다(선례 HEJO-RECONNECT V-HR-02). 조건: `scripts/test.sh`가 그 단계 **하나만** 실패하고 그 앞 단계(Python 전체, 게이트웨이, 앱 단위, 연동 12, 훅 9)가 모두 통과. 다른 실패가 있으면 멈춘다. 이 조건을 채우면 커밋한다.
+- 커밋 순서: (1) 목업 정리 커밋 (2) 디스코드 제품·시험 커밋(현재 staged 19개). 두 커밋 모두 자기 경로만 `git commit --only`. 최종 트리로 `scan_private.py`·`app/scripts/build.sh`·`test_discord.py`를 다시 실행하고, `scripts/test.sh`는 위 조건으로 판정한다.
