@@ -1,4 +1,4 @@
-# hejo 0.2.8 릴리즈 — v1
+# hejo 0.2.8 릴리즈 — v2
 
 상태: 제안. 2026-11-25. 사용자 요청: "최신 정보 체크해서 버전 업하자, 릴리즈".
 
@@ -16,7 +16,7 @@
 ## 요구와 수락 기준
 | 요구 | 수락 기준 |
 |---|---|
-| REQ-RL-01 버전 | AC-01: 릴리스 커밋 R은 `dee9247`의 자식이며 차이는 `Info.plist`의 `0.2.8`/빌드 `10`뿐이다. |
+| REQ-RL-01 버전 | AC-01: 릴리스 커밋 R은 `dee9247`의 자식이며 차이는 `Info.plist`의 `0.2.8`/빌드 `10`과 배포 시험 AT-84(`tests/acceptance/test_ship.py`)의 같은 버전 기대값뿐이다(v2: 이전 릴리스와 같은 방식). |
 | REQ-RL-02 검증 | AC-02: R에서 전체 시험 두 명령의 실패가 `dee9247`의 실패 집합과 같다. 개인값 검사 통과. |
 | REQ-RL-03 배포 준비 | AC-03: R의 깨끗한 트리로 배포 빌드, `hejo-ship prepare` 종료 0, `prepared.json`의 commit = R, version 0.2.8, build 10. |
 | REQ-RL-04 반영·게시 | AC-04: 사용자 화면 승인으로 R을 `github/main`에 푸시. 그 뒤 사용자가 직접 `install/hejo-ship publish --approve-commit R`로 게시. 설치된 앱(0.2.7)이 업데이트 0.2.8을 받는지 사용자 확인. |

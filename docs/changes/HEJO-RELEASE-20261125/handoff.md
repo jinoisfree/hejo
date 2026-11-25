@@ -20,3 +20,10 @@
 4. `prepared.json`의 commit·version·build·archive·sha256을 보고한다.
 
 결과는 계획 담당 체크아웃의 `docs/changes/HEJO-RELEASE-20261125/impl-report.md`에 남긴다(명령·실제 종료 코드·로그 경로·R 전체 해시·prepared.json 경로).
+
+## 보완 인계 v2 (판정 1회 뒤)
+원인: 설계 오류. 이전 릴리스 `3f5cb6b`처럼 배포 시험 AT-84의 버전 기대값도 함께 올려야 한다.
+1. 릴리스 작업 공간에서 미푸시 로컬 커밋 R(`e35ceb6`)을 고친다: `tests/acceptance/test_ship.py`의 `'0.2.7'`·`'9'` 단언을 `'0.2.8'`·`'10'`으로 바꾸고 `git commit --amend --no-edit`(R은 원격·다른 참조에 없음을 먼저 확인). 결과 R′는 `dee9247`의 자식이며 차이는 두 파일뿐이어야 한다. 과거 문서의 `0.2.7` 표기는 바꾸지 않는다.
+2. 기준·후보 시험 비교를 다시 한다(시험 환경의 `regex` 고정본 연결은 v1과 같은 방식, 그 방식을 보고서에 그대로 남김). 차이가 없어야 한다.
+3. 이어서 TASK-RL-02(v1 절차, `update-ref refs/heads/public R′ 740f5be…`, 배포 빌드, `prepare`)를 수행한다.
+금지는 v1과 같다.
