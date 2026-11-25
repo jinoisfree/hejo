@@ -46,3 +46,18 @@
 6. 기획설계로 넘긴 것: F-1(반영함), B-2의 사용자 결정 요청.
 7. 미검증 범위와 남은 위험: 실물 디스코드 전부(TASK-03 M1~M10·M6b), 보관 글 묶음 재열림, 파일 한도, AT-HD-30 통합 시험의 대역 충실도(시험 통과만 확인), 앱 화면 실물.
 8. 원인 분류와 남은 조건: 설계 오류(F-1) + 환경·외부 요인(B-2). 남은 조건: ① mockup 정리가 기준 브랜치에 커밋됨 → worktree에 merge → `scan_private.py` 종료 0과 전체 검사 재통과 ② F-1 수정·시험 ③ 계획 담당 재확인 → 완료 판정 → 현재 명세 반영(ARCHITECTURE·gate README) → 푸시 승인 요청. TASK-03은 그 뒤 별도 인계.
+
+## 검증 판정: HEJO-DISCORD-20261124 — 검증 4회 (2026-11-25, 커밋 `3b9da3d3007f62d4cbce8f4669691f4eb73fcc63`)
+
+1. 판정: **완료** (이번 범위 TASK-01·02. 운영 적용 TASK-03과 공개 통합·현재 명세 반영 TASK-04는 tasks.md에 남김)
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 검토한 코드 상태: 구현 worktree 브랜치 `role-workflow/37-cdc4976c`, 커밋 `3b9da3d`(부모 merge `e6673e0` = `f6ec800` + main `431d0dd`), 추적 작업 트리 깨끗함.
+3. 설계 적합성(4.2): 충족. F-1 반영 확인 — 새 포럼 글 발신(처음 또는 대체)이 `NotFound`면 실패한 웹후크가 그 채널의 현재 캐시일 때만 버리고 예외를 올려 정착 작업자가 종류만 로그로 남긴다. 글 묶음 안 발신의 `NotFound`는 기존대로 대체 발신. 설계 5절과 일치.
+4. 직접 확인한 것:
+   - `git show 3b9da3d`(F-1 diff 6줄, 시험 47줄), merge `e6673e0`이 main `431d0dd`를 포함하고 merge에서 기능 파일 추가 변경 없음(`431d0dd..e6673e0` diff가 이전 구현 19개 파일과 같음).
+   - 직접 실행(수준 2), 구현 worktree, Hermes venv: `python -m pytest tests/acceptance gate/tests -q -p no:cacheprovider` → 종료 0, **475 passed**. `python scripts/scan_private.py` → 종료 0. 로그 `.build/verify4/pytest-all.log`·`scan.log`, 커밋 기록 `.build/verify4/commit.txt`.
+   - 구현 로그 대조: `review3-build.exit` 0, `review3-full-retry.exit` 0(앱 단위 AT-HD-50~53·AT-UC-30~35, fixture 12개, 훅 9개), `review3-discord.exit` 0(48개, 정착 2.031초 = 수준 3), `review3-mutation.exit` 0(변이 5개 모두 검출). 앱 시험·빌드·mutation은 직접 재실행하지 않았다.
+5. 지적과 처분: V-1~4, B-1, F-1 **수정 수락**. B-2 **해소**(main `20f1f7c` merge 뒤 검사 종료 0). B-3 기술 부채: AT-UC-32가 같은 트리에서 첫 실행 실패·재실행 통과 — 앱 코드·시험 무변경 작업에서도 반복 관측된 기존 불안정 시험. 원인 규명은 별도 작업.
+6. 기획설계로 넘긴 것: 없음(TASK-04에 명세 반영 포함).
+7. 미검증 범위와 남은 위험: 실물 디스코드 전부(M1~M10·M6b), 보관 글 묶음 재열림, 웹후크 파일 한도, AT-HD-30 대역의 실물 충실도, 앱 화면 실물. 공개 원격은 개발 main과 공통 조상이 없어 이 커밋을 그대로 푸시할 수 없다(TASK-04 공개 통합 필요).
+8. 원인 분류: 해당 없음(완료).
+9. 현재 명세 반영 요청: `docs/ARCHITECTURE.md`에 디스코드 창(칸 = 문의 외부 메신저 창, 저장 위치 `<HOME>/shared/hejo/discord/` 설정·채널·`sent.jsonl`과 금고 `discord.json`, 닫힘 운영 전제, 기능 `discord`, 프레임 6종), `docs/spec/current/`에 REQ-HD-01~08. main 작업 폴더의 `docs/ARCHITECTURE.md`에는 다른 작업의 미커밋 변경이 있으므로 TASK-04에서 공개 통합 worktree에 반영한다.
