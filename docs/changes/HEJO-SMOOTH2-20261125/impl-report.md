@@ -281,3 +281,108 @@ B·D 모두 25ms 기준 미달이므로 화면 드라이버와 관련 시험을 
 복구는 미실행(교체 성공). 필요하면 새 앱을 정상 종료하고, `install/transaction-paths.local.json`이 가리키는 같은 파일시스템의 보존 원본을 원래 설치 경로로 되돌린다. 또는 위 백업을 같은 설치 파일시스템에 준비해 manifest·서명 대조 뒤 되돌린다. 정상 재실행과 기존 실행 파일 해시를 확인한다. 강제 종료나 운영 자료 복원은 하지 않는다. 실제 절대 경로는 추적하지 않는 로컬 영수증에만 있다.
 
 이 보고서를 공개 작업 공간에 문서 전용 후속 커밋으로 반영한다. 설치 영수증의 커밋은 실제 빌드에 사용한 위 커밋이며, 후속 문서 커밋에서 앱·시험·게이트·스크립트의 내용은 같다. 공개 main의 후손임을 읽기 확인했다. 설치 후 사용자의 체감 확인과 플러그인 푸시 승인은 계획 담당 단계에 남아 있다.
+
+## v4 — 화면 주기로 대화 창 전환 구동
+
+개발 브랜치 `hejo-smooth-20261124`에서 `2861fcd74cfca44d0a3b72bdfee7434b7426c076`을 기준으로 `git revert --no-edit 970bffa`를 실행했다(종료 0, `revert.log`). 재채택 커밋은 `0c60efaa8d305fd789b4c896d0907e12721b2776`다. `git diff --exit-code b804566 HEAD -- app gate scripts tests` 종료 0. 전환 구동을 화면 주기에 맞추고, 동작 줄이기 설정, 처음 단계 즉시 실행, 진행률과 전환 길이, 다른 애니메이션을 유지했다. 제품에서 절전 해제 호출이나 Timer 허용 오차 지정이 없음을 확인했다.
+
+아래 개발 로그는 개발 작업 공간의 `app/.build/smooth2-v4/` 기준이다. 교대 계측에는 동일한 경우별 Swift 입력, 컴파일러와 옵션, 실행 파일 해시를 확인한 기존 최적화 시험 빌드를 사용했다. 기준 빌드의 시험용 절전 실험 스위치는 양쪽에서 껐다.
+
+### TASK-S2-07 개발 검증
+
+| 명령 | 종료 | 로그와 결과 |
+|---|---:|---|
+| `python3 runner.py unit` | 0 | `unit.log`. AC-11 통과, `unit/run.log` |
+| `python3 runner.py frames` | 0 | `frames.log`. AC-12 v4 통과, `frames/samples.json`·`frames/summary.json` |
+| `python3 verify_driver.py bench A B` | 1 | `bench.log`. AC-13 첫 세션 8/9, `nonregression/samples.json`·`nonregression/summary.json` |
+| `python3 verify_driver.py semantic A B` | 0 | `semantic.log`. 기대 58단계와 기준·후보 모두 바이트 일치, `semantic/*/observed.json` |
+| `python3 verify_driver.py cards A B` | 0 | `cards.log`. 전체 카드 대조 양쪽 통과, `cards-*/run.log` |
+| `bash scripts/test.sh` | 1 | `checks/full.log`. 기준 실패 집합 동일 4건이며 423 passed |
+| `bash app/scripts/test.sh` | 1 | `checks/app.log`. assertion("AT-UC-32 four word-only judgment buttons without image") |
+| `실행 환경 Python scripts/scan_private.py` | 0 | `checks/private.log`. 통과 |
+
+| 전환 표본 | 기준 최장 간격 ms | 후보 최장 간격 ms | 기준 총 시간 ms | 후보 총 시간 ms |
+|---|---:|---:|---:|---:|
+| 1 | 59.390 | 51.753 | 317.434 | 318.047 |
+| 2 | 37.583 | 37.607 | 305.222 | 309.677 |
+| 3 | 51.665 | 42.713 | 303.437 | 313.810 |
+| 4 | 46.088 | 39.877 | 309.463 | 303.931 |
+| 5 | 35.353 | 46.273 | 302.784 | 316.015 |
+| 중앙값 | 46.088 | 42.713 | 305.222 | 313.810 |
+
+실제 화면에서 양쪽 각 5회, 매 실행의 준비 1회만 제외했다. 기준 5회 모두 `timer_baseline`, 후보 5회 모두 `screen_display_link`였다. 후보의 최장 간격 중앙값은 기준보다 작았고 총 시간 중앙값은 기준 +17ms 이하였다. macOS 13 CoreVideo와 실제 다중 화면 이동은 미검증이다(TD-S2-01).
+
+비회귀 첫 세션에서 글 묶음 펼치기의 후보 중앙값 32.653ms가 기준 최대 32.529ms를 넘었다. 나머지 8개는 기준을 충족했다. 묶음 펼치기가 실행되는 시험 fixture는 전환 컨트롤러를 생성하지 않는다. 타이밍을 제외한 묶음 펼치기 계수는 10개 표본에서 동일했다. 이 첫 실패와 원시 표본을 보존했다.
+
+동일 기준 바이너리 대조의 묶음 펼치기 기준 5회(ms) 31.668, 32.488, 34.807, 32.716, 32.365, 상대 5회(ms) 32.398, 31.874, 33.092, 31.301, 35.244. 각 동작 판정은 `nonregression-identical-binary/summary.json`, 실행 종료 값과 요약은 `repeatability.json`·`repeatability.log`에 있다.
+
+독립 A/B 재현의 묶음 펼치기 기준 5회(ms) 31.343, 31.195, 31.840, 31.389, 34.039, 상대 5회(ms) 31.595, 34.932, 31.561, 33.414, 32.202. 각 동작 판정은 `nonregression-replication/summary.json`, 실행 종료 값과 요약은 `repeatability.json`·`repeatability.log`에 있다.
+
+| 동작 | 기준 중앙값 ms | 기준 최대 ms | 후보 중앙값 ms | 판정 |
+|---|---:|---:|---:|---|
+| `new_post` | 32.033 | 34.544 | 32.500 | 통과 |
+| `notification_prepare` | 43.661 | 46.589 | 45.028 | 통과 |
+| `pile_close` | 30.019 | 32.790 | 30.820 | 통과 |
+| `pile_open` | 31.389 | 34.039 | 32.202 | 통과 |
+| `receive` | 36.928 | 39.294 | 37.470 | 통과 |
+| `room_first` | 194.205 | 194.803 | 192.307 | 통과 |
+| `room_revisit` | 60.031 | 60.407 | 60.215 | 통과 |
+| `select` | 35.213 | 41.297 | 35.656 | 통과 |
+| `scroll` | 0.019 | 10.543 | 0.020 | 통과 |
+
+동일 바이너리 대조의 열 번은 SHA-256이 하나였고 답변 수신은 37.740ms 대 기준 최대 37.163ms로 판정선을 넘었다. 실제 후보를 쓴 독립 교대 시험에서는 모든 동작이 원래 기준을 충족했다. 첫 결과는 미달로 유지하고 재현 시험과 대조 증거를 함께 검토해 개발 반영을 진행했다. `check_repeatability.py` 기록기는 종료 0, 동일 바이너리와 독립 재현의 하위 판정은 각각 1·0이다.
+
+### TASK-S2-08 개발 main 반영
+
+개발 작업 공간에서 `git merge --no-ff --no-commit main` 및 통합 커밋 종료 0. `merge-main.log`, `candidate-tree.json`. 통합 HEAD는 `8cfa49a4810f9cc0f5debbab1d2341a2349b7af3`다. `git diff --exit-code 0c60efa HEAD -- app gate scripts tests` 종료 0. 같은 해시의 시험 바이너리로 통합 뒤 AC-11을 실행해 종료 0(`integrated-test.log`, `integrated-unit/run.log`). 전체 두 명령의 대상 입력도 통합 전 시험과 동일하다.
+
+계획 체크아웃은 `c1086738ee16b6b967019c8e1ec900bdf2c5a621`에서 위 통합 커밋으로 빨리감기했다. 들어올 경로 7개, 기존 추적 변경 또는 미추적 파일과 겹치는 경로 0개. `git merge --ff-only` 종료 0. 전후 작업 파일 해시·미추적 목록·스테이징 및 미스테이징 패치 해시가 동일하다. `ff-preflight.json`, `ff-apply.json`, `ff-merge.log`, `ff-after.json`. 옮긴 파일은 없다.
+
+### TASK-S2-08 공개 통합과 검증
+
+로그는 공개 작업 공간의 `app/.build/smooth2-v4-public/` 기준이다. 후보 브랜치 `hejo-smooth2-public-20261125`에서 `eb68ac320bf177b999c10028662cd95565517b29` 위에 `dba9586`·`3999dba`·`9d27892`·`b804566`의 순변경을 한 커밋 `15861e286059932154c4a32bab1608f38278f0af`으로 이식했다(종료 0, `port.log`·`port-commit.log`). 공개판 `PetController.swift`의 기존 창 배치·다시 열기 기준점·웹 패널 조정은 유지했다. 전환 구동을 교체한 추가·삭제 행은 개발판과 같고, `PetTransitionClock.swift` 전체는 개발판과 바이트 동일하다. `TestMain.swift`의 새 시험 분기도 양쪽이 같고 공개판의 다른 분기는 유지했다. `port-equivalence.json`·`clock-equivalence.log`. 시험 커밋은 `b5d89ba84f5315d6356ebdf1dc984722b3c695f9`이다.
+
+| 명령 | 종료 | 결과와 로그 |
+|---|---:|---|
+| `python3 runner.py build A` | 0 | `build-A.log`. 타이머 기준 시험 빌드. 동일한 하네스와 시험 전용 경로 라벨을 사용 |
+| `python3 runner.py build B` | 0 | `build-B.log`. 화면 주기 후보 시험 빌드 |
+| `python3 runner.py unit` | 0 | `unit.log`. AC-11 |
+| `python3 runner.py frames` | 0 | `frames.log`. AC-12, `frames/samples.json`·`frames/summary.json` |
+| `python3 verify_driver.py bench A B` | 0 | `bench.log`. AC-13, `nonregression/samples.json`·`nonregression/summary.json` |
+| `python3 verify_driver.py semantic A B` | 0 | `semantic.log`. 의미 동결 58단계, `semantic/*/observed.json` |
+| `python3 verify_driver.py cards A B` | 0 | `cards.log`. 전체 카드 대조, `cards-*/run.log` |
+| `bash scripts/test.sh` | 1 | `final-full/full.log`. 423건 통과·기존 4건 실패. 직전 공개 후보와 실패 집합 동일 |
+| `bash app/scripts/test.sh` | 1 | `final-full/app.log`. 실패 집합은 직전 공개 후보와 같다 (Real settings metadata changed) |
+| `실행 환경 Python scripts/scan_private.py` | 0 | `final-full/private.log`. 통과 |
+
+실제 화면 각 5회에서 최장 단계 간격 중앙값 76.888 → 42.895ms, 총 전환 시간 중앙값 329.968 → 313.204ms였다. 경로 기록은 기준 `timer_baseline`, 후보 `screen_display_link`다. 각 5회 원시 기록은 `frames/samples.json`. AC-12 v4 통과.
+
+| 동작 | 기준 5회 최대 ms | 후보 5회 중앙값 ms | 판정 |
+|---|---:|---:|---|
+| `new_post` | 36.014 | 32.202 | 통과 |
+| `notification_prepare` | 46.467 | 45.162 | 통과 |
+| `pile_close` | 31.595 | 30.047 | 통과 |
+| `pile_open` | 33.131 | 31.872 | 통과 |
+| `receive` | 39.097 | 38.122 | 통과 |
+| `room_first` | 202.663 | 193.590 | 통과 |
+| `room_revisit` | 67.062 | 60.052 | 통과 |
+| `select` | 35.861 | 35.327 | 통과 |
+| `scroll` | 9.421 | 0.019 | 통과 |
+
+`python3 public-integrity.py` 종료 0. 실제 Swift 입력 156·158개와 두 실행 파일의 SHA-256, 작업 트리 청결, 시험 커밋과 제품 입력 동일성, `git ls-remote` 및 `merge-base --is-ancestor`로 공개 원격 `github/main`의 빨리감기 가능 여부를 확인했다. 원격 tip `27e0e95fab5de0294ae925c188bb50f5ba361411`. `integrity.log`·`integrity.json`.
+
+격리 환경의 개인값 검사 종료 0. 평소 명부·목록 기준으로 같은 검사기를 실행하면 종료 1이며 기존 명부 28건과 목록 2건을 표시했다. 표시된 파일은 모두 공개 원격 tip과 바이트 동일하며, 이번 이식 파일과 보고서의 새 지적은 0건이다. `report-private.log`·`report-private-delta.json`. 기존 파일은 이번 작업 범위 밖이다.
+
+### TASK-S2-08 재설치
+
+첫 설치 확인에서 대화 창은 열렸지만 Escape 입력 뒤 편집기가 그대로 보였고 접기 관측이 시간 초과했다. `python3 public-install.py` 종료 1. 자동 복구에서 새 앱을 정상 종료한 뒤 이전 앱을 복원·실행했고 서명과 기존 해시 `20bbb3a29868c67839b21290f8497e89b9074e20f20243a0c0bddc15f0cad4ed` 일치를 확인했다. `install/install-command.log`·`install/restore.json`. 복원한 이전 앱에서 펫 버튼의 접근성 동작을 보내고 창 축소·편집기 숨김을 확인한 뒤 같은 서명된 배포 후보로 다시 시도했다. 접근성 응답 코드와 실제 끝 상태를 각각 기록했다(`install-retry/previous-app-ax-fold.log`).
+
+정상 배포용 `bash app/scripts/build.sh` 종료 0. 시험 빌드 옵션 없이 프로젝트의 기존 배포 입력을 사용했다. 새 앱의 서명 검증 종료 0, `BuildInfo` 트리 `701c29b79e7f622b53278bfc42824783fdbeb11d`와 시험한 커밋 `b5d89ba84f5315d6356ebdf1dc984722b3c695f9` 연결을 확인했다. `install/normal-build.log`·`install/candidate.json`.
+
+`python3 public-install-retry.py` 종료 0. 이전 `4c10c825dbe7bdd0746b3ab33efbca81bb69662e` 앱을 새 위치 `app/.build/smooth2-v4-public/install-retry/backup/hejo.app`에 복제하고, 원본과 백업 파일 해시·서명 일치를 확인했다. 실행 파일 SHA-256은 설치 전 `20bbb3a29868c67839b21290f8497e89b9074e20f20243a0c0bddc15f0cad4ed`, 설치 후 `1c727a9922389522ddcea625af34483eb9e13167cd71002ce182911f0ddc258f`이다. 백업 번들 목록 SHA-256은 `50ea49e2ab01c2d8cc5f8343b28d4272b79fd944e27c1262562ee17d3b335d9d`. 정상 종료와 교체·재실행을 확인했고 경로와 해시가 배포 후보와 일치했다. 대화 창 열기 → 접기 → 다시 펼치기의 끝 상태를 창 크기와 편집기 접근성 식별자로 확인했다. `install-retry/installed.json`·`install-retry/install-command.log`·`install-retry/lifecycle.local.json`.
+
+복구할 때는 현재 hejo를 정상 종료하고 서명 검사를 통과한 백업 번들을 설치 위치와 같은 디렉터리의 임시 경로에 복제한다. 현재 번들은 별도 이름으로 보존하고 백업 복제를 설치 위치로 옮긴 다음, 서명과 이전 실행 파일 SHA-256을 확인하고 앱을 연다. 실제 이름은 로컬 `install-retry/transaction-paths.local.json`, 백업 목록은 `install-retry/backup-manifest.json`에 있다. 성공한 두 번째 교체를 되돌리는 복구는 필요하지 않았다.
+
+필요 증거 1·2·3과 로컬 설치·실행 확인을 남겼다. 실제 대화에서 전환이 얼마나 부드러운지 사용자 확인은 남았다. macOS 13 CoreVideo와 여러 화면을 오가는 전환은 실물 미검증이다. 공개 푸시는 사용자 화면 승인 단계가 남았다.
+
+푸시 검토 대상은 공개 통합 브랜치 마지막 보고서 커밋의 제품·시험 트리이며, 원격 이름은 `github`, 대상 브랜치는 `main`이다. 보고서 반영 전 시험·설치 커밋의 전체 해시는 위에 기록했다. 최종 후보의 전체 해시와 원격 확인 결과는 인계 기록에 남긴다.
