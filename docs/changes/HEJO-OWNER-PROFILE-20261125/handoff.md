@@ -21,7 +21,7 @@
 9. **작업 범위**
    - 범위: tasks.md "영향 파일". 수락 시험 문서의 공개판 사본(내용 그대로)을 작업 브랜치에 넣는다.
    - 금지: Hermes 본체(`~/.hermes/hermes-agent`) 변경(읽기만), `hub/` 변경, 새 wire 프레임 종류·기록장 레코드 종류, 앱 로컬 설정·허브 설정에 이름 복사, SwiftUI 도입, 운영 서버(`~/.hermes`) 설정·설치·재시작·비밀 파일 열기, 실제 메시지 전송, 버전 번호·배포 피드 변경, 개인값(실제 이름·계정·절대 경로) 기록, 개발 `main`·계획 폴더의 제품 파일 수정.
-   - 작업 공간: `github/main`(base_commit)에서 새 worktree와 브랜치를 만들어 그 안에서만 고치고 커밋한다. 경로·브랜치 이름은 추적하지 않는 `AGENTS.local.md`의 HEJO-OWNER-PROFILE 줄. 작업 문서(`impl-report.md`)는 이 계획 폴더의 `docs/changes/HEJO-OWNER-PROFILE-20261125/`에 쓴다. 로그·증거 PNG는 worktree의 `.build/owner-profile/`.
+   - 작업 공간: `github/main`(base_commit)에서 새 worktree와 브랜치를 만들어 그 안에서만 고치고 커밋한다. 경로·브랜치 이름은 추적하지 않는 `AGENTS.local.md`의 HEJO-OWNER-PROFILE 줄. 호스트가 배정하는 `role-workflow/…` worktree는 개발 `main` 이력이라 제품 변경·커밋에 쓰지 않는다(verdict 1차). 기준 시험은 impl-report 1차 표를 비교 기준으로 쓴다. 작업 문서(`impl-report.md`)는 이 계획 폴더의 `docs/changes/HEJO-OWNER-PROFILE-20261125/`에 쓴다. 로그·증거 PNG는 worktree의 `.build/owner-profile/`.
    - 순서: TASK-01(문) → TASK-02(앱). TASK-02는 HEJO-AUTOLOAD TASK-01이 `github/main`에 반영된 뒤에만 시작한다(확인: `git fetch github` 뒤 `git grep -c 'readerAnchor(allowAtEnd:' github/main -- app/Sources/NativeThreadList.swift`가 1 이상). 반영 전이면 TASK-01까지 커밋한 뒤(사용자 지시 2026-11-25: 순차 진행, 2번은 감지하다가 끝나면 시작) 10분 간격으로 `git fetch github`와 위 확인 명령을 반복해 반영을 감지하고, 반영되면 바로 TASK-02를 시작한다. 감지는 읽기 명령만 쓴다. 3시간 안에 반영되지 않으면 TASK-01 결과와 함께 "TASK-02 대기"로 result를 낸다. 반영됐으면 최신 `github/main`을 작업 브랜치에 merge한 뒤 TASK-02를 한다.
    - 시험 환경: 문 시험·개인값 검사는 Hermes 실행 환경 Python이 필요하다(시스템 `python3`는 실패). 읽기만 하고 아무것도 설치하지 않는다. 기록 하네스가 필요하면 AUTOLOAD 인계서의 `HEJO_HISTORY_SPARKLE` 방식을 따른다.
    - 실행할 검사: `bash scripts/test.sh`(문 pytest + 앱 시험), `bash app/scripts/build.sh`, 개인값 검사 `scripts/scan_private.py`. 로그 경로를 보고한다.
