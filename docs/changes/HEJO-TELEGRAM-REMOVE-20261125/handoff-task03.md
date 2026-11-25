@@ -1,4 +1,4 @@
-# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (4판, 2026-11-26 — 검증 3회: 리허설 명령 형식·config.yaml 바이트 백업, 검증 4회: 운영 홈 무쓰기 판정 대상 한정·AT-HTR-43 통과, 검증 5회: AT-HTR-40·42 판정 기준 정정·재시도 경로 정리)
+# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (5판, 2026-11-26 — 검증 3회: 리허설 명령 형식·config.yaml 바이트 백업, 검증 4회: 운영 홈 무쓰기 판정 대상 한정·AT-HTR-43 통과, 검증 5회: AT-HTR-40·42 판정 기준 정정·재시도 경로 정리, 검증 6회: 조립본 대조 기준 정정·9(2) 통과)
 
 절차 원본: [design.md](design.md) 4절(0~10, [롤백]). 설치·내림·올림 방법의 선례: [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md)
 9(1)(3)(4b)(5)·[롤백], [handoff-task05.md](../HEJO-DISCORD-20261124/handoff-task05.md) 9(4), 원본 [HEJO-HISTORY-OPS handoff-task03.md](../HEJO-HISTORY-OPS-20261125/handoff-task03.md)
@@ -49,8 +49,10 @@
        유휴가 아니면 멈춘다. `hermes config get platforms.telegram.enabled` 출력(파일 열기 금지). 텔레그램 자료 경로별
        이름·크기·sha256·권한 비트(파일·디렉터리), 내용 출력 금지.
    (2) 릴리스: 5회 시도에서 조립한 /Users/Shared/hejo-releases/adf54d76c967-telegram-remove/hejo(RELEASE = Q)를 **재사용**한다
-       (다시 조립하지 않음). 조립본 파일 목록 sha256이 release-v5 기록과 같고 RELEASE = Q 전체 해시, telegram*.py 0개임을 확인.
-       실행 환경 Python으로 조립본 import gate.server·check_requirements() True. 다르면 멈추고 보고.
+       (다시 조립하지 않음). 대조 기준(5판): Q에서 기대되는 파일 목록의 바이트 일치(누락 0), 추가 파일은 `__pycache__/*.pyc`만
+       (import 확인·운영 실행이 만드는 캐시 — 현재 운영 7617b0d 릴리스에도 .pyc 23개), RELEASE = Q, telegram*.py 0개, 조립본 import 종료 0.
+       ** 검증 6회에서 통과 판정(release-integrity-v6.json: 기대 51개 일치, 추가 21개 전부 .pyc, release-evidence-v6.json import 0).
+       다시 하지 않고 (0')부터 진행한다. ** (4판의 "release-v5 목록 sha256" 기록은 존재하지 않았다 — 설계 오류.)
        (0') 기준 구간 기록(AT-HTR-42용): 내리기 직전 `gateway.error.log`의 지난 24시간 ERROR 종류 집합(로거의 hejo__home_<해시>/
        platforms__*__home_<해시>를 *로 바꾼 로거 + 메시지 첫 낱말)과 두 로그 크기·inode.
    (3) 내림: 선례와 같은 순서(메일 신호 → gateway). 앱·허브는 건드리지 않는다.

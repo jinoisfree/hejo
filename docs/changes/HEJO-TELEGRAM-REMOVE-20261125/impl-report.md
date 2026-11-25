@@ -121,3 +121,18 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 | 조립 | `install/hejo-release` 종료 0. 현재 런타임 Python 조립본 import 종료 0 | `release-v5.txt`, `release-import-v5.txt`, `release-active-runtime-v5.json` |
 | 운영 전환·확인 | 내림 두 명령, config 쓰기와 확인, Q 설치 종료 0. AT-HTR-40·42 실패 | `operation-v5.jsonl`, `hashes-before-install-v5.json`, `hashes-after-install-v5.json`, `verification-observation-v5.json`, `new-error-groups-v5.json`, `new-error-allowlisted-markers-v5.json` |
 | 롤백 | 이전 릴리스 설치·서비스 시작 종료 0. 운영 작업 전체는 롤백을 나타내는 종료 1. 후속 AT-HTR-44 직접 확인 종료 0 | `rollback-trigger-v5.json`, `final-v5.json`, `logs-rollback-v5.json`, `rollback-verify-v5.json` |
+
+## 6회 — TASK-03 재적용 보류
+
+- 대상은 `handoff-task03.md` 4판(`93cddf3`)과 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489`다. AT-HTR-43은 검증 4회의 판정을 재사용했다.
+- 9(1) 사전 확인은 종료 0이었다. 시스템 데이터 볼륨 가용 84.24 GiB, Q 작업 트리 변경 없음, 기존 `7617b0d` 공용 RELEASE·링크 6개·영수증 일치, 게이트웨이와 메일 신호 실행, 턴·작업 0을 확인했다. 기존 텔레그램 설정 키는 없고 20261125 백업은 존재했다. 20261126 백업 경로는 비어 있었다. 원본 자료와 설정 파일의 해시·권한은 읽기 전용 사전 기록에 남겼다.
+- 9(2)의 5회 목록 SHA-256 대조 기준을 확인할 수 없어 멈췄다. 5회 조립 때 파일 목록 SHA-256을 기록하지 않았다. `release-v5.txt`에는 조립 성공 표식만 있고 `release-import-v5.txt`와 `release-active-runtime-v5.json`에도 파일 목록이나 그 SHA-256이 없다.
+- 보완 확인으로 Q Git 객체와 조립 스크립트의 복사 대상을 사용해 기준 목록을 계산했다. 보존 조립본에서 기대한 51개 파일(합성 `RELEASE` 포함)의 바이트는 전부 일치했다. 비교 집합 SHA-256은 `bec08d5c60e9eac48243fe6da42fb7a48bfa1b489143379668ebe2df2bfed901`이다. 전체 파일 집합 대조는 추가 파일 21개로 종료 1이었다. 추가 파일은 전부 `__pycache__` 아래의 `.pyc`였다. `RELEASE`는 Q 전체 해시와 같았고 `telegram*.py` 0개, 운영 런타임의 조립본 import와 `check_requirements()`는 종료 0이었다. 새로 계산한 비교값은 5회 당시의 기록을 대체하지 않는다.
+- 서비스 내림 직전의 24시간 오류 기준선 수집과 9(3)~(9)는 미실행이다. 조립본, 서비스, 운영 설정, 원본 자료, 두 백업 경로에는 쓰지 않았다. 이전 운영 릴리스가 계속 사용 중이다. 롤백·M1·푸시는 미실행이다.
+- 계획 담당이 Q Git 객체와 보존 조립본의 파일 대조를 재사용의 기준으로 인정할지, 추가 Python 캐시를 어떻게 판정할지 정해야 한다. 이후 재개 시 운영 유휴 상태와 오류 기준선을 다시 측정한다.
+
+| 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| 9(1) 디스크·Git·설치 링크와 영수증·서비스·유휴 사전 확인 | 종료 0. 일반 config get은 키 없음 종료 1 | `.build/telegram-remove/task03/preflight-v6.json` |
+| Q 기대 파일과 보존 조립본 파일 집합 대조 | 종료 1. 기대 파일 51개 일치, 추가 21개 | `.build/telegram-remove/task03/release-integrity-v6.json` |
+| 조립본 런타임 import·추가 파일 분류와 5회 기록 확인 | 종료 0. 추가 파일 21개 모두 Python 캐시, 5회 목록 SHA-256 없음 | `.build/telegram-remove/task03/release-evidence-v6.json` |
