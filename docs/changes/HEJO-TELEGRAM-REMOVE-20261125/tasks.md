@@ -12,4 +12,4 @@
 ## 지적·결정 기록
 
 - 2026-11-25 브레인스토밍 결정: [brainstorm.md](brainstorm.md).
-- 계획 검증 1회차 BLOCKED(PR-01~06 모두 수용) → 2판, 2회차 BLOCKED(R2-01~03 모두 수용) → 3판: [plan-review.md](plan-review.md).
+- 계획 검증 1회차 BLOCKED(PR-01~06 모두 수용) → 2판, 2회차 BLOCKED(R2-01~03 모두 수용) → 3판, 3회차 APPROVED: [plan-review.md](plan-review.md).

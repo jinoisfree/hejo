@@ -26,3 +26,8 @@
 | R2-01 | 차단 | 수용 | [확인] 공개 `app/Sources/GateClient.swift` 247행이 `welcome`마다 `telegram.query()`와 `discord.query()`를 둘 다 호출, `DiscordState.swift` 61행 `query()` = `discord` 요청. 2판의 "기록 외 요청 0"은 디스코드 조회까지 없애라는 뜻이 되어 REQ-04 무회귀와 충돌 | AT-HTR-22를 텔레그램 0 + 디스코드 조회 연결당 정확히 1(관측은 기록 적재 완료까지)로 분리, `history_baseline.py` 대역은 `discord`만 응답·단언. design 1·2절, spec REQ-03 본문·AC-03, handoff 2번 |
 | R2-02 | 차단 | 수용 | [확인] 공개 `scripts/test.sh`는 `set -eu`로 pytest 뒤 다른 검사를 잇는다. 2판 (c)는 실패 집합만 비교해 수집 오류·중단에서 빈 집합이 참이 된다 | AT-HTR-32 (c)를 pytest 별도 실행(`--junitxml`, 기준선·변경 후)과 (c1) 완료 조건(종료 0·1만, junit errors 0, 수집 > 0) (c2) 수집 노드 = 기준선 − 허용 삭제 + 새 노드 (c3) 실패 ⊆ 기준선 (c4) 새 건너뜀 0으로 바꾸고, gateway_delivery·앱 시험은 각각 따로 종료 코드 기록 |
 | R2-03 | 권고 | 수용 | [확인] design 2절 표에 `invalid_frame`이 남음 | `unexpected_frame`(ref 일치, 연결 유지)로 통일 |
+
+## 3회차 (2026-11-25) — APPROVED
+
+- 대상: 계획 3판(커밋 `cd3428b`), planHash `784836e5c3d48cefe3eb1d033c6966f82cb2910601cf872246368d70ed033429`.
+- 판정: APPROVED, 지적 0. 계획은 3판 그대로 유지한다(교차 모델 사전 검토 통과 — G3 충족).
