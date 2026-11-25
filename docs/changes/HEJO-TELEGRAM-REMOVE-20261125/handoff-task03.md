@@ -1,4 +1,4 @@
-# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (2판, 2026-11-26 — 검증 3회 반영: 리허설 명령 형식, config.yaml 바이트 백업)
+# 설계 인계: HEJO-TELEGRAM-REMOVE / TASK-03 서버 적용 (3판, 2026-11-26 — 검증 3회: 리허설 명령 형식·config.yaml 바이트 백업, 검증 4회: 운영 홈 무쓰기 판정 대상 한정·AT-HTR-43 통과)
 
 절차 원본: [design.md](design.md) 4절(0~10, [롤백]). 설치·내림·올림 방법의 선례: [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md)
 9(1)(3)(4b)(5)·[롤백], [handoff-task05.md](../HEJO-DISCORD-20261124/handoff-task05.md) 9(4), 원본 [HEJO-HISTORY-OPS handoff-task03.md](../HEJO-HISTORY-OPS-20261125/handoff-task03.md)
@@ -35,7 +35,12 @@
          HERMES_HOME=<임시> "$V" -I -c "$S" config get|set|unset platforms.telegram.enabled [false]
        첫 실행은 임시 루트 안에 의존성을 준비한다(임시 홈 안의 installs/·cache/만 생김, 시간이 걸릴 수 있음). 검증 담당 실측:
        get(키 없음) = 종료 1·"Config key not set", set false = 종료 0, get = "false" 종료 0, unset = 종료 0, 다시 get = 종료 1.
-       리허설 전후 `find ~/.hermes -maxdepth 3 -newermt <시작 시각>`(logs·sessions·shared 제외) 결과가 비어 있어야 한다(운영 홈 쓰기 0).
+       운영 홈 무쓰기 판정(3판): 돌고 있는 게이트웨이·cron이 ~/.hermes 아래(state.db·cron/·profiles/·cache/ 등)를 계속 쓰므로
+       홈 전체 find로는 주체를 가를 수 없다(검증 4회 실측). 잘못 향한 hermes 명령이 쓸 수 있는 경로만 전후 비교한다:
+       ~/.hermes/config.yaml(sha256·mtime), ~/.hermes/installs/ 아래 전체(`find -newermt <시작>` 0건), ~/.hermes/hejo/telegram.json·
+       ~/.hermes/shared/hejo/telegram/ 아래 파일(sha256·mtime), ~/.hermes/hejo/backups/telegram-remove-20261125 없음.
+       ** AT-HTR-43은 검증 4회에서 통과로 판정했다(rehearsal-v2-confirm.json 기능 결과 + 위 대상 경로가 리허설 구간 08:39~08:44에
+       바뀌지 않음을 검증 담당이 확인). 다시 실행하지 않고 9(1)부터 진행한다. **
        운영 단계 (1)(5)와 [롤백]은 운영 홈이므로 평소 `hermes config …`를 그대로 쓴다(HERMES_HOME 지정 없음).
    (1) 사전 기록(읽기만): 시스템 데이터 볼륨 여유 `df -h /System/Volumes/Data` ≥ 20 GiB(미만이면 멈춤 — HEJO-DISCORD-SECTIONS
        TASK-03이 디스크 부족으로 롤백된 전례). Q worktree HEAD = Q·트리 깨끗. 설치 링크 6개(루트 + 프로필 5개 plugins/hejo)
