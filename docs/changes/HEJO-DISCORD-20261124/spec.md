@@ -1,6 +1,6 @@
 # HEJO-DISCORD 명세: hejo의 보조 창으로 디스코드 포럼 서버 잇기
 
-- 상태: 초안 2판(2026-11-24, 계획 검증 1회차 PR-01~05 반영 — [plan-review.md](plan-review.md)). 1판은 1회차 BLOCKED. 기준 커밋: [handoff.md](handoff.md) 0번.
+- 상태: **적용**(운영 2026-11-25, 운영판 릴리스 `8287d8a50c83-discord` — TASK-03b, 실물 M1~M10·M6b 통과). 이전: 초안 2판(2026-11-24, 계획 검증 1회차 PR-01~05 반영 — [plan-review.md](plan-review.md)). 1판은 1회차 BLOCKED. 기준 커밋: [handoff.md](handoff.md) 0번.
 - 근간: [ARCHITECTURE.md](../../ARCHITECTURE.md). 결정 요약: [brainstorm.md](brainstorm.md). 구조: [design.md](design.md). 수락 시험: [HEJO-DISCORD.md](../../../tests/acceptance/HEJO-DISCORD.md). 앞선 작업(같은 틀): [HEJO-TELEGRAM spec](../HEJO-TELEGRAM-20261122/spec.md).
 - 작업 유형: 신규 기능. 위험도: 고위험(공통 4절 — 인증·권한: 짝짓기가 사장을 정함, 운영 게이트웨이에 새 플랫폼 연결, 오배송·중복 기록은 데이터 무결성).
 

@@ -4,8 +4,8 @@
 |---|---|---|---|---|---|
 | TASK-01 | REQ-HD-01~07, NFR-HD-01~05 / AT-HD-01~17·20~45(43개) | 문: `gate/discord.py`(새), `gate/__init__.py`(공장 등록), `gate/adapter.py`(디스코드 다리 생성·종료·`_record`·`send_typing`·`stop_typing` 깨우기; `claims_external`은 바꾸지 않음), `gate/rooms.py`(`room_command`의 텔레그램 알림 옆에 디스코드 알림 한 곳 — 검증 1회 V-1), `gate/server.py`(프레임 넘기기), `schemas/hejo-wire-v1.json`(프레임 6종·기능 `discord`), `gate/README.md`(운용 안내), `tests/acceptance/test_discord.py`(명세를 코드로), 필요한 `gate/tests/` | 없음 | 고위험 · 수준 2(대역), 정착 측정 3 | 검증 완료(verdict 4회, 커밋 `3b9da3d`) |
 | TASK-02 | REQ-HD-08 / AT-HD-50~53 | 앱: `app/Sources/DiscordState.swift`(새), `SettingsPages.swift`(디스코드 구역), `PetSettingsWindow.swift`(구역 속성·"연결과 동기화" 페이지 배치 — 검증 1회 V-2), `GateClient.swift`(기능·프레임 넘기기), `AppDelegate.swift`·`ConversationController.swift`(구역 연결·갱신), `app/Tests/`(새 디스코드 시험, 그리고 `TelegramTests.swift`의 `features` 정확 비교를 `["rooms","telegram","discord"]`로 갱신 — 검증 1회 V-3) | 프레임 계약은 spec·schema 기준(TASK-01과 파일 겹침 없음, 순서는 TASK-01 뒤 권장) | 일반 · 수준 1~2 | 검증 완료(verdict 4회, 커밋 `3b9da3d`) |
-| TASK-03a | REQ-HD-09.AC-04 / AT-HD-60~63 | 운영판 이식: 현재 공용 릴리스 커밋 C2 `6f4c4b8`(Google 연결·텔레그램 댓글·기록 전송 포함 운영판, D-04로 `632d090`에서 변경) 위에 디스코드 검증본(`f6ec800` + `3b9da3d` F-1)을 옮긴 커밋, 전체 시험·Google 호환 검사·임시 위치 릴리스 조립, 운영판 설치 경로 읽기 조사. 운영 쓰기 없음 | TASK-01·02 검증 완료 | 고위험 · 수준 3 | 인계 3판([handoff-task03.md](handoff-task03.md)). 구 기준 이식 `582067b`은 보류·증거만 |
-| TASK-03b | REQ-HD-09.AC-01~03 / AT-HD-64, M1~M10·M6b | 서버 적용(닫힘 운영): 적용 전 기록·복원 절차(design 10절), 03a 커밋으로 새 불변 공용 릴리스 → 설치 홈 전환, 게이트웨이 재시작(discord.py는 Hermes 자동 설치), 로그 확인, 사장 실물 확인 | TASK-03a 검증 완료, 사장 준비(봇·서버·커뮤니티·초대·토큰) | 고위험 · 수준 3~4 | 인계([handoff-task03b.md](handoff-task03b.md)) — 03a 검증 2회 완료, 사장 준비 완료(2026-11-25) |
+| TASK-03a | REQ-HD-09.AC-04 / AT-HD-60~63 | 운영판 이식: 현재 공용 릴리스 커밋 C2 `6f4c4b8`(Google 연결·텔레그램 댓글·기록 전송 포함 운영판, D-04로 `632d090`에서 변경) 위에 디스코드 검증본(`f6ec800` + `3b9da3d` F-1)을 옮긴 커밋, 전체 시험·Google 호환 검사·임시 위치 릴리스 조립, 운영판 설치 경로 읽기 조사. 운영 쓰기 없음 | TASK-01·02 검증 완료 | 고위험 · 수준 3 | 검증 완료(P `8287d8a`, verdict 2회). 구 기준 이식 `582067b`은 증거만 |
+| TASK-03b | REQ-HD-09.AC-01~03 / AT-HD-64, M1~M10·M6b | 서버 적용(닫힘 운영): 적용 전 기록·복원 절차(design 10절), 03a 커밋으로 새 불변 공용 릴리스 → 설치 홈 전환, 게이트웨이 재시작(discord.py는 Hermes 자동 설치), 로그 확인, 사장 실물 확인 | TASK-03a 검증 완료, 사장 준비(봇·서버·커뮤니티·초대·토큰) | 고위험 · 수준 3~4 | **운영 적용 완료**(2026-11-25, 릴리스 `8287d8a50c83-discord`, 실물 M1~M10·M6b 통과 — [verdict 4회](../ca0a8db5-9a01-4107-a5eb-58a76ef0bf7b/verdict.md)) |
 
 병렬 갈래: 없음(갈래 3개 미만: 코드 갈래는 TASK-01 문·TASK-02 앱 둘뿐이고 TASK-03은 둘에 의존).
 
@@ -28,3 +28,10 @@
 
 - 0.2.8 앱이 운영 문에 없는 기록 전송을 요구해 서버·맥북 hejo가 빈 화면이다([HEJO-HISTORY-OPS](../HEJO-HISTORY-OPS-20261125/spec.md)). 사장 결정: 그 작업을 먼저 한다.
 - 영향: TASK-03a는 착수하지 않는다. 이식 기준은 `632d090`이 아니라 HEJO-HISTORY-OPS TASK-01의 운영판 커밋 C2(검증 뒤)로 바뀌며, 그때 handoff-task03.md의 기준·AT-HD-60 비교 기준을 계획 담당이 갱신한다.
+
+## 후속 후보와 기술 부채 (2026-11-25, TASK-03 운영 적용 뒤)
+
+- F-03b-2 채널 생성 속도 제한: Hermes 디스코드 어댑터가 슬래시 명령 동기화 동안 `max_ratelimit_timeout=30`을 걸고, discord.py 버킷은 생성 때 값을 유지한다. 첫 연결 직후 짝짓기·켜기 때 채널 생성이 `RateLimited`로 모두 실패했고, 자동 재시도가 없어 게이트웨이 재시작으로 풀었다. 수정 방향: `sync_channels`가 `RateLimited`·429를 받으면 `retry_after`만큼 기다린 뒤 이어 만들고, 실패 뒤 지연 재동기화를 예약한다.
+- F-03b-3 제목 없는 새 글(사장 요청): 디스코드 포럼은 새 글에 제목이 필수다(디스코드 정책). 원하면 일반 채널 + 자동 스레드 방식을 별도 브레인스토밍한다(design 대안표에서 휴대폰 목록 문제로 기각한 안).
+- TD-03a-1 앱 AT-UC-32(운영판 줄), TD-03a-2 전체 pytest의 Google 시험 순서 의존과 환경 공통 실패 8개 — [verdict 2회](../ca0a8db5-9a01-4107-a5eb-58a76ef0bf7b/verdict.md).
+- 세 줄 갈라짐(개발 main·공개 main·운영판) — D-03의 별도 작업.

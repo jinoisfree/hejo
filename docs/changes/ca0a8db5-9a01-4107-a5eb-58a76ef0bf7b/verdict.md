@@ -53,3 +53,14 @@
 
 - V-03b-1 **해소**. 계획 담당이 게이트웨이 로그를 읽어 확인했다(수준 3): `[Discord] Connected as` 봇 로그인, `[Discord] Wired native handlers from plugin 'hejo'`, `✓ discord connected`. hejo(루트·프로필 5개)·slack·photon·telegram도 모두 연결됐다. 21:52 이후 `gateway.error.log`에는 텔레그램 연결 경고 2줄만 있고 ERROR·Traceback은 없다. capabilities는 history-v1, 링크는 P 릴리스 그대로다.
 - AT-HD-64 서버 쪽 항목 충족. 남은 것은 사장 실물 M1~M10·M6b다(짝짓기부터).
+
+## 검증 판정: HEJO-DISCORD TASK-03 (작업 ca0a8db5) — 검증 4회 최종 (2026-11-25)
+
+1. 판정: **완료**. 원래 목표인 "디스코드 채팅방을 hejo와 같게"를 충족했다. 포럼 채널 11개가 hejo 방 11개와 대응하고(`channels.json`), 양방향 글·첨부·이름 바꾸기·보관이 실물에서 동작한다.
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex). 실물은 사장(안드로이드).
+3. 설계 적합성(4.2): 충족. 채널은 손으로 만들지 않았고, 짝짓기·켜기 뒤 문이 만들었다(D-03 결정과 remember 준수). 닫힘 운영도 확인했다 — 게이트웨이 로그의 Hermes 경고 "Discord messages are being denied because no allowlist is configured"는 설계 2절의 닫힘 기본값이다. M10에서 Hermes 답은 0이었다.
+4. 직접 확인한 것(계획 담당): 짝짓기 금고 `hejo/discord.json`이 있고, `settings.json`은 `{enabled: true}`, `channels.json`은 채널 11개·closed 0이다. 22:00 재시작 뒤 슬래시 동기화를 건너뛰었고(로그), 채널 생성 실패는 0이다. 기록장에 디스코드 사장 글(`client_msg_id` `discord:` 접두)이 13:13~13:21Z에 기록됐고, 그 시간대 스레드 삭제는 0이다(M6b 오해 확인).
+5. 실물(수준 4, 사장 보고): M1 짝짓기, M2 채널 생성(속도 제한 해소 뒤), M3~M6, M6b(사장 정정: 정상), M7~M10 모두 통과.
+6. 지적과 처분: V-03b-1(토큰) 해소. F-03b-2(RateLimited 대기·재시도 없음)는 운영 중 우회(재시작)로 해소했고, 코드 수정은 후속 작업. F-03b-3(제목 필수)은 디스코드 정책이며, 대안은 후속 브레인스토밍. TD-03a-1·2는 기술 부채.
+7. 미검증 범위: 디스코드 실제 첨부 한도(M7은 보수 상수 확인만), 장기 운영 중 재시작 뒤 슬래시 동기화 창과 방 추가가 겹칠 때(F-03b-2).
+8. 푸시: 불필요. 운영 설치는 로컬 커밋 P로 조립했고, 공개 main에는 디스코드가 이미 있다. 개발 main 문서 커밋은 로컬 계획 기록이다.
