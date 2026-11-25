@@ -40,5 +40,5 @@
 - 현재 코드·계약·명세가 base_commit과 호환되는가: `github/main`이 `c22e677`임을 읽기로 확인. 인용 행 번호는 그 커밋 기준.
 - G1: spec 요구·범위·제외, 미확정 없음(제안 표시만).
 - G2: design 1~4절에 칸·경로 근거·판정.
-- G3: AC ↔ AT-OP 연결(수락 시험 문서). 독립 검토는 계획 검증 2회차 대기(1회차 처리: plan-review.md).
+- G3: AC ↔ AT-OP 연결(수락 시험 문서). 독립 검토는 계획 검증 2회차 통과(APPROVED, 기록 plan-review.md).
 - G4: 일반, 증거 3, REQ→AC→시험→TASK(tasks.md), 기준 커밋 고정.
