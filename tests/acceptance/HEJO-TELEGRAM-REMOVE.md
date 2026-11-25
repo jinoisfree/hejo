@@ -1,4 +1,4 @@
-# HEJO-TELEGRAM-REMOVE 수락 시험 — 2판(계획 검증 1회차 반영)
+# HEJO-TELEGRAM-REMOVE 수락 시험 — 3판(계획 검증 2회차 반영)
 
 - 원본 요구: [spec.md](../../docs/changes/HEJO-TELEGRAM-REMOVE-20261125/spec.md). 상태: 모두 "명세 완료 · 코드 미작성 · 미실행 · 미검토".
 - 코드는 구현 담당이 공개판·운영판 worktree에 옮긴다. 자동 시험은 `tests/acceptance/test_telegram_remove.py`(문)와 `app/Tests/`(앱, 기존 `DiscordTests.swift`에 더하거나 새 파일 — `TestMain.swift` 등록)에 둔다. 기대값·합격 기준을 바꾸지 않는다. 바꿔야 한다고 판단되면 멈추고 보고한다.
@@ -24,7 +24,7 @@
 |---|---|---|---|
 | AT-HTR-20 | 03.AC-01 | `GateClient.features` | `== ["rooms","discord"]` 정확 비교 |
 | AT-HTR-21 | 03.AC-02 | 설정 창 생성 | "연결과 동기화" 페이지에 `discordSection`이 붙어 있음. 창 속성·하위 뷰에 텔레그램 구역 없음(타입 `TelegramSettingsSection` 정의 자체가 없어 빌드로 확인), 소스에 `TelegramState` 정의 0, SwiftUI import 0(이 작업이 건드린 파일) |
-| AT-HTR-22 | 03.AC-03 | 앱 대역 게이트(기존 파이썬 픽스처)로 연결 → 첫 기록 적재까지 | 앱이 보낸 프레임 종류에 `telegram`으로 시작하는 것 0. `gate/tests/history_baseline.py`는 기록 외 요청 수 0을 확인하도록 갱신 |
+| AT-HTR-22 | 03.AC-03 | 앱 대역 게이트(기존 파이썬 픽스처)로 연결 → 첫 기록 적재까지 | (텔레그램 0) 앱이 보낸 프레임 종류에 `telegram`으로 시작하는 것 0. (디스코드 보존) 각 `welcome` 뒤 `discord` 조회 프레임 정확히 1개를 보내고, 대역이 `discord_status`로 응답한 뒤에도 기록 적재가 끝까지 진행(관측은 첫 기록 적재 완료까지, 조회 전에 끝내지 않음). `gate/tests/history_baseline.py`의 대역은 기록 외 요청 종류가 `discord`뿐이고 연결당 1건임을 단언하도록 갱신(조회 제거 금지) |
 
 ## 디스코드 개정(HEJO-DISCORD.md에 그대로 반영)
 
@@ -47,7 +47,7 @@
 |---|---|---|
 | AT-HTR-30 | 삭제: `tests/acceptance/test_telegram.py`, `HEJO-TELEGRAM.md`, `app/Tests/TelegramTests.swift`(+`TestMain.swift` 등록), `gate/tests/telegram_settling.py`, `evidence/HEJO-TELEGRAM/`, 운영판은 `gate/tests/test_telegram_comments.py` 추가 | 파일 없음 |
 | AT-HTR-31 | `test_slack_move_gate.py` 안내판 해시 | AT-HTR-04를 통과한 새 파일의 sha256으로 갱신, 주석 한 줄 "HEJO-TELEGRAM-REMOVE removed the HEJO-TELEGRAM definitions only". `HEJO-SLACK-MOVE.md` AT-SM-02 해시 이력에 같은 내용 추가 |
-| AT-HTR-32 | 합격 판정(재량 없음) | 아래 (a)~(e)가 모두 참이어야 합격. (a) 필수 통과(실패·건너뜀 0): `tests/acceptance/test_telegram_remove.py`, `tests/acceptance/test_discord.py`, `tests/acceptance/test_slack_move_gate.py`, `gate/tests/test_delivery_parity.py`, `"$HEJO_PYTHON" -m gate.tests.gateway_delivery` 종료 0, `gate/tests/history_baseline.py`는 실제 앱 바이너리가 필요한 수동 측정 스크립트라 import 종료 0(`-c 'import gate.tests.history_baseline'`)만 필수, 앱 `bash app/scripts/build.sh`와 `bash app/scripts/test.sh` 각각 종료 0(공개판 기준선에서 이미 실패하면 고치기 전에 멈추고 보고). (b) 런타임 Python `scripts/scan_private.py` 종료 0. (c) 전체 `bash scripts/test.sh`: 실패 시험 노드 ID 집합 ⊆ 기준선(같은 worktree 시작 커밋에서 고치기 전 실행) 실패 집합. 허용되는 기존 실패는 노드 ID가 기준선에 그대로 있고, 이 작업이 바꾸거나 지운 파일에 속하지 않으며, (a) 목록에 없는 것뿐. 새 실패 1개 = 불합격. 지운 텔레그램 시험은 비교에서 뺀다. (d) 운영판 추가: `install/check_google_compat.py --component hejo --target <트리> --validate-build` 종료 0, 임시 위치 조립 종료 0·조립본에 `telegram*.py` 0. (e) 운영판 앱: 기준선에서 `app/scripts/build.sh`가 종료 0이면 (a)의 앱 항목이 필수. 기준선에서 이미 실패하면 운영판 REQ-HTR-03(AT-HTR-20~22)은 "미검증(운영판 앱은 배포되지 않음 — 릴리스에 app/ 없음)"으로 기록하고, 대신 AT-HTR-02 소스 검사만 필수. 이 경우도 TASK-03을 막지 않는다(서버 설치물은 gate·install·schemas·hub·config) |
+| AT-HTR-32 | 합격 판정(재량 없음) | 아래 (a)~(e)가 모두 참이어야 합격. (a) 필수 통과(실패·건너뜀 0): `tests/acceptance/test_telegram_remove.py`, `tests/acceptance/test_discord.py`, `tests/acceptance/test_slack_move_gate.py`, `gate/tests/test_delivery_parity.py`, `"$HEJO_PYTHON" -m gate.tests.gateway_delivery` 종료 0, `gate/tests/history_baseline.py`는 실제 앱 바이너리가 필요한 수동 측정 스크립트라 import 종료 0(`-c 'import gate.tests.history_baseline'`)만 필수, 앱 `bash app/scripts/build.sh`와 `bash app/scripts/test.sh` 각각 종료 0(공개판 기준선에서 이미 실패하면 고치기 전에 멈추고 보고). (b) 런타임 Python `scripts/scan_private.py` 종료 0. (c) 전체 실행: `scripts/test.sh`는 `set -e`라 pytest가 멈추면 뒤 검사가 돌지 않으므로, 기준선(같은 worktree 시작 커밋, 고치기 전)과 변경 후 각각 같은 환경에서 `"$HEJO_PYTHON" -m pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider -rA --junitxml=<증거>/pytest-<baseline|after>.xml`을 따로 실행하고, 이어서 `-m gate.tests.gateway_delivery`, `bash app/scripts/test.sh`를 각각 실행해 종료 코드를 따로 기록한다. 판정: (c1) 두 pytest 실행 모두 끝까지 완료 — 종료 코드 0 또는 1만 허용(2 중단·3 내부 오류·4 사용법·5 수집 0 = 불합격), junit의 `errors` 0(수집·설정 오류 없음), 수집 수 > 0. 기준선에서 c1이 깨지면 고치기 전에 멈추고 보고. (c2) 수집 노드 ID: 변경 후 집합 = 기준선 집합 − 허용 삭제(AT-HTR-30 삭제 파일의 노드, `test_at_hd_34_*`) + 새 노드(`test_telegram_remove.py`, 앱 시험 추가분). 그 밖의 누락 1개 = 불합격. (c3) 실패 노드 ID ⊆ 기준선 실패 집합이고, 허용 기존 실패는 이 작업이 바꾸거나 지운 파일에 속하지 않으며 (a) 목록에 없는 것뿐. (c4) 건너뜀 노드 ID ⊆ 기준선 건너뜀 집합(새 건너뜀 0). 새 실패 1개 = 불합격. (d) 운영판 추가: `install/check_google_compat.py --component hejo --target <트리> --validate-build` 종료 0, 임시 위치 조립 종료 0·조립본에 `telegram*.py` 0. (e) 운영판 앱: 기준선에서 `app/scripts/build.sh`가 종료 0이면 (a)의 앱 항목이 필수. 기준선에서 이미 실패하면 운영판 REQ-HTR-03(AT-HTR-20~22)은 "미검증(운영판 앱은 배포되지 않음 — 릴리스에 app/ 없음)"으로 기록하고, 대신 AT-HTR-02 소스 검사만 필수. 이 경우도 TASK-03을 막지 않는다(서버 설치물은 gate·install·schemas·hub·config) |
 
 ## 서버(TASK-03, 증거 3·4)
 

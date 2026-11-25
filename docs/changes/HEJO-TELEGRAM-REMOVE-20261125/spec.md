@@ -1,4 +1,4 @@
-# HEJO-TELEGRAM-REMOVE 명세 — 2판 (계획 검증 1회차 반영)
+# HEJO-TELEGRAM-REMOVE 명세 — 3판 (계획 검증 2회차 반영)
 
 - 기준: 공개 main `c22e6774604398f84351d69dd926ba3510d31aa2`, 운영판(서버 공용 릴리스) `7617b0d76dd3f21765e27d9a7f87e3454afdbac1`, 계획 문서 기준 개발 main `22574829b46ff504fd1b9ac08a44a3f71e3a2e6e`.
 - 결정 원본: [brainstorm.md](brainstorm.md). 위험도: 고위험(운영 설정·데이터 삭제), 코드 갈래는 일반.
@@ -24,8 +24,8 @@
   - AC-01(정상) 등록 공장 목록. AC-02(정상) 텔레그램 이름 잔존 검사 허용 목록 외 0. AC-03(경계) 옛 `telegram.json`·`shared/hejo/telegram/`이 있는 홈에서 문을 켜도 그 경로에 대한 열기·목록·상태 조회 0회, 바이트·mtime 불변, 정상 기동한다.
 - **REQ-HTR-02 안내판에서 텔레그램 프레임 제거, 옛 앱 연결 유지.** `hejo-wire-v1.json`에 `telegram*` 정의·참조가 없다. 옛 앱이 보내는 `{"type":"telegram"}`류 프레임은 기존 "제거된 기능 프레임" 계약대로 `error`(`code:"unexpected_frame"`, `ref` = 보낸 `id`)를 받고 연결은 유지된다(두 기준판 `gate/server.py` 600~604행: 등록 안 된 종류는 스키마 검사 전에 `unexpected_frame`). `hello.features`에 `telegram`이 있어도 연결된다.
   - AC-01(정상) 스키마 검사. AC-02(실패) 옛 앱이 보내던 프레임 4종(`telegram`·`telegram_pair`·`telegram_unpair`·`telegram_save`) 각각 → `unexpected_frame`(ref 일치), 같은 연결에서 이어서 보낸 `discord` 상태 조회가 `discord_status`로 성공. AC-03(경계) `features:["rooms","telegram","discord"]` 짝짓기·연결 성공.
-- **REQ-HTR-03 앱에 텔레그램 없음.** `GateClient.features == ["rooms","discord"]`. "연결과 동기화" 페이지에 디스코드 구역이 있고 텔레그램 구역이 없다. `TelegramState`·`TelegramSettingsSection` 정의 0. 연결 때 앱이 `telegram` 프레임을 보내지 않는다. AppKit 유지.
-  - AC-01 기능 목록, AC-02 설정 페이지 구성, AC-03 연결 때 보낸 프레임 종류.
+- **REQ-HTR-03 앱에 텔레그램 없음.** `GateClient.features == ["rooms","discord"]`. "연결과 동기화" 페이지에 디스코드 구역이 있고 텔레그램 구역이 없다. `TelegramState`·`TelegramSettingsSection` 정의 0. 연결 때 앱이 `telegram` 프레임을 보내지 않고, 기존 `discord` 상태 조회(연결당 1건)는 그대로 보낸다. AppKit 유지.
+  - AC-01 기능 목록, AC-02 설정 페이지 구성, AC-03 연결 때 보낸 프레임 종류(텔레그램 0, 디스코드 조회 1).
 - **REQ-HTR-04 디스코드 무변경.** 디스코드 수락 시험이 텔레그램 공존 기대만 빠진 채 모두 통과한다. 제거하는 시험은 AT-HD-34·AT-HD-44 둘뿐이다.
   - AC-01 개정된 `test_discord.py` 전체 통과. AC-02 기록장 레코드 종류 불변.
 - **REQ-HTR-05 문서.** `gate/README.md`·`README.md`에 텔레그램 운용·설치 안내가 없고 디스코드 안내([docs/discord-setup.md](../../discord-setup.md))로 이어진다. `evidence/HEJO-TELEGRAM/`·`tests/acceptance/HEJO-TELEGRAM.md` 삭제. 개인값 검사 통과.

@@ -2,11 +2,12 @@
 [설계 인계: HEJO-TELEGRAM-REMOVE TASK-01·02 / 공개판·운영판에서 텔레그램 제거]
 0. 기준: 공개 main c22e6774604398f84351d69dd926ba3510d31aa2 / 운영판 7617b0d76dd3f21765e27d9a7f87e3454afdbac1 /
    계획 문서 개발 main(이 문서가 든 커밋) / spec·design 1판 / 2026-11-25 / 사장 결정 승인(brainstorm.md), 계획 검증 대기 /
-   교차 모델(연합개발 + 계획 검증), 2판(계획 검증 1회차 반영)
+   교차 모델(연합개발 + 계획 검증), 3판(계획 검증 2회차 반영)
 1. 공식 문서: spec.md, design.md, tasks.md(이 폴더), 수락 시험 tests/acceptance/HEJO-TELEGRAM-REMOVE.md(개발 main),
    근간 docs/ARCHITECTURE.md, 선례 docs/changes/HEJO-DISCORD-20261124/handoff-task05.md 9(1)~(3)(두 줄 적용·시험 환경).
 2. 요구와 수락 기준: REQ-HTR-01~06·08. 정상 = 문·앱·안내판에 텔레그램 없음, 디스코드 무변경. 핵심 실패 = 옛 앱의
    telegram 프레임은 unexpected_frame 오류(ref 일치)만 받고 같은 연결에서 디스코드 조회 성공(AT-HTR-05·06).
+   앱은 연결마다 discord 조회 1건을 그대로 보낸다(AT-HTR-22 — 조회 제거 금지).
 3. 유지할 계약: 디스코드 프레임·동작 전부, 기록장 레코드 종류, hello.features 자유 문자열, gate/buttons.py의
    Hermes 번역 키 platform.telegram.*(유지 — design 2절), 운영판의 기록 전송·Google 호환 설치·hejo-install.
 4. 변경 후 흐름: 문은 discord 처리기와 hejo 플랫폼만 등록하고, 앱은 디스코드 구역만 그린다. 텔레그램 저장 위치는
@@ -14,7 +15,7 @@
 5. 기존 경로 판정: design 2절 표(제거·유지·갱신). 공존 없음.
 6. 위험도: 일반(여러 모듈·되돌릴 수 있는 계약 축소, 운영 쓰기 없음). 필요 증거: 1(빌드)·2(대역 시험), 운영판 조립 3.
    서버 적용(고위험)은 TASK-03 별도 인계.
-7. 변경 성격: 의미 변경(기능 제거). 비교·합격: AT-HTR-32 (a)~(e) 판정 규칙(필수 통과 목록, 허용 기존 실패 = 기준선 노드 ID 부분집합,
+7. 변경 성격: 의미 변경(기능 제거). 비교·합격: AT-HTR-32 (a)~(e) 판정 규칙(필수 통과 목록, pytest 완료·수집 노드 비교·새 건너뜀 0, 허용 기존 실패 = 기준선 노드 ID 부분집합,
    운영판 앱 기준선 실패 시 미검증 처리). 재량 판정 금지.
 8. 수락 시험: tests/acceptance/HEJO-TELEGRAM-REMOVE.md AT-HTR-01~08·20~22·30~32와 "디스코드 개정" 표.
    명세 완료 · 코드 미작성 · 미실행 · 미검토. 구현 담당이 코드로 옮기고(기대값 변경 금지) 이 md 파일도 두 worktree에 복사한다.

@@ -1,4 +1,4 @@
-# HEJO-TELEGRAM-REMOVE 설계 — 2판 (계획 검증 1회차 반영)
+# HEJO-TELEGRAM-REMOVE 설계 — 3판 (계획 검증 2회차 반영)
 
 칸: 새 칸 없음. 근간 [ARCHITECTURE.md](../../ARCHITECTURE.md)의 기존 칸(문·관제 화면·안내판·사장 금고·공용 창고·사장 지시서)에서 텔레그램 항목을 지운다. 쓰기 주체·수명은 그대로다. 변경 성격: 의미 변경(기능 제거). 비교 방법: 디스코드·기존 시험 무회귀 + 제거 검사.
 
@@ -13,7 +13,7 @@
   - 문: `gate/__init__.py` 30~31행(공장 등록), `gate/adapter.py` 51·123~124·137~138·153(`claims_external`)·180~181·221~222·811~812·839~842행, `gate/server.py` 479~480행(프레임 넘기기), `gate/rooms.py` 53행(`bridge` 알림).
   - 앱: `app/Sources/TelegramState.swift`, `SettingsPages.swift` 42~(구역), `PetSettingsWindow.swift` 7·114행, `AppDelegate.swift` 77·345·370행, `ConversationController.swift` 417행, `GateClient.swift` 24~25·101·137·193~195행.
   - 안내판: `schemas/hejo-wire-v1.json` 정의 `telegram`·`telegram_pair`·`telegram_unpair`·`telegram_save`·`telegram_status`·`telegram_code`와 그 `$ref` 82~94행 부근.
-  - 시험: `tests/acceptance/test_telegram.py`·`HEJO-TELEGRAM.md`, `app/Tests/TelegramTests.swift`(+`TestMain.swift` 등록), `gate/tests/telegram_settling.py`, `gate/tests/history_baseline.py` 90~97행(앱의 유일한 기록 외 요청을 텔레그램 조회로 가정), `test_discord.py` 251·671~689행, `test_slack_move_gate.py` 60~63행(안내판 해시 고정), 앱 대역 파이썬 픽스처들(`*_fixture.py`, `hejo_reconnect.py`, `hejo_smooth_regression.py`)의 `telegram` 프레임 응답.
+  - 시험: `tests/acceptance/test_telegram.py`·`HEJO-TELEGRAM.md`, `app/Tests/TelegramTests.swift`(+`TestMain.swift` 등록), `gate/tests/telegram_settling.py`, `gate/tests/history_baseline.py` 90~97행(기록 외 요청을 텔레그램 조회로 가정 — 실제로는 텔레그램·디스코드 조회 둘), `test_discord.py` 251·671~689행, `test_slack_move_gate.py` 60~63행(안내판 해시 고정), 앱 대역 파이썬 픽스처들(`*_fixture.py`, `hejo_reconnect.py`, `hejo_smooth_regression.py`)의 `telegram` 프레임 응답.
   - 증거·문서: `evidence/HEJO-TELEGRAM/TASK-07.md`, `tests/acceptance/HEJO-DISCORD.md`·`HEJO-SLACK-MOVE.md`의 텔레그램 언급.
 - [확인] 운영판에만 더 있는 것: `gate/telegram_comments.py`, `gate/tests/test_telegram_comments.py`, `gate/README.md` 104~125행 "Telegram 공용 댓글", `adapter.py` 댓글 연결(공개 main 대비 +17행), `app/Tests/google_connection_fixture.py`, `README.md` 40행(설치 안내의 텔레그램 단계).
 - [확인] 안내판 `hello.features`는 자유 문자열 배열(297~303행) → 옛 앱의 `telegram` 기능 이름은 연결을 막지 않는다. 등록 안 된 종류의 프레임은 스키마 검사보다 먼저 `FrameError("unexpected_frame", ref)`(server.py 600~604행, 주석 "Removed feature frames are unknown") → 오류 프레임 뒤 `continue`(연결 유지, 692~695행). 계획 검증 PR-01로 정정(1판의 `invalid_frame`은 오류).
@@ -27,11 +27,11 @@
 |---|---|---|
 | `gate/telegram.py`, `gate/telegram_comments.py`, 그 시험·측정 스크립트 | 제거 | 사장 결정. 다른 모듈이 import하지 않음(디스코드 포함) |
 | `adapter.py`·`server.py`·`rooms.py`·`__init__.py`의 텔레그램 연결점 | 제거 | 호출 대상이 사라짐. `adapter.claims_external`은 텔레그램만 판정(공개·운영판 153행)하므로 함수째 제거한다. 디스코드는 쓰지 않음(AT-HD-01 "F.handle_message는 원래 메서드 그대로"). 바깥 소비자 [확인]: 서버 team-kit `lib/hermes_router/ingress.py` 364~375행이 photon·bluebubbles 글에서만 `getattr(hejo, "claims_external", None)`으로 부르고 없으면 `claimed=False`로 기존 입장 경로를 탄다 → 제거해도 동작 동일(텔레그램이 없으면 늘 False였다). team-kit은 고치지 않는다 |
-| 안내판 텔레그램 정의 6종 | 제거 | 소비자 0. 옛 앱은 `invalid_frame`으로 처리(REQ-02) |
+| 안내판 텔레그램 정의 6종 | 제거 | 소비자 0. 옛 앱 요청은 `unexpected_frame`(ref 일치)으로 처리, 연결 유지(REQ-02) |
 | 앱 `TelegramState`·구역·기능 이름 | 제거 | REQ-03 |
 | `gate/buttons.py` `platform.telegram.*` 번역 키, `test_delivery_parity.py`의 같은 키 | **유지** | Hermes 공용 승인·슬래시 확인 문구를 앱 버튼 결정 줄에 빌려 쓰는 것으로 텔레그램 기능과 무관. 바꾸면 앱 문구가 바뀜(범위 밖) |
 | `test_slack_move_gate.py` 안내판 해시 | 갱신 | 텔레그램 정의만 빠진 새 파일 해시로. 주석에 "HEJO-TELEGRAM-REMOVE: 텔레그램 정의 제거만" 한 줄 |
-| `history_baseline.py` 가짜 텔레그램 대역 | 갱신 | 앱이 기록 외 요청을 보내지 않게 되므로 대역 제거, "기록 외 요청 0"을 확인 |
+| `history_baseline.py` 가짜 텔레그램 대역 | 갱신 | 텔레그램 대역을 디스코드 조회 대역으로 바꾼다. 앱은 `welcome`마다 `discord` 조회 1회를 계속 보낸다(공개 `GateClient.swift` 247행, 운영판 198행, `DiscordState.swift` 61행 `query()`). 대역은 `discord`만 받아 응답하고, 텔레그램 요청 0건과 디스코드 조회 보존(연결당 1건)을 각각 확인한다. 조회를 없애거나 관측을 조회 전에 끝내지 않는다 |
 | 앱 대역 픽스처의 `telegram` 응답 | 제거 | 앱이 더 보내지 않음 |
 | HEJO-DISCORD 수락 시험 AT-HD-01·34·37·44·52·53, M8 | 개정 | 수락 시험 원본 표 참고 |
 | `docs/changes/*` 텔레그램 이력 | 유지 | 사장 결정(이력) |

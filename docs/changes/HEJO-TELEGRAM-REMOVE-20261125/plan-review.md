@@ -15,3 +15,14 @@
 | PR-06 | 권고 | 수용 | [확인] AT-HTR-10 없음. 공개판 HEJO-DISCORD.md에 AT-HD-43(`send_typing`)·AT-HD-31(발신·`sent.jsonl`) 있음 | AT-HTR-08이 AT-HD-43·AT-HD-31을 인용 |
 
 - 2판 문서: spec.md·design.md 2판, tasks.md 2판, handoff.md 0번 2판 표시, `tests/acceptance/HEJO-TELEGRAM-REMOVE.md` 2판.
+
+## 2회차 (2026-11-25) — BLOCKED
+
+- 대상: 계획 2판(커밋 `e7853bc`), planHash `506bbd5f65de5a3764aaafc084c95bd74f3399dec1039ed3756fb6e6e29738de`.
+- 판정: BLOCKED(차단 2, 권고 1). 3건 모두 수용, 3판으로 고침. 반박·보류 없음.
+
+| ID | 등급 | 처리 | 근거 확인 | 고친 곳 |
+|---|---|---|---|---|
+| R2-01 | 차단 | 수용 | [확인] 공개 `app/Sources/GateClient.swift` 247행이 `welcome`마다 `telegram.query()`와 `discord.query()`를 둘 다 호출, `DiscordState.swift` 61행 `query()` = `discord` 요청. 2판의 "기록 외 요청 0"은 디스코드 조회까지 없애라는 뜻이 되어 REQ-04 무회귀와 충돌 | AT-HTR-22를 텔레그램 0 + 디스코드 조회 연결당 정확히 1(관측은 기록 적재 완료까지)로 분리, `history_baseline.py` 대역은 `discord`만 응답·단언. design 1·2절, spec REQ-03 본문·AC-03, handoff 2번 |
+| R2-02 | 차단 | 수용 | [확인] 공개 `scripts/test.sh`는 `set -eu`로 pytest 뒤 다른 검사를 잇는다. 2판 (c)는 실패 집합만 비교해 수집 오류·중단에서 빈 집합이 참이 된다 | AT-HTR-32 (c)를 pytest 별도 실행(`--junitxml`, 기준선·변경 후)과 (c1) 완료 조건(종료 0·1만, junit errors 0, 수집 > 0) (c2) 수집 노드 = 기준선 − 허용 삭제 + 새 노드 (c3) 실패 ⊆ 기준선 (c4) 새 건너뜀 0으로 바꾸고, gateway_delivery·앱 시험은 각각 따로 종료 코드 기록 |
+| R2-03 | 권고 | 수용 | [확인] design 2절 표에 `invalid_frame`이 남음 | `unexpected_frame`(ref 일치, 연결 유지)로 통일 |
