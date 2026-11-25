@@ -14,3 +14,20 @@
 6. 원인 분류: **요구·범위 변경**(사장 결정 D-04로 이식 기준이 바뀜). 구현 오류는 아니다.
 7. 미검증 범위: 새 기준에서의 AT-HD-60~63 전부, 03b, 실물 M1~M10·M6b.
 8. 다음 조건: HEJO-HISTORY-OPS TASK-01의 C2가 검증 완료되면 계획 담당이 handoff-task03.md 3판을 쓰고 계획 검증을 받은 뒤 새 worktree에서 다시 이식한다. 그 전에는 이 작업을 진행하지 않는다.
+
+## 검증 판정: HEJO-DISCORD TASK-03a (작업 ca0a8db5) — 검증 2회 (2026-11-25, handoff-task03 3판)
+
+1. 판정: **TASK-03a 완료**. HEJO-DISCORD 전체는 **부분 완료**이며, TASK-03b(서버 적용)와 실물 M1~M10·M6b가 남았다.
+2. 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex), 다른 대화. 대상: worktree `hejo-discord-ops-c2-20261125`, P `8287d8a50c837bf4c29c534181be60df976d5efc`(← `2bf1f81` ← C2 `6f4c4b8`). 계획 담당이 확인한 트리는 깨끗하다. 구현 보고는 main 작업 폴더의 `.build/discord-ops-c2/impl-report-task03a.md`(추적 제외)에 있다.
+3. 설계 적합성(4.2): 충족. 3판 9(2)대로 했다. README는 양쪽 원문을 보존했고, 규격·AT-SM-02 시험은 공개 4f0c7b5 blob이며, F-1을 이식했고, P 이후 추가 커밋이 없다. `install/`은 632d090과 같다(빈 diff). 운영 쓰기, 운영 홈 대상 hejo-install, discord.py 설치, 푸시는 모두 없었다. 새 칸이나 두 번째 원본도 없다.
+4. 직접 확인한 것:
+   - (수준 1) HEAD = P, `git status --porcelain` 빈 출력(`.build/verify-03a/commit.txt`). 앱 변경 10개 경로 통계와 AT-UC-32 시험 본문(`app/Tests/UICleanPolishTests.swift:94`, 판단 버튼 글자 검사 — 디스코드 변경 경로 밖)을 읽었다.
+   - (수준 2·3, 직접 실행) P에서 Hermes 시험 환경(PY_T + team-kit lib·runtime workspace·runtime site-packages·extra-deps, `HEJO_TEAM_KIT_LIB` 설정, 임시 HOME·HERMES_HOME)으로 `pytest tests/acceptance/test_google_legacy.py tests/acceptance/test_google_legacy_disconnect.py tests/acceptance/test_discord.py tests/acceptance/test_slack_move_gate.py` → **종료 0, 194 passed**(`.build/verify-03a/pytest-google-discord.log`). 처음 실행에서는 `HEJO_TEAM_KIT_LIB`를 빠뜨려 128 errors(KeyError)가 났다. 이는 내 환경 설정 실수이며, 구현 담당의 `run-checks.sh` 17행은 이 값을 설정했다.
+   - 구현 로그 대조: AT-HD-60 `compare-port.py` 0(19개 경로, 공개 blob 12개, 규격 6종 뒤 추가만), AT-HD-62 Google 호환 0·조립 0·RELEASE=P·파일 4종·조립본 `check_requirements()` True, AT-HD-63 scan 0, 개별 discord 48·telegram 38·telegram_comments 103 통과, 연동 fixture·훅 0.
+5. AT-HD-61 전체 실패에 대한 판정:
+   - 공통 8개(P·C2 둘 다): 환경 요인이다(yaml 모듈 부재, Hermes 번역 키, 실제 게이트웨이 시험). C2에서도 재현되므로 이번 변경의 영향이 아니다. 기술 부채로 둔다.
+   - P에만 있던 Google 설치 시험 16개: 이번 변경과 **무관한 순서·환경 요인**으로 판정한다. 근거는 셋이다. ① 시험 대상인 `install/`이 C2와 같다. ② 실패 항목이 실행마다 달랐다(보고서의 `WORKER_STATE_UNKNOWN`, `UNSAFE_LEGACY_STATE_PARENT`). ③ 같은 P에서 두 Google 파일 전체를 돌리면 통과한다(구현 담당 25개 재실행 0, 계획 담당 194 passed).
+   - AT-UC-32(앱): P에서 3회 실패했고 C2에서는 단독 1회 통과했다. 원인은 확정하지 못했다. 다만 **03b에 설치되는 공용 릴리스에는 앱이 들어가지 않는다**(`hejo-release`는 gate·hub·schemas·config·install만 복사). 디스코드 앱 시험(AT-HD-50~53)도 통과했다. 그래서 TASK-03a·03b를 막지 않는 기술 부채(TD-03a-1)로 둔다. 이 줄에서 앱을 빌드·배포하려면 먼저 해결해야 한다.
+6. 지적과 처분: V-03a-1(기준 변경)·V-03a-2(시험 환경)는 **해소**. TD-03a-1(AT-UC-32)·TD-03a-2(전체 pytest의 Google 시험 순서 의존과 환경 공통 실패 8개)는 기술 부채로, 별도 작업에서 다룬다.
+7. 미검증 범위: 운영 적용 전부(03b), 실제 Discord 연결, 실물 M1~M10·M6b, 앱 AT-UC-32 원인.
+8. 다음 조건: 사장 준비 완료("준비끝": 서버·커뮤니티·봇·Message Content·초대, `DISCORD_BOT_TOKEN`은 적용 직전 또는 03b 절차 안에서) → 계획 담당이 `handoff-task03b.md`를 쓴다(HEJO-HISTORY-OPS TASK-03의 루트 1회 전환 절차를 P 릴리스로 적용, 되돌리기 원본은 C2 릴리스, hejo-install 907~911행 자동 롤백 부재 반영) → 03b 실행 → 판정. 푸시: 운영 설치는 로컬 커밋 P로 조립하므로 원격 푸시가 필요 없다. 공개 main에는 디스코드가 이미 있다.
