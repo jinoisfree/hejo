@@ -2,7 +2,7 @@
 
 ```text
 0. 기준: 공개 base = github/main c22e6774604398f84351d69dd926ba3510d31aa2, 운영판 base = Q 7617b0d76dd3f21765e27d9a7f87e3454afdbac1
-   (서버 릴리스 7617b0d76dd3-discord-follow). spec·design·수락 시험 2판(계획 검증 1회차 반영, plan-review.md), 2026-11-25, 결정 D-01~D-05 사용자 답. 고위험이므로 사용자가 이 계획을 보고
+   (서버 릴리스 7617b0d76dd3-discord-follow). spec·design·수락 시험 3판(계획 검증 1·2회차 반영, plan-review.md), 2026-11-25, 결정 D-01~D-05 사용자 답. 고위험이므로 사용자가 이 계획을 보고
    구현 담당을 고른 것을 명시 승인으로 본다. 교차 모델(연합개발).
    착수 전: git fetch github. github/main이 c22e677에서 움직였으면 새 tip에서 시작하고, gate/discord.py·gate/server.py·
    schemas/hejo-wire-v1.json이 c22e677과 다르면 멈추고 보고한다. 서버 문 RELEASE가 7617b0d가 아니면 TASK-03 전에 멈춘다.
@@ -23,7 +23,7 @@
    7617b0d76dd3-discord-follow의 hejo-install 루트 1회)과 롤백 뒤 확인(9(5)). 구현에 참여하지 않은 다른 모델의 최종 검증 전까지
    완료 판정은 최대 부분 완료다(구현 담당이 계획 담당과 같은 모델이면 보고에 적는다).
 7. 변경 성격: 의미 변경. 비교: test_discord.py·test_telegram.py 무수정 통과, 사본 없을 때 AT-DK-07.
-8. 수락 시험: AT-DK-01~28(문), AT-DK-50~54(앱), M1(구현 담당). 상태 명세 완료·코드 미작성. 구현 담당이 코드로 옮기며
+8. 수락 시험: AT-DK-01~30(문), AT-DK-50~54(앱), M1(구현 담당). 상태 명세 완료·코드 미작성. 구현 담당이 코드로 옮기며
    기대값·합격 기준 변경 금지(바꿔야 하면 멈춤). 가짜 객체 확장은 시험 문서 공통 절 범위에서 자유.
 9. 작업 범위와 절차(증거: main 작업 폴더 .build/discord-sections/, 보고서 이 폴더 impl-report.md):
    (1) 공개 worktree ../.worktrees/hejo-discord-sections-public-20261125(브랜치 같은 이름, github/main tip에서)를 만든다.

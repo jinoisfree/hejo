@@ -4,7 +4,7 @@
 
 | 작업 | 연결 | 범위 | 선행 | 위험·증거 | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 문·규격(공개 줄) | REQ-DK-02~06·08, AT-DK-01~28 | `gate/discord.py`, `gate/server.py`(분배 한 줄), `schemas/hejo-wire-v1.json`(정의 추가), `tests/acceptance/test_discord_sections.py`(새), `tests/acceptance/test_slack_move_gate.py`(AT-SM-02 해시 한 줄), `docs/discord-setup.md`(분류 설명) | 없음 | 고위험 · 2 | 계획 검증 중 |
+| TASK-01 문·규격(공개 줄) | REQ-DK-02~06·08, AT-DK-01~30 | `gate/discord.py`, `gate/server.py`(분배 한 줄), `schemas/hejo-wire-v1.json`(정의 추가), `tests/acceptance/test_discord_sections.py`(새), `tests/acceptance/test_slack_move_gate.py`(AT-SM-02 해시 한 줄), `docs/discord-setup.md`(분류 설명) | 없음 | 고위험 · 2 | 계획 검증 중 |
 | TASK-02 앱 배치 보고(공개 줄) | REQ-DK-01, AT-DK-50~54 | `app/Sources/SidebarLayout.swift`(계산 함수), `app/Sources/DiscordState.swift`(보내기·중복 억제·오류 처리), 연결 배선(`ConversationController.swift` 또는 `GateClient.swift`), `app/Tests/` | TASK-01(규격) | 고위험 · 2 | 계획 검증 중 |
 | TASK-03 운영판 이식·운영 적용 | REQ-DK-02~06, M1 | 운영판 worktree에 TASK-01의 문·규격·시험 파일을 같은 blob으로 적용, 릴리스·루트 설치 1회 | TASK-01 | 고위험 · 3(설치), M1 | 계획 검증 중 |
 | TASK-04 앱 릴리스 준비 | REQ-DK-07 선행 | HEJO-RELEASE 방식의 버전 커밋·`install/hejo-ship prepare`. 게시는 사용자 | TASK-01·02 계획 담당 검증, 공개 푸시 | 일반 · 1 | 대기 |
