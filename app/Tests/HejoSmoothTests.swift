@@ -75,17 +75,24 @@ private func smoothFrames() -> [[String: Any]] {
 }
 
 /// Same workload, actual AppKit handlers and synchronous layout; independent stores for all six runs.
-@MainActor private func smoothMeasure(_ frames: [[String: Any]], output: URL) throws -> [[String: Any]] {
+@MainActor private func smoothMeasure(_ frames: [[String: Any]], output: URL, paired: Bool = false) throws -> [[String: Any]] {
     var runs: [[String: Any]] = []
-    for run in 0...5 {
+    func cpuTime() -> Double {
+        var stamp = timespec()
+        precondition(clock_gettime(CLOCK_THREAD_CPUTIME_ID, &stamp) == 0)
+        return Double(stamp.tv_sec) + Double(stamp.tv_nsec) / 1_000_000_000
+    }
+    for run in 0...(paired ? 1 : 5) {
         print("SM_STAGE measurement run=\(run)"); fflush(stdout)
         let f = try SmoothFixture(frames); defer { f.dispose() }
-        var times: [String: Double] = [:], counters: [String: Any] = [:]
+        var times: [String: Double] = [:], cpu: [String: Double] = [:], counters: [String: Any] = [:]
         func measure(_ name: String, _ action: () throws -> Void) rethrows {
             HejoSmoothProbe.reset()
+            let startCPU = paired ? cpuTime() : 0
             let start = ProcessInfo.processInfo.systemUptime
             try action(); f.layout()
             times[name] = ProcessInfo.processInfo.systemUptime - start
+            if paired { cpu[name] = cpuTime() - startCPU }
             counters[name] = ["bodies": HejoSmoothProbe.bodies, "heights": HejoSmoothProbe.heights, "refreshes": HejoSmoothProbe.refreshes, "assessments": HejoSmoothProbe.assessments, "calendars": HejoSmoothProbe.calendars, "thinking":HejoSmoothProbe.thinking, "times":HejoSmoothProbe.times, "phases": HejoSmoothProbe.phases,"date_derivations":HejoSmoothProbe.dates,"member_merges":HejoSmoothProbe.memberMerges,"assessment_inputs":HejoSmoothProbe.assessmentInputs]
         }
         measure("select") { f.view.chooseThread(smoothThread(0, 95)) }
@@ -112,7 +119,10 @@ private func smoothFrames() -> [[String: Any]] {
             f.layout(); f.view.history.displayIfNeeded()
             scroll.append(ProcessInfo.processInfo.systemUptime - start)
         }
-        runs.append(["run": run, "warm_up": run == 0, "seconds": times, "counts": counters, "scroll_seconds": scroll])
+        var observation: [String: Any] = ["run": run, "warm_up": run == 0, "seconds": times,
+                                          "counts": counters, "scroll_seconds": scroll]
+        if paired { observation["cpu_seconds"] = cpu }
+        runs.append(observation)
         try smoothWrite(runs, output.appendingPathComponent("performance.json"))
     }
     return runs
@@ -589,6 +599,116 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     while controls.isVisible && Date()<deadline {await pause(0.2)}
 }
 
+/// Compare the card's calendar projection with the previous full bubble action path.
+@MainActor private func smoothCalendarScenes(_ frames: [[String: Any]], output: URL) throws {
+    let fixture = try SmoothFixture(frames)
+    defer { fixture.dispose() }
+    let controller = fixture.controller
+    guard var message = controller.model.messages[smoothMessage(2, 0, 1)] else { throw TestFailure.assertion("S2 calendar fixture message") }
+    message.text = "합성 검토 일정이 있어요. https://example.invalid/fixture"
+    let date = ThreadTools.date(message.timestamp)
+    let event = CalendarEntry(identifier:"fixture-event",calendarID:"fixture-calendar",title:"합성 검토",
+                              start:date.addingTimeInterval(60),end:date.addingTimeInterval(3600))
+    controller.calendarEvents = []
+    func reference() -> [BubbleReveal.Action] {
+        if message.role == "owner" || message.pending { return [] }
+        return BubbleReveal.Action.content(message.text,events:controller.calendarEvents,
+                                           at:ThreadTools.date(message.timestamp)).filter(\.isCalendar)
+    }
+    var observations: [[String: Any]] = []
+    func observe(_ scene: String, omittedInput: [BubbleReveal.Action]? = nil) throws -> [BubbleReveal.Action] {
+        let expected = reference()
+        let actual = controller.calendarActions(for:message)
+        try check(actual == expected,"S2 calendar old-path equivalence " + scene)
+        if let omittedInput {
+            try check(omittedInput != expected,"S2 calendar mutation must be detectable " + scene)
+        }
+        let ids = actual.flatMap { action -> [String] in
+            if case .calendar(let matches) = action { return matches.map(\.identifier) }
+            return []
+        }
+        observations.append(["scene":scene,"eventIDs":ids,"actions":actual.map(\.title),
+                             "staleInputDiffers":omittedInput != nil])
+        return actual
+    }
+    let empty = try observe("no calendars despite link")
+    controller.calendarEvents = [event]
+    let found = try observe("calendar arrives",omittedInput:empty)
+    try check(found == [.calendar([event])],"S2 calendar is rendered alongside existing post link")
+    message.text = "일정 이름이 없는 합성 글입니다."
+    _ = try observe("body replacement",omittedInput:found)
+    message.text = "합성 검토 일정이 있어요. https://example.invalid/fixture"
+    _ = try observe("body restored")
+    let originalDate = message.timestamp
+    message.timestamp = "2027-01-01T00:00:00Z"
+    _ = try observe("timestamp replacement",omittedInput:found)
+    message.timestamp = originalDate
+    _ = try observe("timestamp restored")
+    message.role = "owner"
+    _ = try observe("owner role",omittedInput:found)
+    message.role = "employee"
+    _ = try observe("employee restored")
+    message.pending = true
+    _ = try observe("pending",omittedInput:found)
+    message.pending = false
+    _ = try observe("acknowledged")
+    controller.calendarEvents = []
+    _ = try observe("calendar removed",omittedInput:found)
+    try smoothWrite(observations, output.appendingPathComponent("calendar-scenes.json"))
+}
+
+/// Stable values from the actual card path, independently recorded by both builds.
+@MainActor private func smoothColdCardSnapshot(_ frames: [[String: Any]], output: URL) throws {
+    let fixture = try SmoothFixture(frames)
+    defer { fixture.dispose() }
+    fixture.view.chooseEmployee("fixture-2")
+    fixture.layout()
+    try smoothCompare(fixture, "first visit body, attributes and geometry")
+    func color(_ value: NSColor) -> [CGFloat] {
+        guard let rgb = value.usingColorSpace(.sRGB) else { return [] }
+        return [rgb.redComponent, rgb.greenComponent, rgb.blueComponent, rgb.alphaComponent]
+    }
+    func attributes(_ value: Any) -> Any {
+        if let value = value as? NSColor { return color(value) }
+        if let value = value as? NSFont {
+            return ["name":value.fontName,"size":value.pointSize,"traits":NSFontManager.shared.traits(of:value).rawValue] as [String: Any]
+        }
+        if let value = value as? URL { return value.absoluteString }
+        if let value = value as? NSParagraphStyle {
+            return ["alignment":value.alignment.rawValue,"lineSpacing":value.lineSpacing,"paragraphSpacing":value.paragraphSpacing,
+                    "headIndent":value.headIndent,"tailIndent":value.tailIndent,"firstLineHeadIndent":value.firstLineHeadIndent,
+                    "lineBreak":value.lineBreakMode.rawValue,"baseDirection":value.baseWritingDirection.rawValue,
+                    "minimumLineHeight":value.minimumLineHeight,"maximumLineHeight":value.maximumLineHeight] as [String: Any]
+        }
+        if let value = value as? TextLayout.Decoration {
+            return ["box":value.box ?? -1,"quotes":value.quotes.map { ["run":$0.run,"color":color($0.color)] as [String: Any] }] as [String: Any]
+        }
+        if let value = value as? NSNumber { return value }
+        if let value = value as? String { return value }
+        return String(reflecting: type(of: value))
+    }
+    let snapshot: [[String: Any]] = fixture.view.history.layouts.map { card in
+        let pieces = card.placed.map { piece -> [String: Any] in
+            var result: [String: Any] = ["frame":NSStringFromRect(piece.frame),"textFrame":NSStringFromRect(piece.text)]
+            if case .post(let post) = piece.piece {
+                var runs: [[String: Any]] = []
+                post.text.enumerateAttributes(in: NSRange(location:0,length:post.text.length)) { values, range, _ in
+                    let mapped = Dictionary(uniqueKeysWithValues: values.map { ($0.key.rawValue, attributes($0.value)) })
+                    runs.append(["location":range.location,"length":range.length,"values":mapped])
+                }
+                result["post"] = ["id":post.id,"text":post.text.string,"speaker":post.speaker,"time":post.time,
+                                  "color":color(post.nameColor),"fold":post.foldTitle ?? "",
+                                  "mine":post.mine,"pending":post.pending,"streaming":post.streaming,
+                                  "conversational":post.conversational,"continuation":post.continuation,"attributes":runs] as [String: Any]
+            }
+            return result
+        }
+        return ["id":card.content.id,"height":card.height,"pieces":pieces]
+    }
+    try check(!snapshot.isEmpty, "S2 empty cold-card snapshot")
+    try smoothWrite(snapshot, output.appendingPathComponent("cold-cards.json"))
+}
+
 @MainActor func hejoSmooth(mode: String, output: URL, resources: URL) async throws {
     guard ProcessInfo.processInfo.environment["HERMES_HOME"]?.contains("hejo-sm-") == true else { throw TestFailure.assertion("SM requires isolated HERMES_HOME") }
     NSApp.appearance = NSAppearance(named: .aqua)
@@ -596,6 +716,15 @@ private func smoothAttributedEqual(_ left: NSAttributedString, _ right: NSAttrib
     let frames = smoothFrames(), data = try JSONSerialization.data(withJSONObject: frames, options: [.sortedKeys])
     try data.write(to: output.appendingPathComponent("workload-frames.json"))
     try smoothWrite(["sha256": SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined(), "rooms": 8, "threads_per_room": 100, "posts_per_thread": 4, "lengths": [200,800,3000]], output.appendingPathComponent("workload.json"))
+    if mode == "s2-scenes" {
+        try smoothCalendarScenes(frames,output:output)
+        try smoothColdCardSnapshot(frames,output:output)
+        return
+    }
+    if mode == "s2-pair" {
+        _ = try smoothMeasure(frames, output: output, paired: true)
+        return
+    }
     if mode == "manual" {try await smoothManual(frames,output:output,resources:resources);return}
     if mode == "transitions" {try await smoothTransitions(frames,output:output,resources:resources,checking:true);try await smoothTransitionBoundaries(frames,output:output,resources:resources);return}
     if mode == "cards" {try await smoothInvalidation(frames);return}
