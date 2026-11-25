@@ -1,0 +1,24 @@
+# 설계 인계: HEJO-DISCORD / TASK-04 공개 통합 (1판, 2026-11-25)
+
+0. 기준: 검증 완료 개발 커밋 `3b9da3d3007f62d4cbce8f4669691f4eb73fcc63`(verdict 4회, 브랜치 `role-workflow/37-cdc4976c`). 개발 기준 `236b0177468b90d9ea23a1b1190e996db78a0694`. 공개 원격 `github/main` tip `27e0e95fab5de0294ae925c188bb50f5ba361411`(2026-11-25 읽기 확인, 개발 main과 공통 조상 없음). 승인: 사용자 "진행해보자 남은일들"(2026-11-25). 운영 모드: 연합개발(교차 모델).
+
+1. 공식 문서: 이 폴더의 spec·design·tasks·verdict(4회), 수락 시험 명세 `tests/acceptance/HEJO-DISCORD.md`. 선례: HEJO-SMOOTH handoff "TASK-10 공개 통합".
+
+2. 목표: 개발 커밋의 디스코드 제품 변경과 시험을 공개 tip 위로 옮기고, 공개 트리에서 다시 검증해 푸시 후보 커밋을 만든다.
+
+3. 이식 범위: `git diff 236b017 3b9da3d`에서 다음 19개 경로만. 개발 main에서 merge로 들어온 목업·작업 문서는 이식하지 않는다.
+   - 공개 tip과 개발 기준이 같은 파일(그대로 적용될 것): `gate/discord.py`(새), `gate/__init__.py`, `gate/adapter.py`, `gate/rooms.py`, `gate/server.py`, `gate/README.md`, `schemas/hejo-wire-v1.json`, `tests/acceptance/test_discord.py`(새), `tests/acceptance/test_slack_move_gate.py`, `app/Sources/DiscordState.swift`(새), `app/Sources/AppDelegate.swift`, `app/Sources/PetSettingsWindow.swift`, `app/Sources/SettingsPages.swift`, `app/Tests/DiscordTests.swift`(새), `app/Tests/TelegramTests.swift`, `app/Tests/legacy_feature_fixture.py`.
+   - 공개 tip에서 내용이 다른 파일(손으로 옮길 수 있음): `app/Sources/GateClient.swift`, `app/Sources/ConversationController.swift`, `app/Tests/TestMain.swift`. 공개판 구조를 유지하고 같은 변경만 옮기며 위치를 보고한다. 의도 판단이 필요한 충돌은 멈춰 보고한다.
+   - AT-SM-02 해시: 공개 tip의 규격 파일이 개발 기준과 같으므로 갱신값 `c91a7a4f93a008028809871f377cf6b240c4a4095fab819b48fc69d122ce4bec`가 그대로 맞아야 한다. 다르면 멈춘다.
+
+4. 작업 위치: 저장소 바깥 형제 폴더 `../.worktrees/hejo-discord-public-20261125`, 브랜치 `hejo-discord-public-20261125`, 시작점 = 원격 공개 tip(읽기 명령으로 다시 확인, 낡았으면 fetch만). 같은 이름이 있으면 멈춘다. 개발 worktree·계획 담당 체크아웃·다른 공개 작업 공간을 건드리지 않는다. 두 이력을 merge하지 않는다.
+
+5. 검증(공개 트리에서, 개발 증거로 대신하지 않음, Hermes venv): `bash scripts/test.sh`, `bash app/scripts/build.sh`, `python3 scripts/scan_private.py` 모두 종료 0. `tests/acceptance/test_discord.py` 전체와 mutation 5종. `tests/acceptance/test_telegram.py` 무수정 통과. 공개 tip 자체에서 이미 실패하는 항목이 있으면 tip에서도 실행해 그대로 기록한다. AT-UC-32가 한 번 실패하면 같은 트리 재실행 1회까지 허용하고 두 결과를 모두 기록한다.
+
+6. 커밋: 제품·시험만 한 커밋(자기 경로만 `git commit --only`). 작업 문서와 현재 명세(`docs/ARCHITECTURE.md`, `docs/spec/current/hejo-discord.md`)는 계획 담당이 검토 뒤 같은 브랜치에 문서 커밋으로 더한다.
+
+7. 금지: 운영 서버(`~/.hermes`) 설정·설치·재시작, 공용 릴리스 갱신, 비밀 파일, 실제 디스코드·텔레그램·Slack 발신, Hermes 본체, `gate/telegram.py`·`telegram_comments.py` 수정, 수락 기준 수정, 개인값, git push.
+
+8. 보고: impl-report.md 맨 위에 "TASK-04 공개 통합 결과" 절 — 공개 tip 해시, 통합 커밋 전체 해시, 손으로 옮긴 위치, 명령·종료 코드·로그 경로, 미검증 범위, 푸시 후보(저장소 경로·원격 `github`·브랜치 `main`·커밋, 원격 tip이 조상인지).
+
+9. 위험도: 고위험(통합 대상이 운영 설치 원본). 증거 수준 2 + 정착 3. TASK-03(운영 적용)은 이 커밋이 푸시된 뒤 `handoff-task03.md`로 별도 허가.
