@@ -36,8 +36,8 @@
 | 요구 | 수락 기준 |
 |---|---|
 | REQ-HO-01 운영판 이식 | AC-01: 운영판 `632d090` 위 커밋 C1의 `632d090` 대비 차이는 `5958959`의 `gate/`·`schemas/`·`tests/acceptance/test_slack_move_gate.py` 변경과 줄 단위로 같다(그 밖의 경로 무변경). 운영판 기능(텔레그램 댓글, Google 호환 설치)은 그대로다. |
-| REQ-HO-02 의존성 제거 | AC-02: 커밋 C2 뒤 `gate/`는 `regex`를 import하지 않고 `check_requirements`·`requirements.txt`·README에 `regex`가 없다. 표시 문자 분리는 macOS CoreFoundation(이미 `history_search.py`가 ctypes로 씀)의 합성 문자 범위로 한다. CoreFoundation을 쓸 수 없으면 기존 계약대로 capabilities 503(조용한 대체 없음). |
-| | AC-03: 고정 문자열 묶음(결합 문자, 한글 자모 조합, 국기, 피부색·ZWJ 이모지 가족, 키캡, 데바나가리 결합, CRLF, 빈 문자열)에서 문의 분리 개수·앞 N개 자르기 결과가 같은 Mac에서 컴파일한 Swift `String`의 `count`·`prefix(N)`와 모두 같다. |
+| REQ-HO-02 의존성 제거 | AC-02: 커밋 C2 뒤 `gate/`는 `regex`를 import하지 않고 `check_requirements`·`requirements.txt`·README에 `regex`가 없다. 표시 문자 분리는 macOS 기본 ICU(`/usr/lib/libicucore.A.dylib`, ctypes)의 글자 경계 반복자(`ubrk_open` UBRK_CHARACTER)로 한다(3판, D-03 — CoreFoundation 합성 문자 범위는 Swift와 달라 기각). ICU나 CoreFoundation 중 하나라도 쓸 수 없으면 기존 계약대로 capabilities 503(조용한 대체 없음). |
+| | AC-03: 고정 문자열 묶음(결합 문자, 한글 자모 조합, 국기, 피부색·ZWJ 이모지 가족, 키캡, 데바나가리 결합, CRLF, 빈 문자열 + 3판 추가: 계획 담당 조사 묶음 24개 전부 — 제어문자+결합, 태국어 SpacingMark, Prepend, 일반 글자 사이 ZWJ, 홀수 국기 문자, 단독 피부색·ZWJ, 말라얄람·인도 결합, 아랍 결합 부호 등)에서 문의 분리 개수·앞 N개 자르기 결과가 같은 Mac에서 컴파일한 Swift `String`의 `count`·`prefix(N)`와 모두 같다. |
 | | AC-04: `regex`가 없는 실제 Hermes 실행 환경 Python에서 `gate.check_requirements()`가 True이고 `import gate.server`가 성공한다. 같은 Hermes 시험 환경으로 `gate/tests`·`tests/acceptance` 전체가 운영판 기준 대비 새 실패 없이 통과한다. |
 | REQ-HO-03 앱 안내 | AC-05: `GateClient.status == .updateRequired`이면 섬에 문제 활동으로 `status.text`("문을 업데이트해야 대화 기록을 열 수 있어요")가 빨간 톤으로 보이고 다시 연결 동작은 붙지 않는다. 서랍 경고는 그 상태에서 "갱신 중" 대신 같은 문장을 보인다. 다른 상태의 기존 표시는 바뀌지 않는다. |
 | REQ-HO-04 공개 줄 | AC-06: 공개 main 위 커밋에 C2와 같은 문 변경과 AC-05 앱 변경이 있고, 공개 시험·빌드·개인값 검사가 기준(`570c611`) 대비 새 실패가 없다. 버전 올림·게시는 이 작업에 없다(TASK-04). |

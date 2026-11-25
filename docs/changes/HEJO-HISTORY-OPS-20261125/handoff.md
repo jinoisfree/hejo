@@ -1,4 +1,21 @@
-# 설계 인계: HEJO-HISTORY-OPS TASK-01·02 (2판, 2026-11-25 — 계획 검증 1회차 R1~R3 반영: [plan-review](plan-review.md))
+# 설계 인계: HEJO-HISTORY-OPS TASK-01·02 (3판, 2026-11-25 — 판정 1회 반영: [verdict](verdict.md), 결정 D-03)
+
+## 3판 보완(먼저 읽기)
+- 이미 된 것: C1 `542e3aceb3d0d78c9734ebf11a0ac9e0efc647b5`(AT-HO-01 통과) — 그대로 둔다. 미커밋 C2 후보는 이어서 고친다.
+- 바뀐 것: 9-(2)의 분리 방식. CoreFoundation `CFStringGetRangeOfComposedCharactersAtIndex`를 버리고 ICU 글자 경계를 쓴다:
+  `ctypes.CDLL('/usr/lib/libicucore.A.dylib')`의 `ubrk_open(0 /*UBRK_CHARACTER*/, b"", UTF-16 버퍼, 길이, &status)`,
+  `ubrk_next`(끝 = -1), `ubrk_close`. 입력은 `encode('utf-16-le', 'surrogatepass')`로 만들어 홀로 선 서로게이트에서도 예외가 나지 않게 하고,
+  status가 오류(>0)면 HistoryError('unavailable', 503). 적재는 history_search.py 모듈 적재 때 한 번, 실패하면 None.
+  `available()`은 CF와 ICU가 모두 있을 때만 참(검색 범위는 여전히 CF). 계획 담당 참고 구현: `.build/history-ops/planner-probe-icu.py`.
+  CF 합성 범위 바인딩(`CFStringGetRangeOfComposedCharactersAtIndex` argtypes)은 쓰지 않으면 지운다.
+- 시험 묶음: AT-HO-03에 `.build/history-ops/planner-probe-cases.json` 24개를 더한다(계획 담당 조사에서 ICU 24/24 일치, CF 6종 불일치).
+  AT-HO-04b는 ICU 없음·CF 없음 두 경우를 모두 본다.
+- 모든 pytest(후보·기준판·전체·단독)에 `--basetemp=$(mktemp -d /tmp/hho.XXXX)/t`를 준다. 판정 1회의 AT-HO-04b 설정 오류는
+  긴 기본 임시 경로 때문에 `gate/local.py:88`에서 난 `OSError: AF_UNIX path too long`이었다(짧은 경로에서 test_history_transport.py 13개 통과).
+- 그래도 Swift와 하나라도 다르면 멈추고 보고한다(덧대기 규칙 금지).
+- 그 다음은 2판 절차 9-(3)부터 그대로(C2 확정 → AT-HO-02·03·04·04b → Google 호환·임시 조립 → TASK-02).
+
+## 2판 본문 (계획 검증 1회차 R1~R3 반영: [plan-review](plan-review.md))
 
 ```text
 [설계 인계: HEJO-HISTORY-OPS TASK-01·02 / 운영판 기록 전송 이식, regex 제거, 문 업데이트 안내]
@@ -29,8 +46,7 @@
    (1) C1: git diff 27e0e95 5958959 -- gate schemas tests/acceptance/test_slack_move_gate.py 를 git apply -3로 적용
        (계획 담당 merge-tree 확인: 충돌 없음). 다른 파일은 고치지 않는다. 커밋 메시지 예 "Port history transport to
        the operating hejo gate".
-   (2) C2: gate/history_search.py에 CoreFoundation 합성 문자 범위(CFStringGetRangeOfComposedCharactersAtIndex 등,
-       기존 _cf 적재를 재사용)로 표시 문자 목록을 돌려주는 함수 하나를 두고 regex.findall(r'\X') 자리를 바꾼다.
+   (2) C2(3판에서 ICU로 바뀜 — 위 3판 보완이 우선): gate/history_search.py에 ICU 글자 경계로 표시 문자 목록을 돌려주는 함수 하나를 두고 regex.findall(r'\X') 자리를 바꾼다.
        history_queries.py의 앞 N개 자르기는 그 함수를 쓴다. regex import·requirements 줄·check_requirements 항목·
        README(문 의존성·시험 Python 설명)의 regex를 지운다. CF가 없을 때의 기존 503 경로를 유지한다.
        gate/tests/test_grapheme_parity.py(AT-HO-03)와 CF 부재 시 capabilities 503 시험(AT-HO-04b)을 함께 커밋한다. Swift와 하나라도 다르면 고치려 애쓰지 말고
