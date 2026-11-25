@@ -68,6 +68,18 @@
 | AT-HD-52 | 08.AC-02 | `GateClient.features` | `rooms`·`telegram`·`discord` 포함 |
 | AT-HD-53 | 08.AC-01·03 | 설정 화면 생성 | 디스코드 구역이 텔레그램 구역과 함께 있음, 준비 안내 문구에 `Message Content`·`커뮤니티`·`채널 관리`·`웹후크 관리` 포함, SwiftUI 사용 0 |
 
+## 운영판 이식·적용 (REQ-HD-09.AC-04, 2026-11-25 추가)
+
+기대값 출처: spec REQ-HD-09.AC-04, verdict 4회 검증본(`f6ec800`·`3b9da3d`). 운영판 = 현재 서버 공용 릴리스의 RELEASE 커밋. 상태: 명세 작성, 코드는 기존 시험 재사용, 실행 전.
+
+| 시험 ID | AC | 절차 | 합격 기준 |
+|---|---|---|---|
+| AT-HD-60 | 09.AC-04 | `git diff --stat <운영판> <이식 커밋>`과 경로별 변경 줄을 검증본(`236b017..f6ec800` + `3b9da3d` 단독 변경)과 비교 | 바뀐 경로가 디스코드 19개뿐. 각 경로의 변경 줄이 검증본과 같음(예외: `gate/README.md` 병합 정리 줄, AT-SM-02 해시 값) |
+| AT-HD-61 | 09.AC-04, 01~08 | Hermes 시험 환경에서 `pytest tests/acceptance gate/tests`, 따로 `test_discord.py`·`test_telegram.py`·`gate/tests/test_telegram_comments.py`, 그리고 `bash scripts/test.sh` | 모두 종료 0, `test_discord.py` 48개 통과. 실패가 있으면 운영판에서 같은 실패가 재현되는지 대조해 보고(계획 담당이 판정) |
+| AT-HD-62 | 09.AC-04 | `install/check_google_compat.py --component hejo --target <이식 트리> --validate-build`, `install/hejo-release <새 빈 임시 경로>` | 둘 다 종료 0, 조립본 RELEASE = 이식 커밋, 조립본에 `gate/discord.py`·`gate/telegram_comments.py`·`install/check_google_compat.py` 모두 있음 |
+| AT-HD-63 | NFR-01·03 | Hermes runtime Python으로 `scripts/scan_private.py` | 종료 0 |
+| AT-HD-64 | 09.AC-01·02 | (TASK-03b) 적용 전 기록·복원 명령, 적용 뒤 게이트웨이 로그 | 기록 빈칸 0. 재시작 뒤 hejo·텔레그램·디스코드 연결, 새 오류·역추적 0, 서버 공용 릴리스 RELEASE = 이식 커밋. 세부는 03b 인계서 |
+
 ## 실물 확인 (사장, 안드로이드 폰, 수준 4)
 
 | ID | 확인 | 합격 |
