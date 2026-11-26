@@ -1,0 +1,26 @@
+[설계 인계: HEJO-REF-PHOTO TASK-05 / 운영 적용 · 롤백 연습 · 실물 관측]
+
+0. 기준: spec 3판, 수락 시험 명세 3판(+RP-04 반영), [verdict.md](verdict.md) 2회(TASK-01~04 통과) / 2026-11-26 / 사용자 승인 뒤에만 착수 / 연합개발
+   후보: 운영 문 `f7fdc1a6a43e04a34dc90385fe3193427d393414`(작업 트리 `../.worktrees/hejo-ref-photo-ops-20261126`). team-kit `f94048324427b8f75a1c547f75cbfa50fe55c294`(작업 트리 `../.worktrees/hermes-hejo-jino-ref-photo-20261126`).
+   적용 전·후보 sha256 표: [impl-report.md](impl-report.md) "TASK-05 최종 후보 파일 SHA-256"(기존 6개 + NEW_FILES 4개, 문 소스 4개). 이 표가 적용·롤백의 입력 원본이다.
+   현재 문 릴리스: `<HOME>/plugins/hejo` → 공용 릴리스 `7a5ef64b1955-discord-sections`(착수 때 다시 확인).
+1. 공식 문서: [spec.md](spec.md) 4절(AC-15~17·26(다)·27·28)·5.5(롤백), [수락 시험](../../../tests/acceptance/HEJO-REF-PHOTO.md) AT-RP-15~17·26(다)·27·28, 문 설치 절차 [HEJO-DISCORD handoff-task03b.md](../HEJO-DISCORD-20261124/handoff-task03b.md) (1)~(5)와 그 원본 [HEJO-HISTORY-OPS handoff-task03.md](../HEJO-HISTORY-OPS-20261125/handoff-task03.md), team-kit 교체 절차 [HEJO-CONNECTIONS design 7.2](../HEJO-CONNECTIONS-20261120/design.md), 운영 저장소 `AGENTS.md`(재시작 148~151행, `./sync`, `./airport-check`), 등록 덤프 방법 `<운영 저장소>/docs/changes/PATH-NFC-20261122/impl-report.md`, 실제 대상 `<운영 저장소>/docs/changes/HEJO-REF-PHOTO-20261126/ops-targets.md`
+2. 요구와 수락 기준: REQ-RP-04·05의 운영 부분. AC-15·16·17·26(다)·27·28.
+3. 유지할 계약: TASK-01~04 인계서 3번 전부. 다른 직원의 도구·설정은 바뀌지 않는다. 금고·`.env`·`config.yaml`은 열지 않는다.
+4. 흐름: (1) 사전 확인 → (2) 롤백 연습(임시 사본) → (3) 기록·보관 → (4) 내림 → (5) 문 릴리스 전환 + team-kit 교체 → (6) 올림(재시작 1회) → (7) 확인 → (8) 수집·커밋 → (9) 관측 대기.
+5. 단계
+   (1) 사전 확인: 유휴(진행 중 턴·작업 0, 선례 preflight 방식), 직전 게이트웨이 시작 뒤 300초 초과. 실행본 기존 6개 파일 sha256 = 표의 "적용 전" 값, NEW_FILES 4개 부재, `<HOME>/plugins/hejo` 대상 기록. 하나라도 다르면 멈추고 보고한다. 운영 저장소의 다른 작업이 team-kit 실행본을 바꾸는 중이어도 멈춘다.
+   (2) 롤백 연습(AT-RP-28, 재시작 없음): 0700 임시 폴더에 team-kit 실행본을 복사한다 → 후보를 적용한다 → spec 5.5 롤백(기존 6개 복원, NEW_FILES와 그 `__pycache__` 삭제)을 한다 → 기존 6개 sha256 = 적용 전, NEW_FILES 0개를 확인한다. 임시 폴더는 판정 뒤 지운다.
+   (3) 기록·보관: 기존 6개 실행본을 작업 문서 밖 0700 폴더에 보관한다(경로·sha256). 재시작 전 등록 덤프(6개 프로필), 오류 로그 줄 수, 기준 경고 문장 목록, 연결 줄 수를 증거 파일로 고정한다.
+   (4) 내림: 선례 순서(메일 신호 → gateway).
+   (5) 전환: `install/hejo-release /Users/Shared/hejo-releases/<f7fdc1a 앞 12자>-ref-photo/hejo`로 운영 문 후보 릴리스를 만들고 조립본 import를 확인한다. 보호 파일 해시를 전후로 기록하고, 새 릴리스의 `hejo-install --home <루트 홈>` 기본 모드를 1회 실행한다(선례 (4b)와 같음). team-kit은 표의 파일마다 임시 파일 + 이름 바꾸기로 교체하고 NEW_FILES를 만든다. 교체 뒤 각 sha256 = 후보.
+   (6) 올림: gateway → 메일 신호. 운영 저장소 `AGENTS.md` 149행 재시작 절차를 따른다. 새 프로세스 시작 시각 > 교체 파일 수정 시각.
+   (7) 확인: AT-RP-15(연결 줄 수·새 오류 문장), AT-RP-26 (다)(등록 덤프 차이 = CCTV 담당 직원의 `cctv_zoom` 하나), `<HOME>/plugins/hejo` RELEASE = `f7fdc1a…`. 실패하면 spec 5.5로 두 쪽 모두 되돌린다. 롤백 재시작 1회 허가. 롤백 뒤 AT-RP-28 실제 롤백 판정(등록 덤프 = 적용 전)을 하고 멈춰 보고한다.
+   (8) 수집·커밋: 운영 저장소 main에서 `./sync` → `./airport-check` → `git commit --only <AC-16 목록 경로 + 이 작업 운영 문서>`(AT-RP-16). 다른 작업·자동 기록 파일은 넣지 않는다. 푸시하지 않는다.
+   (9) 관측 대기: AT-RP-17·27은 사장이 hejo에서 실제로 요청한 뒤에만 판정한다. 구현 담당은 메시지를 보내지 않는다. 요청 전이면 "관측 대기"로 result를 낸다. AT-RP-27은 RP-04를 반영해 같은 턴(그 사장 글 다음, 다음 사장 글 전)의 마지막 assistant 행이자 사용자에게 보낸 답(도구 호출 없는 행)을 고른다.
+6. 위험도: 고위험. 증거 수준: AC-15·16·26(다) = 3, AC-28 = 2(연습) 또는 3(실제 롤백), AC-17·27 = 4.
+7. 변경 성격: 운영 적용(코드 변경 없음). 비교: 적용 전후 sha256·등록 덤프·연결 줄 수.
+8. 수락 시험: AT-RP-15~17·26(다)·27·28. 미실행.
+9. 범위·금지: 허가는 위 단계의 실행본 교체, 문 릴리스 생성·`hejo-install` 1회, 게이트웨이 재시작 1회(롤백 때 1회 추가), 운영 저장소 `./sync`·커밋. 금지: 제품 코드 수정(후보 커밋 그대로), 다른 직원 설정, 금고·`.env`·`config.yaml`·비밀 파일 열기, 실제 Slack·hejo·고객 메시지 발송, git push, `--rebaseline`, 허브·앱 변경. 병렬 갈래: 없음(단일 운영 절차).
+10. 가정·미확정: 실물 관측(AC-17·27)은 사장 행동에 달려 있다. 사장 요청 전에는 판정 부분 완료다.
+11. 사용자 확인: 이 인계는 사용자가 운영 적용(게이트웨이 재시작 1회 포함)을 승인한 뒤에만 착수한다.

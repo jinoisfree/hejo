@@ -56,3 +56,53 @@
 | TASK-04 사전 근거 | 분리된 가짜 팩 컨텍스트의 등록 전달과 기존 crop을 가짜 PNG에서 검사했다. 실제 확대 도구 검증 AT-RP-18~26은 미실행 | `task04-input-hashes.log`, `pack-ownership-probe.log`, `crop-coordinate-probe.log` |
 
 이번 결과는 사진 저장의 가짜 홈 통합 증거 수준 2다. 확대 도구 등록 검토, 운영 적용, 롤백 연습, 실물 저장·확대 관측은 남아 있다. TASK-05에서 RP-04를 반영해 같은 턴의 마지막 사용자 표시 답을 사용한다. 이 작업의 커밋은 지정한 작업 트리에 있고 푸시 대상은 아직 확정하지 않았다.
+
+## TASK-04 후속 구현 · 명세 3판
+
+앞 절의 TASK-04 보류 상태와 예정 목록은 이 후속 기록으로 갱신한다. team-kit 작업 트리 `hermes-hejo-jino-ref-photo-20261126`에 `f94048324427b8f75a1c547f75cbfa50fe55c294`을 커밋했다. 기반은 TASK-03 `6a933f478812cd485371466391128f27939eb183`이다.
+
+- `cctv_zoom`은 기존 `reference.Authority`로 대화 권한을 확인한다. 첨부와 최근 확인 캡처는 저장 도구와 같은 선별 함수를 쓰고, 참고 사진 ID는 기존 원자적 장부를 읽기 전용으로 조회한다. 수집 전용 `비`·`비아님` 참고 사진은 기존 판독 제외 규칙을 적용했다.
+- `vision.crop`과 `vision.model_caller`로 한 장을 판독한다. 질문 원문을 모델에 전달하고, 답은 최대 1500자로 반환한다. 영역을 생략하면 원본 전체를 판독한다. 자르기 앞에서 비율 및 최소 픽셀 크기를 확인한다. 반올림으로 사진 밖으로 한 픽셀 넘는 경우 시작 좌표를 안쪽으로 보정한다. 성공·실패 후 임시 사진과 상태 변화가 없다.
+- `_register_cctv`에서 기존 도구 다음에 등록한다. 선언과 카탈로그의 순서는 둘 다 `[cctv_reference, cctv_now, cctv_zoom]`이다. 변경은 기존 팩 필터를 통과하며 `generate_catalog()`, 팩 선택 구현, 배경 판독 코드에 변경이 없다.
+
+### TASK-04 자체 시험
+
+로그는 team-kit 작업 트리의 `.build/ref-photo/` 기준이다. 모델은 대역으로 실행했고, 사진 자르기는 실제 `vision.crop`을 가짜 PNG에 실행해 원본 픽셀과 비교했다.
+
+| 명령 또는 검사 | 실제 결과 | 로그 |
+|---|---|---|
+| 착수 SHA-256 대조 | 실행본과 작업 트리 기준본 4개가 인계서와 일치, 종료 0 | `task04-v3-input-hashes.log` |
+| `pytest lib/hermes_packs/cctv/tests/test_zoom.py` | AT-RP-18~25와 AT-RP-26 (가)(나) 포함 36개 통과, 종료 0. 실제 `PackContext`의 팩 켬에서 CCTV 도구 3개, 팩 끔에서 0개 | `task04-acceptance-final.log` |
+| `pytest lib/hermes_packs/cctv/tests` | 624개 통과, 종료 0 | `task04-cctv-final.log` |
+| `pytest tests` | 종료 1, 5332개 통과·74개 실패·오류 1개·63개 스킵. `24773f6` 및 TASK-03과 실패·오류 노드 집합 일치. `compare-task04.py` 종료 0 | `task04-team-final.log`, `task04-node-delta.log` |
+| 카탈로그에서 확대 이름만 제거한 사본의 팩 끔 시험 | 확대 도구가 등록되어 해당 단언이 기대대로 실패, pytest 종료 1 | `task04-catalog-mutation.log` |
+| 가짜 홈 `./airport-check --fast`, staged 사본 `./airport-check --snapshot`, `git diff --check` | 모두 종료 0. 커밋 한 번에만 같은 staged 사본 검사를 실행하는 임시 훅을 지정했다. 실제 명부·금고 대신 가짜 입력을 넣었다. 검사한 트리와 커밋 트리가 일치한다 | `task04-airport.log`, `task04-commit.log`, `task04-verified-tree.txt` |
+| `python3 .build/ref-photo/rollout-hashes.py` | 종료 0. 기존 team-kit 파일 6개의 실행본 일치, 새 파일 4개의 실행본 부재, 커밋의 변경 파일 전체와 후보 해시 확인 | `task04-rollout-sha256.json` |
+
+TASK-04 가짜 홈 증거는 수준 2다. AT-RP-26 (다) 운영 등록 덤프, 적용·롤백 연습, 실물 관측은 TASK-05에 남아 있다.
+
+### TASK-05 최종 후보 파일 SHA-256
+
+team-kit 기준 경로는 `hermes/plugin-store/team-kit/`다. 후보는 `f94048324427b8f75a1c547f75cbfa50fe55c294`의 Git blob이다. 적용 직전에 기존 파일과 신규 파일 부재를 다시 확인한다.
+
+| 구분 | 파일 | 적용 전 SHA-256 | 후보 SHA-256 |
+|---|---|---|---|
+| 기존 | `__init__.py` | `4ca0e6a3c0fe80a23e97daa9b777fc5097d44bd0039f5a3242b92b2d93c63c63` | `2c3e2ed478a4ebd97edd38ab337b1d275ff74eff3737c73ad822c919bf364ba2` |
+| 기존 | `lib/hermes_team_services/learning.py` | `c031a239be7045101fa2ab7d4680c1992fdfe1d3ab3afde9854e04614d126848` | `b2f96493f396d8ca8a11c62ec1c576ef11691e3779780b65fc2ca7089a356b90` |
+| 기존 | `lib/hermes_packs/cctv/reference.py` | `a9c008b5948182ea20ce07f8a9bbe17349ebf6392a9b724951bd312fa921c235` | `9d5eb6fc64e98d9ed9c25866dd925347264a4b49a5a2e19da8eeb64459de0927` |
+| 기존 | `lib/hermes_packs/cctv/pack.yaml` | `703925826b15a5ac6be8eb64011dae278875e5d81bfbddace320e4d7ae65ff2f` | `73e3c2b5348acea416a857b9878c6dd3d290c446fdc860ba1458b78e1114f584` |
+| 기존 | `lib/hermes_packs/cctv/README.md` | `4458893adcdeb942ab4372692b9fad914d60324e1339058fe9e1a87b6e03b6db` | `ca4f211febf23500e301d33036365de2b27d19309c7bc66874ab4e104891730e` |
+| 기존 | `lib/hermes_packs/catalog.json` | `cfb1a1f7bf3e20b5ecb6deff4fb4424801d18670ce935974971d11e03ae15f71` | `723087d9f2fe57ff2c4e26149037b205aeb6917d4921e12d1549b26d4f0d6c60` |
+| NEW_FILES | `tests/test_learning_hejo_media.py` | 없음 | `d1b273fc0504449e0a7688923bc2c5f3d32a51d473182818938f93c40c7c0847` |
+| NEW_FILES | `lib/hermes_packs/cctv/tests/test_hejo_reference_photo.py` | 없음 | `1067809ca647bb43848d45a51eff0f369dae8f4a4f8d3d9ca28e0d5fd263d5af` |
+| NEW_FILES | `lib/hermes_packs/cctv/zoom.py` | 없음 | `4234d358842873068394860c6a7a971f2a075768a37f343777e0877243c2f0b6` |
+| NEW_FILES | `lib/hermes_packs/cctv/tests/test_zoom.py` | 없음 | `c9fb88456a5dc28d152267d8a058864d3dbbd622979ff93ec3a82c4c44bfe03d` |
+
+운영 문 후보는 `f7fdc1a6a43e04a34dc90385fe3193427d393414`이다. 아래 값은 소스 후보 해시다. 운영 릴리스 생성과 링크 전환은 TASK-05에서 수행한다.
+
+| 파일 | 후보 SHA-256 |
+|---|---|
+| `gate/adapter.py` | `e14e368686b3c3173c65aacda3481aa94d19192d65497d147db929804a9817d1` |
+| `gate/tests/test_owner_query.py` | `d8c5d9903a889d7fe02d7bbda40b9dc91478897d4faf8ef443101bb37179ca4c` |
+| `gate/tests/test_owner_query_attachments.py` | `502a310993fbb982c1101a6a378f5c667827b4e27f7db689ec97e0ab2c3134ee` |
+| `gate/tests/test_reference_photo_integration.py` | `3a213030b43f187157bc50c55476abb354bd685591b92fe44fa442340f0cc914` |

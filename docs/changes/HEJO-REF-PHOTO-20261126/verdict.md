@@ -48,3 +48,23 @@
    - 남은 조건: (1) spec 3판 기준 TASK-04 구현과 AT-RP-18~26(가짜 홈) 통과 (2) 계획 담당 재검증 (3) TASK-05 별도 인계로 운영 적용·롤백 연습·실물 관측 (4) 현재 명세 반영.
 
 9. 현재 명세 반영 요청: 아직 없음(완료 판정 뒤).
+
+---
+
+## 검증 판정: HEJO-REF-PHOTO (2회, 2026-11-26, TASK-04 재인계 결과)
+
+1. 판정: **부분 완료**. TASK-01~04는 승인 기준(증거 수준 2)을 충족했다. 고위험 작업에 필요한 운영 증거(수준 3·4)와 TASK-05(운영 적용·롤백·실물 관측)가 남아 있어 완료로 판정하지 않는다.
+2. 검증 조건: 교차 모델(구현 codex/gpt-6.2-sol, 검증 이 plan 대화). 검토한 코드는 team-kit `f94048324427b8f75a1c547f75cbfa50fe55c294`(작업 트리 `../.worktrees/hermes-hejo-jino-ref-photo-20261126`, 작업 트리 깨끗함), 문은 1회 판정 그대로(`a05c456`·`8f6315c`·`f7fdc1a`, 변경 없음 → 결과 재사용).
+3. 설계 적합성(4.2): V-1 보완 뒤의 spec 3판이 REQ-RP-05를 충족한다. 등록은 `_register_cctv`의 같은 toolset이고, 소속 판정은 `pack.yaml`과 `catalog.json` 두 목록이 같아야 한다. 실제 `PackContext`로 팩을 끈 직원에게 세 도구가 모두 걸러지는 것을 시험이 확인한다(카탈로그에서 확대 이름만 뺀 변이 사본에서 실패하는 것도 구현 보고 로그로 확인). 확대는 저장 도구와 같은 `Authority`·사진 고르기 함수(`reference._image`·`_checked_image`)와 기존 `vision.crop`·`vision.model_caller`만 쓴다. 새 이미지 처리나 모델 경로는 없다.
+   - 설계에 없던 점 2가지는 수용한다. (가) 참고 사진 ID로 판독할 때 `비`·`비아님` 사진은 `CCTV_REFERENCE_UNKNOWN`으로 거부한다. 팩 스키마가 이미 "학습 사진 수집 전용, 판독에 쓰지 않음"이라고 정해 두었으므로 기존 규칙을 지킨 것이다. (나) 반올림으로 한 픽셀 넘칠 때 시작 좌표를 안쪽으로 보정한다. AC-18의 ±1px 허용 안이다.
+4. 직접 확인한 것(검증자 실행, 로그 `/tmp/rp-verify2/`, 보존 안 함)
+   - diff 읽기: `__init__.py`(+4), `catalog.json`·`pack.yaml`(`cctv_zoom` 추가, 같은 순서), `reference.py`(`_read_index`·`_find`·`_stored_image` 분리, 기존 `_index`·`_remove` 동작 보존), `zoom.py`(137행), `test_zoom.py`, README 1줄. 보고에 없는 변경은 없었다.
+   - `pytest lib/hermes_packs/cctv/tests/test_zoom.py`: 종료 0, 36 passed(AT-RP-18~25·26(가)(나)). 시험 사진은 위치마다 색이 다른 가짜 PNG이고, 기대 잘림은 PIL `crop`으로 따로 계산해 바이트까지 비교한다. 구현과 독립적인 기대값이다.
+   - `pytest lib/hermes_packs/cctv/tests tests/test_learning_hejo_media.py tests/test_hejo_session_proof.py`: 종료 1, 629 passed·7 failed. 실패 7개는 1회 판정에서 기준 `24773f6`에도 있던 같은 노드다(이 검증 환경의 기존 실패).
+   - 실행본 team-kit 6개 파일 sha256이 적용 전 값과 같고, `cctv/zoom.py`는 실행본에 없다. 운영 쪽 변경이 없음을 확인했다.
+   - 후보 blob 해시를 표본 확인했다. `zoom.py`의 `git show f9404832:… | shasum` 앞자리 `4234d35884287306`이 impl-report 표와 같다.
+5. 지적: 새 차단·비차단 지적 없음. V-1은 수정 확인으로 닫는다. V-2는 1회 커밋에 포함돼 닫혔고, 이번 impl-report 추가분도 이 판정과 함께 커밋한다. 기술 부채 T-1은 유지한다.
+6. 기획설계로 넘긴 것: TASK-05 인계서 [handoff-task05.md](handoff-task05.md). 수락 시험 AT-RP-27에는 RP-04를 반영했다(같은 턴의 마지막 사용자 표시 답).
+7. 미검증 범위: 운영 적용, 롤백 연습·실제 롤백, 재시작 뒤 연결·등록 덤프(AT-RP-15·16·26(다)·28), 실물 저장·확대(AT-RP-17·27).
+8. 남은 조건(원인 분류: 해당 없음, 계획된 남은 단계): 사용자의 운영 적용 승인 → TASK-05 실행 → 재검증 → 실물 관측 → 현재 명세 반영.
+9. 현재 명세 반영 요청: 아직 없음.
