@@ -74,3 +74,30 @@ M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요�
 | 원격 확인 | 시작·종료 시 github/main 모두 `425d5650a1ab520ac9746c7f26a4a26299c80a48`. 해당 tip에서 후보로 조상 검사 종료 0. 추가 병합 없음 | `remote-start.txt`, `remote-final.txt`, `ff.txt` |
 
 보완 2의 자체 시험 조건을 충족했다. 다음 단계는 계획 담당의 재검증과 사용자 푸시 승인이다.
+
+## TASK-03
+
+공개 기준본 `a90dc1d4c767add55a3e7c41c5638430be854dec`에서 시작했다. 후보 `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`까지 네 커밋을 만들었다.
+
+| 커밋 | 변경과 이유 |
+|---|---|
+| `8de1848` | history transport 하네스에 말풍선·섬 선택을 추가했다. 말풍선은 BubbleReveal의 대상과 대화 열기 동작을 확인하고 창을 여는 순서로 openFromBubble을 호출한다. 섬은 IslandModel이 만든 worker 동작을 ConversationView의 실제 island.onAction에 전달한다. 두 경우 같은 알림 key에 notice 1건·thread 0건, bell/thread 최대 seq, 카드 소실을 단언한다. |
+| `5e18f50` | 다음 줄과 결합하는 경우에만 멘션 줄을 strip한다. 기존 판정과 300글자 제한을 유지하고 AT-AS-09·10의 공용 표에 공백 사례 둘을 추가했다. |
+| `c888671` | 앱 시작 시 인스턴스 잠금을 얻고 사본 정리를 한 번 예약한다. 로그인 시작과 응용 프로그램 폴더 판정을 공유한다. 백그라운드에서 두 폴더의 바로 아래 앱 디렉터리를 읽고 본인·링크·실행 중 사본을 제외한다. 동일 ID이며 정수 빌드가 더 낮은 사본마다 trashItem을 호출하고 원래 경로·빌드·도착 경로 또는 오류를 stale-copies 로그에 남긴다. 앱 시험에는 임시 폴더·실행 목록·이동·기록 대역을 사용했다. |
+| `878ce94` | 공개 AGENTS에 개발판의 설치 검증 백업 지침 한 줄을 그대로 반영했다. |
+
+증거는 공개 worktree의 `.build/tidy/task03/`에 있다. before는 기준본, after는 후보 결과다. 실행기는 임시 HERMES_HOME을 썼다.
+
+| 수락 시험 | 기준본 선실행 | 변경본 자체 시험 |
+|---|---|---|
+| AT-TIDY-04·04b·05~08·08b | 시험 추가 후 typecheck 종료 1. 기준본에 StaleCopies가 없어 실행 전 컴파일 실패(`before/stale-baseline.txt`). 최초 실행기의 중복 TestFailure 선언은 정정 후 다시 확인했다. | 주입 단위 시험 종료 0(`after/stale-pass.exit`). 양쪽 설치 위치, 제외 조건, 실패 후 다음 폴더 처리 및 사본별 결과 로그 확인. 시험 작성 중 임시 경로 별칭 표기 차이로 실패해 존재하는 부모 경로를 정규화해 비교했다. |
+| AT-TIDY-09·10 | get-hejo 두 실행 줄 확인. 공개 지침 검색 종료 1(줄 없음). | 설치 스크립트·버전 파일 diff 없음, 두 open 경로·두 지침의 일치 확인(`after/static.exit`, 0). |
+| AT-TIDY-11 | 기준 제품에 새 하네스만 적용해 bubble·island 모두 통과(`before/v3.txt`). | 실제 입력 장치 대신 대화 창과 선택 콜백을 사용하는 loopback 통합 시험(수준 2). |
+| AT-TIDY-12·13 | AT-AS-09·10 표에서 새 AT-AS-09 공백 두 사례만 실패, 21 통과(`before/preview.txt`). | 23개 통과(`after/preview.txt`). |
+
+### 전체 회귀와 검증 경계
+
+- 기준본 pytest 590개 중 589 통과·1 실패, 후보 594개 중 593 통과·1 실패(각 종료 1). 실패 노드는 양쪽 모두 `test_at_hf_08[True]`의 hermes_facility import다. JUnit 비교기 종료 0. 기존 노드 누락·결과 변경 0, 추가한 공백 사례가 AT-AS-09와 AT-AS-10에서 각각 두 개씩 통과했다(`before/pytest.xml`, `after/pytest.xml`, `after/comparison.txt`).
+- 후보의 런타임 Python 개인값 검사, 앱 빌드, 앱 전체 시험이 모두 종료 0이었다(`after/private.exit`, `after/build.txt`, `after/app.txt`). 후보 history transport 바이너리를 다시 빌드하고 전체 시험을 실행했다(`after/history-build.txt`, `after/history.txt`).
+- 설정 파일·설치 스크립트·버전 변경은 없다. 앱 설치 및 실제 응용 프로그램 폴더 조작 없이 주입 시험으로 확인했다. 실제 휴지통 결과와 업데이트 후 실행 경로는 TASK-04의 M-01에서 확인할 항목이다.
+- 기준본 앱 전체 시험은 첫 실행에서 AT89 행 애니메이션 단언으로 종료 1, 같은 기준본·실행기로 다시 실행해 종료 0이었다(`before/app.txt`, `before/app-retry.txt`). 후보는 첫 실행에서 통과했다. 후보 히스토리 전송 시험은 47개 통과·종료 0이었다.
