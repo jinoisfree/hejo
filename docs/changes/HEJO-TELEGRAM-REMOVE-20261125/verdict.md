@@ -101,3 +101,18 @@
 4. 직접 확인한 것: 조립본 `adf54d76c967-telegram-remove/hejo`에서 .pyc가 아닌 파일 51개 = Q 기대 목록 51개이고 바이트가 일치한다(구현 담당 대조, 기대·관측 manifest `bec08d5c…` 동일). 추가 21개는 모두 `.pyc`(검증 담당 find 확인). .pyc가 아닌 파일 중 RELEASE보다 나중에 바뀐 것은 0개다. 현재 운영 7617b0d 릴리스에도 .pyc가 23개 있어, 실행 캐시가 생기는 것은 정상이다. RELEASE = Q, telegram*.py 0개, 조립본 import 종료 0.
 5. 지적: V6-01(차단) → **수정**: 인계서 5판에서 대조 기준을 "Q 기대 파일 바이트 일치 + 추가는 .pyc만"으로 바꾸고, 9(2) 통과를 기록했다. 구현 지적 없음.
 6. 원인 분류: **설계 오류**. 남은 조건: 인계서 5판 (0')부터 (9)까지 통과, 사장 M1.
+
+## 7회 (2026-11-26) — TASK-03 운영 적용: 자동 확인 통과, 사장 M1 대기 (부분 완료)
+
+1. 판정: **부분 완료**. AT-HTR-40·41·42는 통과했다. 남은 것은 실물 확인 M1(사장)뿐이다. 원인 분류: 미완료 원인 없음 — 남은 조건이 사장 확인이다.
+2. 검증 조건: 교차 모델. 대상: impl-report 7회, 인계서 5판, 증거 `preflight-v7.json`·`error-baseline-v7.json`·`operation-v7.jsonl`·`final-v7.json`·`postcheck-v7.json`.
+3. 설계 적합성(4.2): 적합. 서버 문은 Q로 돌고, Hermes 텔레그램은 꺼졌고, hejo 텔레그램 자료는 백업된 뒤 원래 위치에서 사라졌다. 순서(끄기 → 설치 → 삭제 → 올림)는 design 4절대로다.
+4. 검증 담당이 직접 확인한 것(읽기만):
+   - 설치 링크 6개 모두 `adf54d76c967-telegram-remove/hejo/gate`, 조립본 RELEASE = `adf54d76c967707078f19c7dab09d8a50f44d489`.
+   - `hermes config get platforms.telegram.enabled` = `false`.
+   - `~/.hermes/hejo/telegram.json`과 `~/.hermes/shared/hejo/telegram`이 없다(재시작 뒤 다시 생기지 않음). 백업 폴더 `telegram-remove-20261125`·`-20261126`이 모두 0700으로 있다.
+   - `gateway_state.json`: 현재 pid 44612가 slack·photon·hejo·discord·프로필 hejo 5개를 connected로 썼다. telegram은 이전 pid의 disconnected 항목 하나뿐이다 → AT-HTR-40(4판) 충족.
+   - 로그(기준 offset 이후): 유일한 ERROR는 09:01:16 `hejo_primary_unavailable` 1건이다. 이전 게이트웨이(7617b0d)를 내리는 중에 났고(09:01:17 telegram disconnected보다 앞), 기준 구간에 있던 종류(TD-2)다. 새 게이트웨이 시작(09:01:34) 뒤에는 ERROR·Traceback 0, 텔레그램 줄은 Hermes "explicitly disabled" 경고 1줄뿐, 디스코드 연결 줄이 있다 → AT-HTR-42 충족.
+   - capabilities HTTP 200·history-v1, 허브 PID 불변, 백업 해시 일치는 증거 파일 기준이다(재현하지 않음).
+5. 지적: 없음. 기술 부채 TD-2(기존 `hejo_primary_unavailable`)는 그대로 남아 있다.
+6. 남은 조건: 사장 M1(디스코드 방 채널에 직원 앞 글 1개 → hejo 앱과 디스코드에 답). M1이 통과하면 TASK-03 완료, 이어서 TASK-04(공개 문서 갱신·AT-HTR-02 제외 없이·P 푸시 승인·새 앱 배포·M2·백업 두 폴더 삭제 AT-HTR-45).

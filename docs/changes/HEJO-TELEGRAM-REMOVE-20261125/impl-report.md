@@ -136,3 +136,19 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 | 9(1) 디스크·Git·설치 링크와 영수증·서비스·유휴 사전 확인 | 종료 0. 일반 config get은 키 없음 종료 1 | `.build/telegram-remove/task03/preflight-v6.json` |
 | Q 기대 파일과 보존 조립본 파일 집합 대조 | 종료 1. 기대 파일 51개 일치, 추가 21개 | `.build/telegram-remove/task03/release-integrity-v6.json` |
 | 조립본 런타임 import·추가 파일 분류와 5회 기록 확인 | 종료 0. 추가 파일 21개 모두 Python 캐시, 5회 목록 SHA-256 없음 | `.build/telegram-remove/task03/release-evidence-v6.json` |
+
+## 7회 — TASK-03 서버 적용 및 자체 검증
+
+- **구현자 판단은 운영 적용 및 자동 확인 통과, M1 대기**다. 인계서 5판(`d7aef56`)에 따라 AT-HTR-43과 9(2)의 기존 판정을 재사용했다. 보존된 운영판 Q `adf54d76c967707078f19c7dab09d8a50f44d489` 조립본으로 전환했다.
+- 사전 확인에서 시스템 데이터 볼륨 가용 84.24 GiB, 기존 릴리스 `7617b0d` 링크 6개·영수증 일치, 진행 중 턴·작업 0을 확인했다. 서비스 내림 직전에 직전 24시간 `gateway.error.log`의 오류 45건과 정규화한 오류 종류 9개, 두 로그의 inode·크기를 기록했다. 로거 및 메시지 첫 낱말의 조합은 비밀이나 식별자가 남지 않도록 지문으로 기록했다.
+- 메일 신호 → 게이트웨이 순으로 내렸다. 새 0700 백업 `hejo/backups/telegram-remove-20261126/`에 텔레그램 자료 두 경로와 `config.yaml`을 권한 보존 복사해 해시·권한을 대조했다. 내림 구간에서 `hermes config set platforms.telegram.enabled false` 한 번과 Q 설치 한 번이 각각 종료 0이었다. 설치 전후 해시 대조에서 금고·관리 파일 변경 0, 루트·프로필 설정 변경 0(비활성화 명령 뒤 기준), 영수증 전환 일치를 확인했다. 백업 검증 뒤 텔레그램 원본 두 경로를 삭제했다.
+- 게이트웨이 → 메일 신호 순으로 올리고 두 서비스가 실행된 상태에서 수락 시험 4판을 적용했다. **AT-HTR-40** 링크 6개·영수증·RELEASE는 Q이고, `capabilities`는 HTTP 200·`history-v1`이다. 디스코드·hejo·프로필 hejo 5개·Slack·photon은 현재 게이트웨이가 기록한 connected였다. 텔레그램은 현재 게이트웨이 항목이 없고 이전 PID의 disconnected 항목만 남았다. 허브 PID는 동일했다.
+- **AT-HTR-41** 원본 두 경로는 없고 새 백업의 목록·SHA-256·권한이 원본 기록과 같았다. 20261125 백업도 5회 기록과 일치한다. **AT-HTR-42** 신규 ERROR 0건, 기준 밖 오류 0건, Traceback 0건, 텔레그램 연결 로그 0건, 비활성화 경고 1건, 디스코드 로그인 표식 있음, hejo 민감 패턴 0건이었다. 재시작 뒤 일반 설정 조회도 `false`였다.
+- 운영 증거 수준 3을 확보했다. 롤백 조건은 발동하지 않았다. 기존 운영 결함 TD-2(`hejo_primary_unavailable`)는 별도 작업 후보다. TASK-04, 백업 삭제, 푸시는 미실행이다. 사장 M1은 증거 수준 4의 남은 항목이다.
+- **M1 요청** “디스코드에서 hejo와 연결된 방 채널에 직원에게 글을 한 건 보내고, 그 직원의 답이 디스코드와 hejo 앱 양쪽에 보이는지 확인해 주세요.”
+
+| 실행 또는 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| 사전 점검 및 최근 24시간 오류 기준 수집 | 종료 0. 기준 ERROR 45건, 정규화 종류 9개 | `.build/telegram-remove/task03/preflight-v7.json`, `error-baseline-v7.json` |
+| 백업·`hermes config set`·Q 설치·원본 삭제·서비스 재시작 | 운영 스크립트 종료 0. 게이트웨이·메일 내림과 올림, 설정 변경, 설치 모두 종료 0 | `operation-v7.jsonl`, `data-before-v7.json`, `hashes-before-install-v7.json`, `hashes-after-install-v7.json` |
+| AT-HTR-40~42와 후속 읽기 확인 | 종료 0. 운영판 Q, HTTP 200·history-v1, 두 백업 해시 일치와 원본 부재 확인 | `final-v7.json`, `logs-new-v7.json`, `postcheck-v7.json` |
