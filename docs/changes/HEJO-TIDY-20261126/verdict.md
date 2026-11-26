@@ -116,3 +116,5 @@
    - 비차단 관찰: 실행 중 앱 목록(`NSWorkspace.runningApplications`)을 백그라운드 큐에서 읽는다. 문서상 읽기는 허용된다. 실물 M-01에서 함께 본다.
 6. **미검증 범위:** 실제 설치 Mac에서의 동작(M-01, 증거 수준 4)은 릴리스 뒤에 확인한다.
 7. **남은 조건:** 푸시 2(사용자 승인) → TASK-05 감사 → TASK-06 → 푸시 3 → TASK-04 릴리스 → M-01 → TASK-07.
+
+- **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`, `merge-base --is-ancestor 878ce94 github/main` 종료 0. 푸시 2 완료.
