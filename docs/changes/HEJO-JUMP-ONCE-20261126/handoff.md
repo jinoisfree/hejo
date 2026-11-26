@@ -10,7 +10,7 @@
 5. **기존 경로 판정**: design 4절. 입구의 직접 `history.scrollTo`, `onAnchor`의 이동, `pendingRevealScroll`, `scrollTo`의 세 번 시작, 카드창 경고 줄 삽입, `history-status` 카드는 같은 변경에서 지운다. 선택 변경 때 전체 갱신은 그대로 둔다.
 6. **위험도·증거**: 일반. 필요한 증거 수준 2(앱 시험 하네스와 가짜 서버). 앱 설치·서버 작업 없음. 되돌리기는 커밋 되돌림.
 7. **변경 성격**: 의미 변경(화면 동작). 비교: 수락 시험의 "기준본 기대" 열과 AT-JO-10·16의 기준값.
-8. **수락 시험**: AT-JO-01~17(`tests/acceptance/HEJO-JUMP-ONCE.md` 2판). 기대값 출처: spec 4·5절과 시험의 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 대기.
+8. **수락 시험**: AT-JO-01~17(`tests/acceptance/HEJO-JUMP-ONCE.md` 2판). 기대값 출처: spec 4·5절과 시험의 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 2회차 APPROVED.
 9. **작업 범위·순서**
    1. 공개 worktree를 0절 시작점에서 만든다: `../.worktrees/hejo-jump-once-public-20261126`, 브랜치 같은 이름. 증거는 그 worktree의 `.build/jump-once/`(커밋하지 않음).
    2. **TASK-01 시험 먼저**: AT-JO-01~15·17을 `app/Tests/`에 쓰고 기존 실행 입구에 등록한다. 가짜 서버가 필요한 시험은 기존 기록 하네스(`HistoryAutoloadHarness`와 그 가짜 서버)를 넓혀 쓴다. 제품 수정 전 시작점에서 돌려 `.build/jump-once/baseline.log`를 남기고 "기준본 기대"와 대조한다. 누름 한 번에 갱신이 몇 번 도는지, 요청 순서, 글 지정 열기가 사라지는 경우가 있는지를 기존 `ThreeTapDiagnostics`로 기록해 impl-report에 적는다. 어긋나면 제품을 고치지 말고 멈추고 보고한다.
