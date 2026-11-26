@@ -191,3 +191,19 @@
    3. AT-TIDY-14b(계획 담당, 읽기): `gh release view v0.2.9`.
    4. M-01(서버 Mac·맥북).
    5. TASK-07 현재 명세 반영.
+
+## 검증 판정 8회 (2026-11-26): 푸시 4·게시·AT-TIDY-14b
+
+- **푸시 4:** `git ls-remote github refs/heads/main` = `2dea766cbdbd5e179a6269aabbfefc750036b219`, 조상 검사 0.
+- **게시:** 사장이 `hejo-ship publish`를 실행했고 출력은 `PUBLISHED v0.2.9`였다. 태그 `v0.2.9` = `2dea766`. GitHub 최신 릴리스 = v0.2.9.
+- **AT-TIDY-14b 통과**(읽기 명령 `gh release view v0.2.9`):
+  - isDraft false.
+  - 자산 `hejo-0.2.9-arm64.zip`: 6,839,174바이트, `sha256:69ab96c7…0186`. `prepared.json`과 같다.
+  - 자산 `appcast.xml`: 968바이트.
+  - 증거: 공개 worktree `.build/tidy/m01/at-tidy-14b.json`.
+- **M-01 설치 전 기록(이 서버 Mac, `.build/tidy/m01/server-before.txt`)**
+  - `/Applications/hejo.app`: 빌드 10, 실행 중(PID 76798, `/Applications/hejo.app/Contents/MacOS/hejo`).
+  - `/Applications/hejo-typing-previous.app`: 빌드 9.
+  - `/Applications/hejo-connection-stuck-…-previous.app`: 빌드 9.
+  - 분류 예정(N = 11, Sparkle 갱신): 갱신 경로 = `/Applications/hejo.app`, 적격 = 빌드 9 사본 2개(실행 중 아님), 보존 = 다른 번들 ID 전부.
+- **남은 조건:** 사용자의 앱 갱신(서버 Mac·맥북) → M-01 판정 → TASK-07.
