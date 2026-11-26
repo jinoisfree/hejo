@@ -78,3 +78,41 @@
 7. **남은 조건:** 푸시 1(사용자 승인) → `ls-remote` 확인 → TASK-03 인계. 앱 릴리스와 현재 명세 반영은 뒤 작업이다.
 
 - **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `a90dc1d4c767add55a3e7c41c5638430be854dec`, `merge-base --is-ancestor a90dc1d github/main` 종료 0. TASK-02 완료. HEJO-TELEGRAM-REMOVE의 `1fa08c6`은 더 푸시할 필요가 없다(내용 포함).
+
+## 검증 판정 4회 (2026-11-26): TASK-03 이전판 정리 + 절차 + V-3 + V-4
+
+1. **판정: 완료(TASK-03, 증거 수준 2).** 실물 확인 M-01은 릴리스(TASK-04, 맨 마지막) 뒤에 한다.
+   - 푸시 후보: `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`(`a90dc1d` → `8de1848` → `5e18f50` → `c888671` → `878ce94`).
+2. **검증 조건:** 교차 모델(구현 codex, 검증 Claude). 작업 트리는 깨끗하다. 구현 보고: 개발 main `14b03b8`.
+3. **설계 적합성(4.2):** 적합.
+   - **공항 설계(ARCHITECTURE 3·6·8절)**
+     - 정리 기능은 관제 화면 칸(`app/Sources/StaleCopies.swift`)에만 있다. 새 설정·저장 파일은 0이고, 기록은 OS 통합 로그뿐이다.
+     - 옮기는 대상은 같은 번들 ID의 자기 이전판뿐이다. 사장 칸과 `~/Library/Application Support/hejo`는 건드리지 않는다.
+     - `install/` 변경 0(D-03). 판정 원본은 앱 한 곳이다.
+   - **D-02:** 설치 위치 판정을 복제하지 않았다. `LoginLaunch.applicationFolders` 하나로 묶고 `isInstalled`와 정리가 함께 쓴다. 기존 호출부는 기본값 인자로 그대로다.
+   - **V-4(D-05):** 바뀐 것은 이어 붙이는 경우에 `preview.strip()`을 쓰는 한 줄뿐이다. 판정 규칙과 300 글자 묶음은 그대로다.
+   - **V-3(D-06):** 실제 앱 경로를 쓴다. 말풍선은 `ConversationView.openFromBubble`(`AppDelegate.swift:286`과 같은 입구), 섬은 `island.onAction`(`ConversationView.swift:272`).
+4. **직접 확인한 것**(증거 수준 2)
+   - 코드 읽기: `StaleCopies.clean`의 조건이 spec 조건 1~4와 같다(같은 ID, 자기 아님, 정수 빌드 < 자기, 실행 중 아님).
+     - 두 폴더 모두 최상위만 본다. 심볼릭 링크와 디렉터리가 아닌 항목은 건너뛴다.
+     - 휴지통 실패는 로그만 남기고 다음 사본으로 넘어간다.
+     - 실제 실행에서는 `trashItem`이 돌려준 결과 경로를 남긴다.
+   - 시험 코드 `StaleCopiesTests.swift`가 다루는 것:
+     - AT-TIDY-04·04b(두 폴더 × 자기 위치 두 경우, 각 정확히 2건)
+     - 05(다른 ID·plist 없음·`abc`·빌드 11)
+     - 06(설치 위치 밖), 07(하위 폴더·실행 중)
+     - 08(첫 실패 뒤 계속), 08b(이동·실패 기록)
+   - 기본 앱 시험 목록에 등록됐다(`TestMain.swift`).
+   - 증거 `.build/tidy/task03/`
+     - 기준본(`a90dc1d`):
+       - 정리 시험은 기능이 없어 형검사 종료 1. 재현 시험으로서 의도한 결과다.
+       - AT-AS-09는 새 두 행만 실패한다. 재현 시험으로서 의도한 결과다.
+       - bubble·island는 2 passed. 보존 시험으로서 통과해야 하는 결과다.
+     - 후보:
+       - preview 0, history 47 passed, app.exit 0, build 0, private 0.
+       - JUnit 590 → 594(추가 노드만), 새 실패 0.
+   - 원격 `a90dc1d` 그대로이고, `merge-base --is-ancestor github/main 878ce94`가 0이다. fast-forward로 올라간다.
+5. **지적:** 차단 0.
+   - 비차단 관찰: 실행 중 앱 목록(`NSWorkspace.runningApplications`)을 백그라운드 큐에서 읽는다. 문서상 읽기는 허용된다. 실물 M-01에서 함께 본다.
+6. **미검증 범위:** 실제 설치 Mac에서의 동작(M-01, 증거 수준 4)은 릴리스 뒤에 확인한다.
+7. **남은 조건:** 푸시 2(사용자 승인) → TASK-05 감사 → TASK-06 → 푸시 3 → TASK-04 릴리스 → M-01 → TASK-07.
