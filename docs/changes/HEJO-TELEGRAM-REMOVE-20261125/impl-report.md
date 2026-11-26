@@ -223,3 +223,23 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 | 원격 포함 확인 및 병합 사전 검사 | 원격 tip과 후보가 갈라졌고 사전 검사에서 충돌 0건 | `cleanup-remote.txt`, `cleanup-tracking-ancestor.exit`, `cleanup-remote-ancestor.exit`, `cleanup-candidate-in-remote.exit`, `cleanup-merge-tree.txt`, `cleanup-merge-tree.exit` |
 
 계획 담당에게 최신 원격 tip을 포함할 다음 절차와 검증 범위 결정을 인계한다. TASK-04b 앱 배포·M2·백업 삭제는 공개 푸시 이후에 남아 있다.
+
+## 11회 — 재병합(425d565)
+
+- 공개 worktree `hejo-telegram-remove-public-20261125`에서 정리 커밋 `1ca2cbbf25ddf8da0697e03175fb25292dabf701`에 `github/main`의 HEJO-ALERT-SEEN tip `425d5650a1ab520ac9746c7f26a4a26299c80a48`을 합쳤다. `git fetch github main`과 `git merge --no-ff github/main` 각각 종료 0, 충돌 0건. 병합 커밋은 **`1fa08c624828a6184156d602a8ca647b78d9dbfa`**다.
+- 병합 트리 `b56d39119db082279d9a1f26949b9e1936c5f69a`가 사전 검사에서 기록한 트리와 일치한다. 규격 변경 0건이며 작업 트리는 깨끗하다. 병합 외 코드 수정은 없었다.
+- 지정된 축소 시험을 `task04b-merge/run-check.sh` 환경으로 실행했다. 기존 기준선은 재측정하지 않았다. 전체 pytest의 유일한 실패는 기존 `tests/acceptance/test_gate_foundation.py::test_at_hf_08[True]`의 선택 모듈 `hermes_facility` 누락이다.
+- 시험 뒤 `git ls-remote github refs/heads/main` 종료 0. 원격과 로컬 추적 tip은 병합한 `425d5650a1ab520ac9746c7f26a4a26299c80a48`이었다. `git merge-base --is-ancestor github/main HEAD`와 원격 tip 해시를 쓴 동일 검사 모두 종료 0. 역방향은 종료 1로 원격 반영 전이다.
+
+증거는 공개 worktree의 `.build/telegram-remove/task04c-merge/`에 있다.
+
+| 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| 필수 pytest 5파일 | 종료 0, 117건 통과, 오류·건너뜀 0 | `required-pytest.txt`, `required-pytest.xml` |
+| 전체 pytest | 종료 1, 557건 중 556건 통과·기존 1건 실패, 오류·건너뜀 0. JUnit 실패 집합 검사 종료 0 | `full-pytest.txt`, `full-pytest.xml`, `pytest-check.txt` |
+| `bash app/scripts/build.sh` | 종료 0 | `app-build.txt` |
+| `bash app/scripts/test.sh` | 첫 실행 종료 0, 재실행 0회. AT-HD-50~53·AT-HTR-22·사장 프로필 앱 시험 통과 | `app-test-1.txt` |
+| 런타임 Python `scripts/scan_private.py` | 종료 0, 지적 0 | `private-scan.txt` |
+| 원격 및 트리 확인 | 원격 조회 종료 0, 원격 tip의 후보 조상 확인 종료 0, 작업 트리 변경 0 | `remote-tip.txt`, `tracking-ancestor.exit`, `remote-ancestor.exit`, `final-tree.txt` |
+
+계획 담당이 공개 worktree의 위 커밋을 검증한 뒤 `github/main`을 다시 확인하고 푸시 승인 대상을 확정한다.

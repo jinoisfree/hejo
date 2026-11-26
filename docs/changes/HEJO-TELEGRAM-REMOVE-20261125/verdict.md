@@ -168,3 +168,15 @@
 - 원격 `github/main` = `425d5650a1ab520ac9746c7f26a4a26299c80a48`(HEJO-ALERT-SEEN 4커밋, f8d91c5 위). 후보와 갈라져 fast-forward가 아니다.
 - 검증 담당 merge-tree(1ca2cbb, 425d565): 충돌 0, 합친 트리 `b56d3911`. 그 트리에 텔레그램 흔적 0(docs/changes·제외 파일·번역 키 빼고), 규격 파일 변경 없음 → AT-SM-02 해시·AT-HTR-04 영향 없음.
 - 판정: **부분 완료**. 원인: 환경·외부 요인(다른 작업의 선푸시). 다음: 425d565(실행 때 최신 tip)를 merge하고 축소 시험 묶음을 돌린 뒤, 검증하자마자 푸시 승인을 요청한다.
+
+## 13회 (2026-11-26) — TASK-04a 최종 후보 1fa08c6: 완료, 푸시 승인 대기
+
+1. 판정: **완료**(TASK-04a). 푸시 후보 `1fa08c624828a6184156d602a8ca647b78d9dbfa`(부모 1ca2cbb·425d565), 공개 worktree `hejo-telegram-remove-public-20261125`, 대상 github main.
+2. 직접 확인한 것:
+   - 트리 `b56d3911…` = 12회 검증 담당 merge-tree 결과와 같다(손댄 것 없는 자동 병합). 작업 트리 깨끗.
+   - `git ls-remote github refs/heads/main` = 425d565, `merge-base --is-ancestor github/main HEAD` 0 → fast-forward.
+   - 필수 pytest 5파일(검증 담당, run-check 환경) 117건 중 1건 실패: `test_at_hd_08_private_values_only_in_authorized_sinks`. 같은 시험을 5번 다시 돌리니 모두 통과했다. 실패한 단언은 메시지 외 프레임 JSON에 `'dc-'` 같은 부분 문자열이 없어야 한다는 것이다. 무작위 UUID 조각이 `…dc-`로 끝나면 우연히 걸리는 HEJO-DISCORD 기존 시험의 불안정성으로 판단한다(이 작업은 그 줄을 바꾸지 않았다) → TD-3.
+   - 구현 담당 증거: required-pytest.xml 117건 실패 0, full-pytest.xml 557건 중 실패는 기존 `test_at_hf_08[True]` 1건뿐, app build/test·scan_private 종료 0, AT-HTR-22 PASS.
+3. 설계 적합성: 11·12회와 같다. 이번 병합(HEJO-ALERT-SEEN)은 텔레그램·규격과 무관하다.
+4. 지적: 없음. 기술 부채: TD-1(불안정 UI 시험 AT89·AT-UC-32·AT-CS-02), TD-2(hejo_primary_unavailable), TD-3(AT-HD-08 부분 문자열 우연 일치).
+5. 남은 것: 사장 푸시 승인 → ls-remote 확인 → TASK-04b(새 앱 배포·M2·백업 두 폴더 삭제).
