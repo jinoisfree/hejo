@@ -3,7 +3,8 @@
 ```text
 [설계 인계: HEJO-TELEGRAM-REMOVE TASK-04a / P에 최신 github/main을 합치고 공개 문서의 텔레그램 항목을 정리해 푸시 후보를 만든다]
 0. 기준: P = 774c36169b03a58114a0908e363e74904a8101ba(worktree ../.worktrees/hejo-telegram-remove-public-20261125, verdict 2회 완료).
-   github/main = df46dbefa5f26544ec20f3a861a4b16870b4b93f(HEJO-AUTOLOAD 반영, P의 부모 c22e677보다 6커밋 앞섬, 2026-11-26 ls-remote).
+   github/main = 7540da13639b1094774195ea6815b3d0d4cdf826(2026-11-26 재확인, P보다 11커밋 앞섬, merge-tree 충돌 없음 — 1판 작성 때는 df46dbe).
+   실행 시점에 더 나아가 있으면 fetch한 최신 tip을 합치고 그 해시를 기준선으로 쓴다(아래 (3)의 df46dbe 기준선도 그 tip으로).
    검증 담당 사전 확인: `git merge-tree --write-tree P github/main` 충돌 없음(트리 a8f8c81b), 합친 트리의 telegram 흔적은 아래 2번
    문서 두 파일뿐. TASK-03 완료(서버 = Q, 사장 M1 통과 2026-11-26). 운영 모드: 연합개발.
 1. 공식 문서: spec.md, tasks.md TASK-04, 수락 시험 tests/acceptance/HEJO-TELEGRAM-REMOVE.md **4판**(개발 main), verdict.md 2·7회.
