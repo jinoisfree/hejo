@@ -65,3 +65,8 @@
 - `git diff 557186b 29e9b71`가 `git diff df46dbe 2366051`과 같다(merge에서 손댄 줄 없음). `github/main`(`2366051`)이 대상의 조상이라 빨리 감기 가능.
 - `task03-merge-suite.exit` 0(`bash scripts/test.sh`, 실제 문 왕복 4개·메타데이터 검사 포함).
 - 판정 유지: 완료(4차). 푸시 대상 `github`/`main` ← `29e9b71`.
+
+### 6차 (2026-11-26) — 공개판 재merge 확인
+
+- 대상: `2237bf5af5773aeb50c72be7c3d8945ec391cc17`(부모 `29e9b71`, 원격 tip `7540da1`). 작업본 깨끗함. merge에서 손댄 줄 없음(`git diff 29e9b71 2237bf5` = merge-base에서 `7540da1`까지의 diff). `task03-merge2-suite.exit` 0.
+- `github/main`(`7540da1`)이 대상의 조상이라 빨리 감기 가능. 판정 유지: 완료. 호스트 푸시 화면이 계획 충돌 기록 때문에 뜨지 않아 사용자가 터미널에서 직접 푸시하도록 안내한다.
