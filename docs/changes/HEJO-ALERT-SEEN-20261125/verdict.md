@@ -60,3 +60,13 @@
 - 푸시 전 확인에서 공개 `github/main`이 `7540da1` → `f8d91c5082c3fda36ee8223b6adf900348b3909e`로 전진했다(HEJO-OWNER-PROFILE `2237bf5`, HEJO-WAIT-JITTER `5ba45e8`·`f8d91c5`). 겹치는 파일: `ConversationController.swift`·`ConversationModel.swift`·`ConversationView.swift`·`HistoryCoordinator.swift`. `git merge-tree --write-tree 494baf2 f8d91c5` 종료 0(글자 충돌 없음)이지만 같은 책임 주변이 바뀌어 재검증이 필요하다.
 - 호스트가 알린 "기준 브랜치 main `261455c`"는 개발 이력(planner checkout)이다. 공개 worktree와 공통 조상이 없으므로(`git merge-base` 종료 1) 합치지 않는다(프로젝트 규칙: 개발 이력과 공개 이력을 임의 병합하지 않음). 푸시 대상은 공개 worktree → `github/main`이고, 맞출 기준은 공개 `github/main`이다.
 - 조치: 구현 담당이 공개 worktree 브랜치에 `github/main`(`f8d91c5` 이상)을 merge(rebase·force 금지)하고 AT-AS·기록 하네스 전체·`scripts/test.sh`·레거시 앱 시험·개인값 검사를 다시 돌린다. 결과를 검증 담당이 재검증한 뒤 그 merge 커밋으로 푸시 대상을 갱신한다.
+
+## 검증 판정: HEJO-ALERT-SEEN TASK-01 — 4차, 공개 tip 병합 재검증 (2026-11-26)
+
+1. **판정: 완료.** 3차 완료 판정이 병합 커밋에서도 유지된다.
+2. **검증 조건:** 교차 모델. 대상: 공개 worktree `hejo-alert-seen-public-20261125` HEAD `425d5650a1ab520ac9746c7f26a4a26299c80a48`(부모 `494baf2` + `f8d91c5`), 작업 트리 깨끗함. 원격 `github/main` = `f8d91c5082c3fda36ee8223b6adf900348b3909e`(fetch 뒤 확인), `merge-base --is-ancestor github/main HEAD` 종료 0, `diff --check` 종료 0. 개발 이력은 섞이지 않았다(두 부모 모두 공개 이력).
+3. **설계 적합성(4.2): 적합 유지.** 병합본에서 `selectUserThread` 입구(호출 3곳: `reveal(direct)`·`chooseThread`·`writeReply`), private `markAlertSeen` 호출 1곳, `inputsChanged`의 세대 필터(335·336행), `setVisible`의 숨길 때만 세대 증가(1070행)를 직접 확인했다. 들어온 공개 변경(`7540da1..f8d91c5`)의 `app/Sources` 추가 줄에 새 `select(`·`revealThread`·`intentGeneration`·`reads` 사용이 없다(grep). 직접 선택을 우회하는 새 경로가 없다.
+4. **직접 확인한 것(증거 수준 2):** `merge-full-transport.log` `82 passed`(AT-AS 13 시나리오 PASSED 13건), `merge-history-queries.log` `34 passed`, `merge-suite.log` `5 failed, 581 passed`와 `merge-suite-compare.log`(직전 5건과 같음, 새 실패 없음), `merge-app-retry.log` 종료 0(레거시·OWNER-PROFILE·WAIT-JITTER 앱 시험), `merge-private.log` 종료 0, `merge-scope.log`(이 작업 19개 경로의 추가·삭제 줄이 병합 전후 같음) 종료 0.
+5. **지적:** V-5(비차단·환경) 앱 시험 첫 실행이 기본 임시 경로에서 OWNER-PROFILE 대역 문 소켓 바인딩에 실패했다(긴 경로). 제품·시험 수정 없이 짧은 `--basetemp`로 전체 재실행해 통과했다. V-3·V-4는 후속 과제 그대로.
+6. **푸시 대상:** 공개 worktree → `github` `main`, 커밋 `425d5650a1ab520ac9746c7f26a4a26299c80a48`(원격 tip에서 fast-forward). 푸시는 사용자 승인 뒤 플러그인이 한다.
+7. **미검증 범위:** 서버 문 설치·앱 배포(별도 릴리스).
