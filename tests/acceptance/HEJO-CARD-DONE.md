@@ -29,3 +29,11 @@
 | AT-CD-13 | NFR-CD-01 | 정적 검사: 앱 소스에서 되돌리기 대기 자리와 5초 타이머 판정을 찾음 | 대기 자리 하나, 5초 상수 `closeUndoSeconds` 한 곳, `deadline_close` 프레임 만드는 곳 한 곳. 새 프레임 종류 없음(`schemas/` 변경 없음), `gate/` 변경 없음. 근거 grep을 구현 보고에 붙임 | 해당 없음 |
 | AT-CD-14 | NFR-CD-02 | `bash scripts/test.sh`(Hermes 시험 venv + 실행 workspace `PYTHONPATH`), `scan_private.py`(Hermes 실행 venv python), 기존 `TodoDrawerTests`·`DrawerHeaderTests` | 착수 커밋 대비 새 실패 없음, 개인값 검사 통과 | 착수 커밋 실패 목록 기록 |
 | AT-CD-15 | 화면 확인(수동) | 시험 하네스로 답 요청·마감 카드를 마우스 올림 상태로 그려 PNG 저장(밝은·어두운 화면) | [시안 C](../../docs/changes/HEJO-CARD-DONE-20261126/mock-card-done.png)와 같은 모양: 오른쪽 끝 초록 띠, 흰 ✓, 제목과 겹치지 않음. 경로를 구현 보고에 적음 | 해당 없음 |
+
+## 3판 추가(D-06·D-07)
+
+| 시험 | AC | 입력·절차 | 기대값(출처: spec 3판 REQ-CD-06·07) | 기준본 기대 |
+|---|---|---|---|---|
+| AT-CD-16 | CD-06.AC-01·03, CD-01.AC-01(c) | 기록 모드 하네스(`HistoryAlertSeenHarness` 방식). 알림 카드 A(대화 키 K) 띠 표시 확인 → 띠 누름 → 요청 진행 중 한 번 더 누름 | 띠 있음, VoiceOver `읽음으로 표시` 1개. `notice` 읽음 요청 1건(대상 K), 대화 이동 없음, `send` 0건, 되돌리기 줄 없음. 성공 뒤 A 없음, 문 상태에 `bell:K`·`thread:K` = 그 스레드 originalMaxSeq | N |
+| AT-CD-17 | CD-06.AC-02 | AT-CD-16과 같되 읽음 요청이 실패(문 오류) | 키 변화 없음, A 남음. 다시 누르면 요청 1건 더 | N |
+| AT-CD-18 | CD-07.AC-01·02·03 | 기록 모드 하네스. 알림이 울리는 스레드 S에 대해 spec REQ-CD-07.AC-01 (a)~(e) 각 상태 × 직접 선택 입구(카드 클릭, 채팅 스레드 클릭, 카드 Enter). 입구를 부르는 자리는 실제 뷰·컨트롤러 경로 | 각 경우 `notice` 읽음 요청 1건(대상 S), 응답 뒤 카드 없음. (a)의 자동 선택 순간에는 요청 0건(누를 때만) | 기준본에서 먼저 실행. 실패한 경우를 `.build/card-done/at18-baseline.log`에 원인 후보와 함께 기록. 모두 통과면 제품 미수정·보고(AC-03) |
