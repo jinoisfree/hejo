@@ -56,3 +56,31 @@
 ### 판정
 - TASK-01: **합격**(구현 완료, 증거 수준 2. AT-CD-14 앱 전체 비교는 최종 검증에서 다시 한다).
 - 작업 전체: **부분 완료**. TASK-03(3판 D-06·D-07)과 TASK-02가 남았다. 원인 분류: 요구 추가(사용자 승인 D-06·D-07, 2026-11-26)이며 구현 결함이 아니다.
+
+## 3회 — TASK-03 합격, 작업 완료(현재 명세 반영 포함)
+
+- 검토 대상: 공개 브랜치 `hejo-card-done-public-20261126`. TASK-03 시험 커밋 `2a467a2441a39d24a99a3db877c27f4080c0683e`, 제품 커밋 `2172446addadc9a34a592ac8d30c6203f6acb0a3`. 부모 사슬은 `bd38bc4` → `31bbd51` → `github/main` `018036c`(fetch로 재확인).
+- 조건: 교차 모델.
+
+### 직접 확인
+| 요구 | 근거 | 판정 |
+|---|---|---|
+| REQ-CD-06 알림 ✓ | `canCompleteCard` `.alert` → 대화 키가 있으면 가능. `completeCard` `.alert` → 기존 `model.markNoticeRead(key)`(직접 선택과 같은 경로). 대기 자리·되돌리기·`send`를 쓰지 않는다. VoiceOver 이름은 `읽음으로 표시` | 맞음 |
+| CD-06.AC-03 재누름 1건 | `HistoryCoordinator`: 같은 키의 `notice` 계획이 진행 중이면 합친다(`activeNoticeRead`). 변이 시험에서 중복 방지를 빼면 추가 `notice`가 잡힌다(`task03-refresh-disabled.log` 종료 1) | 맞음 |
+| CD-06.AC-02 실패 | `strip-fail` 시나리오 통과(키 변화 없음, 카드 남음) | 맞음 |
+| REQ-CD-07 | AT-CD-18 = 6개 상태(automatic·new-alert·home·staff·group·refreshing) × 3개 입구(mouse·thread·enter) = 18개. 착수 `018036c`와 `bd38bc4`에서 모두 통과(`at18-baseline.log`) → 결함 재현 안 됨. AC-03에 따라 제품을 고치지 않았다 | 맞음(재현 안 됨) |
+| 화면 | `task03-alert-png/alert-dark.png` 직접 봄: 알림 카드 오른쪽 초록 띠와 ✓ | 맞음 |
+
+### 회귀(AT-CD-14, 2회 한계 해소)
+- `app/scripts/test.sh` 전체: 착수와 후보를 같은 조건으로 돌려 둘 다 종료 0. 후보는 `APP_TEST_OK` 33개, 착수는 23개(새 시험 10개 묶음 차이). 설정·다운로드 가드도 둘 다 통과.
+- Python: 592 통과, 실패 2(착수와 같음). `scan_private`, AT-CD-11 a·b, AT-CD-13, `git diff --check` 모두 종료 0.
+
+### 설계 적합성(4.2)
+알림 띠는 새 읽음 경로를 만들지 않고 기존 `markNoticeRead`를 쓴다. `HistoryCoordinator`의 합치기는 같은 키의 `notice` 중복만 막고, 직접 선택 경로에도 같게 적용된다(새 부작용 없음). 칸·원본은 design과 맞다.
+
+### 남은 사실(사장 확인 필요)
+REQ-CD-07의 "직접 눌렀는데 안 사라짐"은 하네스로 재현되지 않았다. 실제 사례(어느 방, 어떻게 눌렀는지, 앱 버전)가 있어야 더 조사할 수 있다. 이 작업의 완료 조건은 AC-03(재현 안 되면 보고)에 따라 충족했다.
+
+### 판정
+- TASK-03: **합격**. TASK-02: 현재 명세 반영 완료(`docs/spec/current/hejo-thread-status.md` "가운데 창 카드 ✓ 띠" 절). 작업 문서 상태는 "적용".
+- 작업 전체: **완료**(교차 모델). 설치 앱 반영은 별도 릴리스 작업이다.

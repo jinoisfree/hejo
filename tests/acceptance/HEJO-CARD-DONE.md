@@ -1,12 +1,12 @@
 # HEJO-CARD-DONE 수락 시험
 
-- 2판(spec 2판과 짝, 계획 검증 1회차 CD-R1-01~03 반영) · 상태: 명세 확정 / 코드 미작성(구현 담당이 옮김, 기대값 소유는 기획설계) / 미실행 / 독립 검토: 계획 검증 중
+- 3판(spec 3판과 짝) · 상태: 명세 확정 / 코드 작성(`app/Tests/CardDoneTests.swift`, `card_done_fixture.py`, `CardAlertHarness.swift`, `test_card_alert_transport.py`, 기대값 소유는 기획설계) / 실행: 묶음 N·B와 AT-CD-16~18 통과, AT-CD-18은 착수본에서도 18개 통과(검증 담당 로그 확인) / 독립 검토: 계획 검증 2회차 APPROVED(2판)
 - 가짜 명부·가짜 글만 쓴다. 실제 문·직원에게 보내지 않는다. 증거 수준: 공통 5절 2(앱 시험 하네스).
 - 시계는 `controller.clock` 주입, 주기는 기존 마감 닫기 시험(`TodoDrawerTests.swift` AT-DC 부분)과 같은 방법으로 돌린다.
 - **전송 관측:** 답 요청 전송 시험(AT-CD-03·03b·06·08·09a~d)은 실제 `ConversationController.sendText`→`transmit` 경로를 쓴다. 나가는 프레임은 연결된 가짜 문(기존 `HistoryAlertSeenHarness`·`HistoryTransportHarness`가 띄우는 시험 문, 또는 `GateClient`가 실제로 쓴 프레임을 기록하는 시험 연결)에서 센다. 사후 결과는 실제 수신 경로(`controller.receive`/`GateClient` 수신)에 프레임을 넣어 만든다. `sendText`를 `false`를 돌려주는 대역으로 바꾸는 방식은 쓰지 않는다.
 - **착수 커밋 실행(두 묶음):**
   - 묶음 B(기준본 실행 가능, 새 진입점 없음): AT-CD-11(a)(b), AT-CD-14. 기존 API만 쓰는 별도 시험 파일·pytest에 둔다. 착수 커밋에서 실행해 결과를 `.build/card-done/baseline.log`에 남긴다. AT-CD-11이 기준본에서 실패하면 제품을 고치지 말고 멈추고 보고한다.
-  - 묶음 N(새 진입점 필요): 나머지 전부. 별도 시험 파일에 두며 착수 커밋에서는 빌드되지 않는 것이 정상이다. `baseline.log`에 "묶음 N: 새 진입점이라 착수 커밋 빌드 불가"와 컴파일 오류 첫 줄을 적는다. 아래 표의 "기준본 기대"가 `N`이면 이 뜻이다.
+  - 묶음 N(새 진입점 필요): 표에서 "기준본 기대"가 `N`인 시험만. AT-CD-13·15는 어느 묶음도 아니며 제품 수정 뒤 실행한다. 별도 시험 파일에 두며 착수 커밋에서는 빌드되지 않는 것이 정상이다. `baseline.log`에 "묶음 N: 새 진입점이라 착수 커밋 빌드 불가"와 컴파일 오류 첫 줄을 적는다. 아래 표의 "기준본 기대"가 `N`이면 이 뜻이다.
 
 | 시험 | AC | 입력·절차 | 기대값(출처: spec 3절) | 기준본 기대 |
 |---|---|---|---|---|

@@ -1,6 +1,6 @@
 # HEJO-CARD-DONE 명세 — 가운데 칸 카드 ✓ 띠로 한 번에 종결
 
-- 3판(2026-11-26 사용자 추가 요청 D-06·D-07 반영. 2판은 계획 검증 2회차 APPROVED, [plan-review.md](plan-review.md)) · 상태: 초안(추가분 계획 검증 대상) · 기준: `github/main` `018036cbf24678ea3a29f826926531e8ab4d370b` · 작성 2026-11-26
+- 3판(2026-11-26 사용자 추가 요청 D-06·D-07 반영. 2판은 계획 검증 2회차 APPROVED, [plan-review.md](plan-review.md)) · 상태: 적용(공개 제품 커밋 `bd38bc4`·`2172446`, [verdict.md](verdict.md) 3회). REQ-CD-03 ②의 `sync_done` 재연결 실패는 기록 모드가 아닌 경로에만 해당한다(기록 모드는 영수증으로 ③→④가 정해짐) · 기준: `github/main` `018036cbf24678ea3a29f826926531e8ab4d370b` · 작성 2026-11-26
 - 결정 요약: [brainstorm.md](brainstorm.md) · 시안: [mock-card-done.png](mock-card-done.png)(C안) · 설계: [design.md](design.md)
 
 ## 1. 문제와 목표

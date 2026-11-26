@@ -1,6 +1,6 @@
 # HEJO-CARD-DONE 설계
 
-- 2판(계획 검증 1회차 반영) · 기준 `github/main` `018036cbf24678ea3a29f826926531e8ab4d370b` · 칸 배치: [brainstorm.md](brainstorm.md) "칸·원본·쓰기 주체·수명"(ARCHITECTURE 8절 표·점검 답)
+- 2판(계획 검증 1회차 반영) · 상태: 적용(3판 추가분은 기존 `markNoticeRead` 재사용 + `HistoryCoordinator` 같은 키 `notice` 합치기) · 기준 `github/main` `018036cbf24678ea3a29f826926531e8ab4d370b` · 칸 배치: [brainstorm.md](brainstorm.md) "칸·원본·쓰기 주체·수명"(ARCHITECTURE 8절 표·점검 답)
 
 ## 1. 변경 성격
 
