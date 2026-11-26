@@ -1,0 +1,42 @@
+# HEJO-TIDY 구현 보고
+
+## TASK-01
+
+**판정은 푸시 보류다.** 새 공개 worktree `../.worktrees/hejo-tidy-public-20261126`에 두 후보를 통합했다. 검증 증거 경로는 이 worktree 기준 `.build/tidy/task01/`이다.
+
+| 단계 | 첫 부모 | 둘째 부모 | 병합 커밋 |
+|---|---|---|---|
+| M1 · Discord 섹션 | `425d565` | `a6d5e9a` | `688964c9c91e3525939ef167ed9d777b5a8c3b52` |
+| M2 · Telegram 제거 | M1 | `1ca2cbb` | `e381cd08a46a37f3cd3d0395a59d58cd42b332d1` |
+
+M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요청을 문에 연결하고(`gate/server.py`), Discord 섹션 시험 등록을 유지하고(`app/Tests/TestMain.swift`), 제거된 Telegram 분기와 호출을 제외했다. `tests/acceptance/test_slack_move_gate.py`는 두 부모의 주석을 유지하고 합친 규격의 SHA-256으로 고정했다. 최초 자체 검사에서 새로 쓴 주석이 추적 소스 검사에 걸려 원래 두 주석을 복원하고 M2를 확정했다. 최초 검사 기록은 `initial/`에 있다.
+
+### 수락 기준 충돌과 판단 요청
+
+1. AT-DK-22(c)·23은 `test_discord.py`의 공개 기준판 바이트를 보존한다. AT-HTR은 같은 파일에서 등록 단언의 Telegram 항목과 AT-HD-34를 제거하도록 정한다. M2 파일은 Telegram 제거 후보와 바이트가 같다. `discord-test.patch`에 기준판 대비 차이 두 곳을 기록했다. 기준판을 그대로 복원하면 제거된 등록 및 시험 모듈에 의존한다.
+2. AT-DK-54는 세 기능을 광고해야 하고 AT-HTR-20은 두 기능만 광고해야 한다. `app/Sources/GateClient.swift`는 후자의 계약대로 동작한다. 기존 `app/Tests/DiscordSectionsTests.swift` 104행은 세 기능을 요구하며, 같은 줄이 AT-HTR-02의 추적 소스 검사에도 걸린다.
+3. 계획 담당에게 Telegram 제거 후 공개판의 AT-DK-22(c)·23 비교 대상을 명시하고, AT-DK-54의 기대 목록을 AT-HTR-20과 맞추도록 권고한다. Discord 단독 후보의 이전 기준을 유지해야 한다면 통합 줄 전용 기대값을 별도로 승인해야 한다. 이번 구현에서 수락 시험의 기대값을 변경하지 않았다.
+
+### 자체 시험
+
+시험은 임시 HERMES_HOME과 짧은 pytest 임시 경로에서 실행했다. `run-check.sh`가 개별 명령의 출력과 종료 코드를 같은 이름의 txt·exit에 기록한다. 기준선은 새 worktree 안의 별도 detached worktree다. 빌드는 고정 Sparkle 아카이브를 각 트리에서 검증했다.
+
+| 시험 | 실제 결과 | 증거 |
+|---|---|---|
+| AT-TIDY-01 | 통과. 시작점과 두 후보가 M2의 조상, 각 종료 0 | `ancestors.txt` |
+| AT-TIDY-02 | 지정 pytest 종료 1. 182 통과, AT-DK-22(c)·AT-HTR-02 실패. AT-HTR-04와 AT-SM-02 통과 | `required.xml`, `required.txt` |
+| AT-TIDY-02a | 부분 통과. M1 추가, M2 제거, 최종 합성은 모두 예상 JSON과 일치. 최종 SHA-256 `966e53c37070dde9f8c671392e02ddce1898ccbe45bc5756c13d5ed3580a138d`. DK-22(a)(b) 통과 후 (c)에서 실패 | `schema.py`, `schema.txt`, `required.txt` |
+| AT-TIDY-03 | 실패. 기준선 586개 중 585 통과·1 실패, M2 590개 중 587 통과·3 실패. 양쪽 오류·건너뜀 0. 노드 증감은 허용 범위. 기존 실패는 AT-HF-08[True]의 hermes_facility import, 신규 실패는 위 두 건 | `pytest-baseline.xml`, `pytest-after.xml`, `junit-comparison.json` |
+
+| 추가 명령 | 기준선 종료 | M2 종료·결과 | 증거 파일(확장자 txt·exit) |
+|---|---|---|---|
+| `bash scripts/test.sh` | 1 | 1, 양쪽 모두 pytest 단계에서 종료 | `suite-baseline`, `suite-after` |
+| `bash app/scripts/build.sh` | 0 | 0 | `build-baseline`, `build-after` |
+| `bash app/scripts/test.sh` | 0 | 1, AT-DK-54에서 종료. 설정·Downloads 메타데이터 보존 확인 | `app-baseline`, `app-after` |
+| `app-tests --discord-sections` 및 `--discord` | — | 순서대로 1(AT-DK-54), 0 | `dk-app`, `discord-app` |
+| OWNER-PROFILE 단위·전송 및 네트워크 fixture | — | 각각 0 | `owner-unit`, `owner`, `network-fixture` |
+| history transport 빌드·pytest | — | 각각 0, 45개 통과 | `history-build`, `history` |
+| `-m gate.tests.gateway_delivery` | 0 | 0 | `gateway-baseline`, `gateway-after` |
+| history baseline import 및 런타임 Python 개인값 검사 | — | 각각 0 | `history-import`, `private` |
+
+대역 통합(증거 수준 2)에서 실패를 재현했다. 서버 쓰기·앱 설치·푸시 작업은 수행하지 않았다. 종료 시점에 `git ls-remote github refs/heads/main`이 시작점 `425d5650a1ab520ac9746c7f26a4a26299c80a48`을 반환했고 M2에 대한 조상 검사가 종료 0이었다(`remote.txt`, `ff.txt`). 이력상 fast-forward 가능하다. TASK-02는 수락 기준 조정과 재검증까지 보류한다.
