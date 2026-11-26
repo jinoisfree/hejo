@@ -178,3 +178,30 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 | `git commit --only` 후 깨끗한 트리, `git merge-base --is-ancestor github/main HEAD` | 종료 0 | `final-commit.txt`, `final-tree.txt`, `exit-codes.txt` |
 
 전체 pytest에 남은 실패는 양쪽 모두 `test_at_hf_08[True]`의 선택 모듈 `hermes_facility` 누락이다. 필수 수락 시험의 실패나 설치 대상의 변경으로 분류하지 않았다.
+
+## 9회 — TASK-04a-2
+
+- **자체 시험 중단, 정리 커밋 보류.** `handoff-task04.md` 2판(`937a436`)에 따라 공개 worktree `hejo-telegram-remove-public-20261125`에서 `886ec5c4b7cf3d1f81a01754ab6822bf97335f09`에 `github/main`을 합쳤다. 일반 위험도, 요구 증거 수준 1·2다. 정적 검사와 임시 홈 기반 게이트 통합 증거를 확보했다. 앱 전체 시험은 아래 실패에서 중단됐다.
+- `git fetch github main` 종료 0, 기준 `f8d91c5082c3fda36ee8223b6adf900348b3909e`. `git merge --no-ff github/main`은 지정된 네 충돌로 종료 1이었다. `gate/telegram.py` 삭제와 `AppDelegate.swift`의 사장 프로필 연결을 유지하고, 공용 창고 행에서 텔레그램 구절을 제거했다. 두 규격 변경 이력을 합치고 AT-SM-02 해시를 갱신한 뒤 `git commit --no-edit` 종료 0. 병합 커밋이자 현재 HEAD는 **`a2959d51e328baa444fd84bdb6d53b506b8899ec`**다. `git merge-base --is-ancestor github/main HEAD` 종료 0.
+- 정리 대상은 `PetSettingsWindow.swift`·`OwnerProfileTests.swift`의 설정 문구, 사장 프로필 현재 명세 표, 게이트 사장 프로필 시험, 수락 시험 원본 사본 2개, AT-HTR-04 상시 검사다. 두 수락 시험 문서는 개발 main과 `cmp` 종료 0. 새 AT-OP-14는 기존 기록 행과 디스코드 전송 대응표 바이트 보존, 둘째 글의 새 이름 표시를 검증한다. 사장 프로필 동작을 바꾸는 코드는 추가하지 않았다. 정리 변경 일곱 경로를 작업 트리에 보존했고 시험 때와 중단 때의 diff SHA-256이 일치한다.
+- AT-HTR-04 일회 비교에서 원격 기준 규격의 텔레그램 정의 6종과 세 `oneOf`의 해당 참조만 제거한 결과가 병합 규격과 일치했다. 병합 규격 SHA-256은 `d72ed5d1eaba6e505e8720f0d0723e43f1a9aa1248fca6096c97bf8a921cb6c2`다.
+
+### 실행 결과
+
+증거는 공개 worktree의 `.build/telegram-remove/task04b-merge/`에 있다.
+
+| 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| 병합 및 AT-HTR-04 규격 통합 비교 | 병합 커밋 생성, JSON 비교 종료 0 | `merge-conflicts.txt`, `merged-tip.txt`, `merge-commit.txt`, `schema-merge-check.json` |
+| AT-HTR-02 및 필수 pytest 5파일 | 각각 종료 0, 필수 시험 117건 통과, AT-OP-14 포함 | `at-htr-02.txt`, `acceptance-required.txt`, `acceptance-required.xml` |
+| 전체 pytest와 AT-HTR-32(c1)~(c4) | 기준선 566건 중 565 통과·1 실패, 후보 537건 중 536 통과·1 실패, 양쪽 종료 1. 오류·건너뜀·새 실패 0. 삭제·추가 노드 허용 범위 일치, JUnit 비교 종료 0 | `pytest-baseline.txt`, `pytest-baseline.xml`, `pytest-after.txt`, `pytest-after.xml`, `junit-comparison.json` |
+| 기준선 임시 worktree 제거 | 종료 0 | `baseline-cleanup.exit` |
+| `-m gate.tests.gateway_delivery`, `import gate.tests.history_baseline`, 런타임 Python `scripts/scan_private.py` | 각각 종료 0 | `gateway.txt`, `history-import.txt`, `private-scan.txt` |
+| `bash app/scripts/build.sh` | 종료 0 | `app-build.txt` |
+| `bash app/scripts/test.sh` | 종료 1. 사장 프로필 단위 시험(AT-OP-20·21·22·24~34·36)은 통과. `AT-CS-02 confirmation button lies on screen and receives key input: 26/close-input` 단언에서 중단. 재실행 0회 | `app-test-1.txt` |
+| 자동 불러오기 하네스 빌드(신규·`--legacy`) | 각각 종료 0 | `autoload-build.txt`, `autoload-legacy-build.txt` |
+| 사장 프로필 앱 전송 시험, 별도 `network_fixture.py` AT-HTR-22, 자동 불러오기 pytest | 앱 실패 후 중단으로 미실행 | `app-test-1.txt` |
+
+두 전체 pytest의 동일 실패는 `test_at_hf_08[True]`에서 선택 모듈 `hermes_facility`가 누락된 경우다. 앱 실패는 `ConnectionsTests.swift`의 재시작 확인창 검사에서 화면 위치·창 표시·키 윈도우 상태를 함께 확인하는 단언이다. 이 단언만으로 실패한 조건을 특정할 수 없다. 시험 중 다른 worktree의 AppKit 시험 프로세스도 관찰됐으며, 실패와의 인과는 확인되지 않았다.
+
+인계서가 앱 재실행을 허용한 항목은 AT89와 AT-UC-32다. AT-CS-02 실패를 계획 담당에게 인계한다. 정리 커밋과 최종 푸시 후보는 미생성이다. 계획 담당의 판정 이후 앱 시험과 남은 항목을 확인해 정리 커밋을 만들 수 있다. 푸시·앱 배포·서버 쓰기는 미실행이다.

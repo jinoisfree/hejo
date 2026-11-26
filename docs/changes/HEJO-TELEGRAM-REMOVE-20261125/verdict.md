@@ -145,3 +145,19 @@
 - 두 작업의 의도는 충돌하지 않는다. 사장 결정("텔레그램 모두 삭제")에 따라 사장 프로필의 텔레그램 쪽은 함께 사라지고, AC-05(이름 바꿔도 이전 글 유지)는 디스코드로 옮겨 검사한다.
 - 설계 수정: 수락 시험 HEJO-TELEGRAM-REMOVE 5판(AT-HTR-04 상시 검사는 부재만, 비교는 통합 때 한 번 — 고정 기준 비교가 뒤따른 규격 추가마다 실패하는 결함), HEJO-OWNER-PROFILE AT-OP-10·14 개정. 인계: handoff-task04.md 2판 추가(TASK-04a-2).
 - 원인 분류: **환경·외부 요인**(같은 원격에 다른 작업이 먼저 푸시함). AT-HTR-04 개정은 설계 오류.
+
+## 11회 (2026-11-26) — TASK-04a-2 재병합: 부분 완료 (정리 커밋 남음)
+
+1. 판정: **부분 완료**. 병합과 정리 내용은 맞다. 정리 변경 7경로가 아직 커밋되지 않았다.
+2. 대상: merge `a2959d51e328baa444fd84bdb6d53b506b8899ec`(886ec5c + github/main f8d91c5) + 미커밋 정리 7경로(PetSettingsWindow.swift, OwnerProfileTests.swift, hejo-owner-profile.md, test_owner_profile.py, HEJO-OWNER-PROFILE.md, HEJO-TELEGRAM-REMOVE.md, test_telegram_remove.py).
+3. 설계 적합성(4.2): 적합. 충돌 해결이 인계서 규칙과 같다.
+   - gate/telegram.py 삭제 유지.
+   - AppDelegate는 telegramSection 줄만 빠지고 ownerProfile.refresh는 유지.
+   - ARCHITECTURE 공용 창고 행에 사장 프로필 구절이 있고 텔레그램 구절은 없다.
+   - AT-SM-02 해시 `d72ed5d1…` = 합친 규격 sha256(검증 담당 shasum). 통합 비교 증거 schema-merge-check.json(기준 f8d91c5, 텔레그램 6종만 빠짐).
+   - AT-OP-14는 디스코드로 옮겼고, 기대값은 수락 시험 문장(대응표 앞부분 바이트 불변·덧붙기만, 표기 사장 → 길동)과 같다.
+4. 직접 확인한 것:
+   - 앱 `test.sh` 첫 재실행(검증 담당 기본 환경)은 사장 프로필 전송 시험의 `adapter.connect()` 실패로 종료 1이었다. 구현 담당 실행기(`task04b-merge/run-check.sh`: 짧은 /tmp HERMES_HOME·basetemp, lazy install 끔 등)로 다시 돌리자 **종료 0**이었다. 그 안에서 AT-CS-02가 통과했고, AT-HD-50~53·AT-HTR-22·AT-OP-20~36(23·35 포함)도 PASS였다. → 구현 담당의 AT-CS-02 실패(26/close-input, 확인 창 키 입력)는 GUI 창 순서에 따라 흔들리는 시험으로 판단한다(TD-1에 추가). 검증 담당 첫 실패는 시험 환경 차이다.
+   - 로그: 개발 main `.build/telegram-remove-verify/v11/`. 원격 `github/main` 여전히 f8d91c5, 작업 트리 변경 7경로(시험한 트리와 같음).
+5. 지적: 없음. 기술 부채 TD-1에 AT-CS-02를 더한다.
+6. 남은 조건: 정리 7경로 커밋, 자동 불러오기 시험 실행 결과(구현 담당 미실행), 최종 해시 보고 → 검증 → 푸시 승인.
