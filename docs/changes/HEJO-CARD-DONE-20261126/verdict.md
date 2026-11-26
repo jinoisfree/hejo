@@ -84,3 +84,10 @@ REQ-CD-07의 "직접 눌렀는데 안 사라짐"은 하네스로 재현되지 �
 ### 판정
 - TASK-03: **합격**. TASK-02: 현재 명세 반영 완료(`docs/spec/current/hejo-thread-status.md` "가운데 창 카드 ✓ 띠" 절). 작업 문서 상태는 "적용".
 - 작업 전체: **완료**(교차 모델). 설치 앱 반영은 별도 릴리스 작업이다.
+
+## 4회 — 푸시 전 기준 갱신 필요(합치기 보완)
+
+- 호스트가 "기준 브랜치 `main` `14ad50f`이 앞서 있다"며 푸시를 막았다. 개발 `main`은 공개 브랜치와 공통 조상이 없는 개발 이력이다(`git merge-base` 결과 없음). 그래서 개발 `main`은 합치지 않는다. 두 이력을 임의로 합치는 것은 금지다.
+- 실제로 필요한 갱신은 공개 원격이다. 그 사이 `github/main`이 `018036c` → `5900956`으로 앞섰다(HEJO-JUMP-ONCE 반영: `950181b`~`708a6da`, 문서 `5900956`). JUMP-ONCE는 `TodoDrawerView`·`TodoDrawerModel`·`HistoryCoordinator`·`ConversationView`·`ConversationController`를 바꿨다. 이 파일들은 이 작업과 겹친다(design 7절에서 예상).
+- 조치: 공개 브랜치 `hejo-card-done-public-20261126`에 `github/main`(`5900956`)을 **merge**한다(rebase·force 금지). 충돌을 정리한 뒤 전체 시험을 다시 돌린다. 두 작업의 의도 판단이 필요한 충돌이면 멈추고 보고한다.
+- 판정: 기능 판정(3회 완료)은 그대로다. 푸시 대상 커밋만 merge 커밋으로 바뀌며, 그 커밋을 다시 검증한 뒤 푸시 승인을 받는다.
