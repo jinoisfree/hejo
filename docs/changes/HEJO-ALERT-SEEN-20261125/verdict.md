@@ -54,3 +54,9 @@
 7. **미검증 범위와 남은 위험:** 실제 서버의 문과 설치 앱에서의 동작(증거 수준 3·4)은 별도 릴리스 작업. 문을 갱신하기 전에는 카드 제목이 바뀌지 않는다. 이미 쓴 읽음 기록은 되돌림으로 복구되지 않는다(design 5절).
 8. **원인 분류:** 해당 없음(완료).
 9. **현재 명세 반영 요청:** `docs/spec/current/hejo-thread-status.md`에 REQ-AS-01(직접 선택만 알림 확인, 요청 한 건, 조정자 세대 규칙)과 REQ-AS-02(카드 제목 규칙)를 반영한다.
+
+### 3차 보완 — 기준 전진(2026-11-26)
+
+- 푸시 전 확인에서 공개 `github/main`이 `7540da1` → `f8d91c5082c3fda36ee8223b6adf900348b3909e`로 전진했다(HEJO-OWNER-PROFILE `2237bf5`, HEJO-WAIT-JITTER `5ba45e8`·`f8d91c5`). 겹치는 파일: `ConversationController.swift`·`ConversationModel.swift`·`ConversationView.swift`·`HistoryCoordinator.swift`. `git merge-tree --write-tree 494baf2 f8d91c5` 종료 0(글자 충돌 없음)이지만 같은 책임 주변이 바뀌어 재검증이 필요하다.
+- 호스트가 알린 "기준 브랜치 main `261455c`"는 개발 이력(planner checkout)이다. 공개 worktree와 공통 조상이 없으므로(`git merge-base` 종료 1) 합치지 않는다(프로젝트 규칙: 개발 이력과 공개 이력을 임의 병합하지 않음). 푸시 대상은 공개 worktree → `github/main`이고, 맞출 기준은 공개 `github/main`이다.
+- 조치: 구현 담당이 공개 worktree 브랜치에 `github/main`(`f8d91c5` 이상)을 merge(rebase·force 금지)하고 AT-AS·기록 하네스 전체·`scripts/test.sh`·레거시 앱 시험·개인값 검사를 다시 돌린다. 결과를 검증 담당이 재검증한 뒤 그 merge 커밋으로 푸시 대상을 갱신한다.
