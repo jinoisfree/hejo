@@ -57,3 +57,10 @@
    - 서버(11:12): 링크 `7a5ef64b1955-discord-sections`, RELEASE `7a5ef64…`. hejo·discord와 직원 hejo 5개 connected. telegram disconnected는 HEJO-TELEGRAM-REMOVE의 의도된 끄기다(`config.yaml platforms.telegram.enabled: false` 경고, 그 작업 REQ-HTR-07). `shared/hejo/discord/`에 `layout.json` 없음 = 앱 갱신 전 무변화(M1). 설치 뒤 `discord_channel_failed`·Errno 28 새 줄 없음. 여유 82 GiB.
 4. **지적:** 없음.
 5. **완료까지 남은 조건:** 공개 푸시(사용자 승인) → TASK-04 앱 릴리스 → 사장 앱 갱신 뒤 M2~M4 → TASK-06 현재 명세 반영(공개 줄 문서 커밋 포함).
+
+### 5차 (2026-11-26) — 푸시 전 원격 확인
+
+- `git ls-remote github refs/heads/main` = `f8d91c5082c3fda36ee8223b6adf900348b3909e`. HEJO-OWNER-PROFILE·스크롤 안정화가 먼저 반영됐다. `65ad120`은 더 이상 fast-forward가 아니므로 이 대상으로는 푸시하지 않는다.
+- 임시 worktree에서 시험 병합: 충돌은 `tests/acceptance/test_slack_move_gate.py` AT-SM-02 해시 한 줄뿐. 규격(`discord_layout`과 owner 정의)·`gate/discord.py`(owner 라벨 한 줄)·`gate/server.py`·`ConversationController.swift`는 자동 병합된다.
+- V-05(수락 시험 오류): AT-DK-22가 `c22e677` 대비 "discord_layout만 추가"를 단언하므로, 다른 작업이 뒤에 정의를 추가하면 거짓 실패한다. 6판에서 구조 검사로 바꿨다. "추가만" 확인은 통합마다 검증 담당이 맡는다.
+- 다음: 구현 담당이 `github/main`을 병합하고 AT-SM-02 해시와 AT-DK-22(6판)를 반영한 뒤 재시험한다. 운영 줄에는 같은 시험 blob만 맞추며 재설치하지 않는다(실행 코드 변경 없음). 그 뒤 새 대상으로 푸시 승인을 받는다.
