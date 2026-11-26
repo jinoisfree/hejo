@@ -152,3 +152,29 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 | 사전 점검 및 최근 24시간 오류 기준 수집 | 종료 0. 기준 ERROR 45건, 정규화 종류 9개 | `.build/telegram-remove/task03/preflight-v7.json`, `error-baseline-v7.json` |
 | 백업·`hermes config set`·Q 설치·원본 삭제·서비스 재시작 | 운영 스크립트 종료 0. 게이트웨이·메일 내림과 올림, 설정 변경, 설치 모두 종료 0 | `operation-v7.jsonl`, `data-before-v7.json`, `hashes-before-install-v7.json`, `hashes-after-install-v7.json` |
 | AT-HTR-40~42와 후속 읽기 확인 | 종료 0. 운영판 Q, HTTP 200·history-v1, 두 백업 해시 일치와 원본 부재 확인 | `final-v7.json`, `logs-new-v7.json`, `postcheck-v7.json` |
+
+## 8회 — TASK-04a 공개판 통합 및 자체 시험
+
+- **구현 및 자체 시험 완료, 계획 담당 검토 대기**다. `handoff-task04.md`(`4c6b4b7`)를 따라 공개판 작업 트리 `hejo-telegram-remove-public-20261125`에서 작업했다. TASK-03과 M1의 기존 판정을 재사용했다.
+- `git fetch github main` 종료 0. 가져온 기준은 `7540da13639b1094774195ea6815b3d0d4cdf826`이다. 공개판 P `774c36169b03a58114a0908e363e74904a8101ba`에서 `git merge --no-ff github/main`을 실행해 충돌 없이 합쳤다. 병합 커밋은 `5a8daa33d29e99b63c50ced079581c47d6f43fc8`이다.
+- `docs/ARCHITECTURE.md`와 `docs/spec/current/hejo-discord.md`에 인계서 문장을 반영했다. `tests/acceptance/HEJO-TELEGRAM-REMOVE.md`는 개발 main의 4판과 바이트가 같다. `tests/acceptance/test_telegram_remove.py`는 AT-HTR-02에서 현재 명세와 아키텍처 문서를 검사하도록 두 제외 항목만 없앴다. 제품 소스 변경은 병합 결과에만 있다.
+- 후보 커밋은 **`886ec5c4b7cf3d1f81a01754ab6822bf97335f09`**다. 위 네 경로만 `git commit --only`로 커밋했다. 시험한 네 경로의 diff 지문을 커밋 직전에 재확인했고 작업 트리는 깨끗하다. `git merge-base --is-ancestor github/main HEAD`와 P 포함 확인이 모두 종료 0이었다.
+- 검토 대상으로 기록하는 공개 푸시 후보는 위 worktree의 `github` 원격 `main` 브랜치다. 푸시·앱 배포·버전 변경·서버 쓰기·백업 삭제는 미실행이다. 이 단계의 증거 수준은 1·2이며, 자동 불러오기 시험은 로컬 실제 HTTP/WS 및 AppKit 하네스까지 실행했다.
+
+### 실행 결과
+
+증거는 공개 작업 트리의 `.build/telegram-remove/task04/` 기준이다.
+
+| 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| `git fetch github main`, `git merge --no-ff github/main` | 각각 종료 0 | `fetch.txt`, `merge.txt`, `baseline-tip.txt`, `merge-commit.txt` |
+| 필수 pytest 4파일(AT-HTR-32(a), AT-HTR-02 포함) | 종료 0, 100건 통과 | `acceptance-required.txt` |
+| 전체 pytest 및 JUnit 대조 | 기준 549건 중 548 통과·1 실패, 후보 520건 중 519 통과·1 실패. 두 pytest 종료 1. 기준·후보 오류 0, 건너뜀 0, 새 실패 0. JUnit 비교 종료 0 | `baseline-pytest.txt`, `pytest-baseline.xml`, `candidate-pytest.txt`, `pytest-after.xml`, `junit-comparison.json` |
+| 기준선용 임시 worktree 삭제 | `git worktree remove` 종료 0 | `baseline-cleanup.txt` |
+| `-m gate.tests.gateway_delivery`, `import gate.tests.history_baseline`, 런타임 Python `scripts/scan_private.py` | 각각 종료 0 | `gateway.txt`, `history-import.txt`, `private-scan.txt` |
+| `bash app/scripts/build.sh`, `bash app/scripts/test.sh` | 각각 종료 0. 앱 시험 첫 실행 통과, 재실행 0회 | `app-build.txt`, `app-test-1.txt` |
+| `app/Tests/network_fixture.py app/.build/app-tests` | 종료 0, AT-HTR-22 PASS, 연결당 디스코드 상태 조회 한 건과 첫 기록 적재 확인 | `network-fixture.txt` |
+| `bash app/Tests/HistoryTransport.sh` 및 `--legacy`, `pytest app/Tests/HistoryAutoloadFixture.py gate/tests/history_transport_app.py` | 빌드 각각 종료 0, pytest 종료 0 및 69건 통과 | `autoload-build.txt`, `autoload-legacy-build.txt`, `autoload-tests.txt` |
+| `git commit --only` 후 깨끗한 트리, `git merge-base --is-ancestor github/main HEAD` | 종료 0 | `final-commit.txt`, `final-tree.txt`, `exit-codes.txt` |
+
+전체 pytest에 남은 실패는 양쪽 모두 `test_at_hf_08[True]`의 선택 모듈 `hermes_facility` 누락이다. 필수 수락 시험의 실패나 설치 대상의 변경으로 분류하지 않았다.

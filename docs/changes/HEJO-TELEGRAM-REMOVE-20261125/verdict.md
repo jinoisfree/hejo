@@ -121,3 +121,19 @@
 
 - 사장 M1 통과(2026-11-26, "둘 다 잘 보인다": 디스코드 방 채널 글에 대한 직원 답이 hejo 앱과 디스코드에 모두 보임). 7회의 AT-HTR-40~42 통과와 합쳐 **TASK-03 완료**(교차 모델, 증거 수준 3·4).
 - 다음: TASK-04a([handoff-task04.md](handoff-task04.md)) — P에 github/main `df46dbe` 합치기(검증 담당 merge-tree 확인: 충돌 없음), 공개 문서 정리, AT-HTR-02 제외 없이 실행, 푸시 후보. 이어서 TASK-04b(새 앱 배포·M2·백업 두 폴더 삭제).
+
+## 9회 (2026-11-26) — TASK-04a 공개판 통합·문서: 완료, 푸시 승인 대기
+
+1. 판정: **완료**(TASK-04a). 푸시 후보 = `886ec5c4b7cf3d1f81a01754ab6822bf97335f09`(공개 worktree `hejo-telegram-remove-public-20261125`, 원격 github main 대상). 남은 것: 사장 푸시 승인, TASK-04b(새 앱 배포·M2·백업 두 폴더 삭제).
+2. 검증 조건: 교차 모델. 대상: impl-report 8회, 인계서 handoff-task04.md, 증거 worktree `.build/telegram-remove/task04/`.
+3. 설계 적합성(4.2): 적합. 공개 문서가 제거 뒤 계약을 말한다(ARCHITECTURE 금고·창고 행, 문 설명, 디스코드 "두 번째 문"; 현재 명세 REQ-HD-07·08). AT-HTR-02가 문서 제외 없이 통과한다.
+4. 직접 확인한 것:
+   - merge `5a8daa3`의 트리 `7f0a26eb…`가 `git merge-tree --write-tree 774c361 7540da1` 결과와 같다 → 손으로 고친 것 없는 자동 병합.
+   - `886ec5c`는 문서 4경로만 바꿨고, 문장은 인계서와 같다. 수락 시험 md는 개발 main 현재본과 바이트가 같다(cmp). `test_telegram_remove.py`는 제외 목록만 바뀌었다.
+   - `git ls-remote github refs/heads/main` = `7540da1`, `merge-base --is-ancestor github/main HEAD` 0 → fast-forward 푸시 가능. 작업 트리 깨끗.
+   - 필수 pytest 4파일 100 passed(AT-HTR-02 제외 없이 포함), scan_private 종료 0(검증 담당 실행).
+   - 증거 대조: 전체 pytest 기준선(7540da1) 549 → 후보 520, 실패는 양쪽 `test_at_hf_08[True]` 1건, 새 실패·오류·건너뜀 0. 앱 build 0, `test.sh` 첫 실행 0(APP_TEST_FAILED 0), AT-HD-50~53·AT-HTR-22 PASS, 자동 불러오기 시험 종료 0.
+   - 서버 확인(읽기): 현재 운영은 HEJO-DISCORD-SECTIONS가 Q 위에 다시 만든 `7a5ef64`이다. Q는 그 조상이고(`merge-base --is-ancestor` 0), 텔레그램 자료 두 경로는 없다 → 이번 작업의 서버 결과가 유지된다.
+5. 지적: 없음.
+6. 남은 위험: HEJO-DISCORD-SECTIONS 공개 푸시도 대기 중이다. 그쪽이 먼저 푸시되면 이 후보는 다시 merge하고 시험해야 한다(같은 안내판 파일·AT-HTR-04 기준 영향).
+7. 현재 명세 반영: 공개판 `docs/spec/current/hejo-discord.md`·ARCHITECTURE는 이 커밋으로 반영된다.
