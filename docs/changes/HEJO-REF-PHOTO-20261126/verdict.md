@@ -1,0 +1,50 @@
+## 검증 판정: HEJO-REF-PHOTO / 사장 사진 저장 + cctv 확대 도구 (1회, 2026-11-26)
+
+1. 판정: **부분 완료**. TASK-01~03(사진 저장)은 승인 기준을 충족했다. TASK-04(확대 도구)는 설계 누락으로 구현되지 않았다. TASK-05(운영 적용·실물 관측)는 아직 인계하지 않았다.
+
+2. 검증 조건: 교차 모델(구현 codex/gpt-6.2-sol, 검증 이 plan 대화). 설계를 쓴 대화가 검증했으므로 설계 적합성을 3절에서 따로 판정한다. 검토한 코드 상태:
+   - 공개 문 `../.worktrees/hejo-ref-photo-public-20261126` `a05c456040f0f2471782e9a2e875c12298069e1e`
+   - 운영 문 `../.worktrees/hejo-ref-photo-ops-20261126` `8f6315c2659521ac7231355c91626ec0ff17e19e`(문), `f7fdc1a6a43e04a34dc90385fe3193427d393414`(통합 시험)
+   - team-kit `../.worktrees/hermes-hejo-jino-ref-photo-20261126` `6a933f478812cd485371466391128f27939eb183`
+   - 실행본 team-kit은 바뀌지 않았다. 다섯 파일 sha256 앞 12자리가 handoff 0절과 같다(검증 때 확인).
+
+3. 설계 적합성(4.2)
+   - REQ-RP-01~03: 설계가 요구를 충족한다. 문은 권한 검사를 통과한 글에만 `_meta.files`의 `path·mime·name`을 새 dict로 돌려준다(`gate/adapter.py` `owner_message`). team-kit은 `image/*`만 `media`로 넘긴다(`learning.hejo_source`). cctv는 출처가 hejo이고 고른 경로가 문 증명 목록에 있을 때만 보관함 예외를 둔다. 출처는 증명된 원본의 `platform`에서 오며 도구 인자로 바꿀 수 없다. 본문 표시 경로와 Slack 경로는 기존 규칙 그대로다.
+   - REQ-RP-05: **설계 결함**. spec 2판은 등록 선언을 `pack.yaml` `tools`만으로 정했다. 실제 등록 필터 `hermes_facility/pack_selection.py`의 `PackContext.register_tool`(45-52행)은 `hermes_packs/catalog.json`의 `packs.<팩>.tools`로 도구의 소속 팩을 판정한다. 카탈로그에 없는 이름은 소속 팩이 없는 것으로 보고 모든 직원에게 통과시킨다. `generate_catalog()`(69-80행)는 `workspace_commands` 선언이 있는 팩만 갱신하므로 cctv에는 해당하지 않는다. 선례로 `cctv_now`를 추가한 커밋 `8d17bfe3`은 `pack.yaml`과 `catalog.json`을 함께 고쳤다. 설계대로 구현하면 cctv 팩이 없는 직원에게도 `cctv_zoom`이 등록되는 권한 경계 위반이 생긴다. 구현 담당이 이를 재현하고(`pack-ownership-probe.log`) 구현 전에 멈춘 것은 맞는 판단이다.
+
+4. 직접 확인한 것
+   - 코드: 위 세 커밋의 diff를 읽었다. 공개·운영 문 변경은 `git patch-id --stable`이 같다. 보고에 없는 제품 파일 변경은 없었다(커밋별 `--stat` 대조).
+   - 실행(검증자, 임시 짧은 `--basetemp`, Hermes 시험 venv와 최신 설치 workspace, 로그 `/tmp/rp-verify/`, 작업 뒤 보존 안 함):
+     - 공개 문 `pytest gate/tests/test_owner_query.py gate/tests/test_owner_query_attachments.py`: 종료 0, 5개 통과.
+     - 운영 문 같은 명령: 종료 0, 5개 통과.
+     - 운영 문 `HEJO_TEAM_KIT_LIB=<후보 team-kit lib> pytest gate/tests/test_reference_photo_integration.py`(AT-RP-14): 종료 0, 1개 통과.
+     - team-kit 새 시험 `tests/test_learning_hejo_media.py lib/hermes_packs/cctv/tests/test_hejo_reference_photo.py`: 종료 0, 14개 통과.
+     - 보존 확인 `lib/hermes_packs/cctv/tests tests/test_hejo_session_proof.py tests/test_learning.py tests/test_learning_media_source.py`: 기준 `24773f6` 종료 1(675 통과·7 실패), 후보 종료 1(686 통과·7 실패). 실패 7개 노드(`test_channel_index.py` 사이트 금고 색인 6개, `test_startup.py` 1개)는 양쪽이 같다. 이 검증 환경에서만 나는 기존 실패이고 이번 변경과 무관하다. 구현 보고는 같은 묶음 577→588 전부 통과로, 환경 차이다.
+   - 처음에는 기본 임시 경로로 돌려 문 시험이 `connect()`에서 실패했다. 짧은 `--basetemp`로 바꾸자 통과했다. 원인은 시험 환경의 Unix 소켓 경로 길이로 보이며 제품 결함이 아니다.
+   - 증거 수준: AC-01~14 = 2(대역·임시 홈, 실제 문 코드 통합) 도달. AC-15~17·26(운영)·27·28은 미실행(TASK-05).
+
+5. 지적 목록과 처분
+   - V-1
+     - 위치: spec 2판 AC-16·AC-26·5.2, handoff TASK-04, 수락 시험 AT-RP-26
+     - 위반 기준: 30-verification 4.2(설계가 요구를 충족하는가), REQ-RP-05·AC-26
+     - 근거: 3절. `catalog.json` 누락 시 팩 미보유 직원에게 도구가 등록된다(구현 담당 재현, 코드 45-52행 확인)
+     - 등급: 차단 / 보낼 곳: 기획설계
+     - 처분: 수정. spec 3판에서 AC-16 파일 목록과 칸 표에 `catalog.json`을 넣었다. AC-26·AT-RP-26에는 두 목록 일치와, 실제 `PackContext`로 팩을 끈 직원에게 세 도구가 모두 걸러지는지를 넣었다. handoff TASK-04 범위와 기준 sha256도 갱신했다. 사용자 요구·범위는 바뀌지 않았다(설계·계약 오류).
+   - V-2
+     - 위치: `docs/changes/HEJO-REF-PHOTO-20261126/impl-report.md`
+     - 근거: 저장소에 커밋되지 않은 상태였다
+     - 등급: 비차단 / 처분: 이 판정과 함께 계획 담당이 문서 커밋에 포함(내용 수정 없음)
+   - 기술 부채 T-1: `catalog.json`과 각 `pack.yaml`이 같은 도구 목록을 두 곳에 둔다. `generate_catalog()`는 일부 팩만 갱신한다. 이 작업 전부터 있던 구조라 이번에는 두 곳을 같게 맞추고 AC-26으로 일치를 검사하는 데 그친다. 단일 원본화는 별도 근간 작업 후보다.
+
+6. 기획설계로 넘긴 것: V-1(처리 완료, spec 3판).
+
+7. 미검증 범위와 남은 위험
+   - TASK-04 전부(AT-RP-18~26).
+   - TASK-05의 운영 적용·롤백 연습·재시작·실물 관측(AT-RP-15~17·27·28). AT-RP-27에는 RP-04(같은 턴의 마지막 사용자 표시 답 선택)를 TASK-05 인계 때 반영한다.
+   - 운영 문 전체 시험의 Google 노드 7개 실패는 기준에서도 같다(구현 보고·로그). 원인 미확정인 expiry 변이 1건은 이번 변경과 무관하다고 보고됐으나 검증자가 따로 재현하지 않았다.
+
+8. 원인 분류와 완료까지 남은 조건
+   - 원인: 설계·계약 오류(요구 불변). 팩 카탈로그 등록 경로를 설계에서 빠뜨렸다.
+   - 남은 조건: (1) spec 3판 기준 TASK-04 구현과 AT-RP-18~26(가짜 홈) 통과 (2) 계획 담당 재검증 (3) TASK-05 별도 인계로 운영 적용·롤백 연습·실물 관측 (4) 현재 명세 반영.
+
+9. 현재 명세 반영 요청: 아직 없음(완료 판정 뒤).

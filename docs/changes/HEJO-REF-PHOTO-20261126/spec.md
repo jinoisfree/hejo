@@ -1,6 +1,6 @@
 # HEJO-REF-PHOTO 명세·설계
 
-- 상태: 2판 · 초안(계획 검증 1회차 RP-01~03 반영, [plan-review.md](plan-review.md)) · 2026-11-26
+- 상태: 3판 · 승인된 2판 + 검증 판정 1회 설계 보완(팩 카탈로그, [verdict.md](verdict.md) V-1) · 2026-11-26
 - 작업 유형: 버그 수정(계약 추가) · 위험도: 고위험(5절) · 운영 모드: 교차 모델(+계획 검증)
 - 결정 근거: [brainstorm.md](brainstorm.md). 기준: hejo `github/main` `018036c`, 운영 문 줄 공용 릴리스 `7a5ef64`(작업 줄 tip `d0336c8`), 운영 저장소 `24773f6`(team-kit 실행본과 사본 sha256 동일 확인, 1절 사실 8)
 - 실제 직원·방·로그 값: 비공개 `<운영 저장소>/docs/changes/HEJO-REF-PHOTO-20261126/ops-targets.md`
@@ -14,6 +14,7 @@
 | 참고 사진 저장 도구 `cctv_reference` | 도구 창고 | 실행본 `<HOME>/plugin-store/team-kit/lib/hermes_packs/cctv/reference.py` | 개발 | 갱신 때 교체 |
 | 저장된 참고 사진·`index.json` | 직원 사물함 | 담당 직원 홈의 cctv 상태 폴더(`state.reference_folder`) | 직원·런타임(도구) | 영구 |
 | 사진 확대 도구 `cctv_zoom`(새 도구, cctv 도구 상자) | 도구 창고 | 실행본 `<HOME>/plugin-store/team-kit/lib/hermes_packs/cctv/`(새 모듈), 선언 `cctv/pack.yaml` `tools` | 개발 | 갱신 때 교체 |
+| 팩별 도구 목록 카탈로그(등록 필터의 입력) | 공항 시설(팩 선택) | `lib/hermes_packs/catalog.json` `packs.cctv.tools` — 기존 구조상 `pack.yaml`과 같은 목록을 함께 둔다(`generate_catalog()`는 cctv를 갱신하지 않음). 두 목록이 같은지는 AC-26이 검사 | 개발 | 갱신 때 교체 |
 | 확대 도구의 등록 | 공항 시설 | team-kit 호스트 등록 `_register_cctv`(cctv 도구 두 개와 같은 자리) | 개발 | 갱신 때 교체 |
 | 확대용 잘라 낸 임시 사진 | 칸 아님(호출 안 임시 파일) | 호출마다 임시 폴더, 끝나면 삭제 | 도구 | 호출 동안 |
 
@@ -77,11 +78,11 @@
 - AC-23 (실패·사진 고르기) `source=attached`의 사진 고르기는 참고 사진 저장(REQ-RP-03)과 같은 함수를 쓴다. 첨부 없음·여러 장인데 `image_path` 없음·문 `files`에 없는 경로는 `CCTV_REFERENCE_IMAGE_REQUIRED`, 파일 검사 실패는 `CCTV_REFERENCE_IMAGE_INVALID`이고 모델 호출 0.
 - AC-24 (실패·권한) 다음 경우 모두 모델 호출 0이고 상태 변화가 없다. 고객 대화(사장이 아닌 사용자)는 `CCTV_REFERENCE_OWNER_CHAT_REQUIRED`. 예약 실행(`HERMES_CRON_SESSION` 설정)도 사장 hejo 방 환경 그대로 `CCTV_REFERENCE_OWNER_CHAT_REQUIRED`. 단발 실행(`HERMES_SINGLE_QUERY_SESSION` 설정)도 같은 코드(`write_policy.background`가 owner_chat을 거절, `write_policy.py:58-65`). 고객 응대 방이나 직원 방이 아닌 hejo 방은 `CCTV_REFERENCE_ROOM_REQUIRED`. `question`이 비었거나 300자를 넘으면 `CCTV_ZOOM_ARGUMENTS_INVALID`.
 - AC-25 (실패·모델) 판독 모델 호출이 예외를 내거나 시간을 넘기면 `ok: false, error: CCTV_ZOOM_MODEL_FAILED`. 임시 파일 0, 다른 상태 변화 0.
-- AC-26 (등록) cctv 팩을 가진 직원에게만 `cctv_zoom`이 `cctv_reference`·`cctv_now`와 같은 toolset으로 등록된다. 등록 덤프(PACK-RESTORE AT-PR-06a 방식)를 비교하면 그 직원에는 `cctv_zoom` 하나만 추가되고 나머지 도구와 스키마는 같다. 다른 직원에는 변화가 없다. `pack.yaml` `tools`에 `cctv_zoom`이 있다.
+- AC-26 (등록) cctv 팩을 가진 직원에게만 `cctv_zoom`이 `cctv_reference`·`cctv_now`와 같은 toolset으로 등록된다. 등록 덤프(PACK-RESTORE AT-PR-06a 방식)를 비교하면 그 직원에는 `cctv_zoom` 하나만 추가되고 나머지 도구와 스키마는 같다. 다른 직원에는 변화가 없다. `pack.yaml` `tools`와 팩 카탈로그 `lib/hermes_packs/catalog.json`의 `packs.cctv.tools`가 둘 다 `[cctv_reference, cctv_now, cctv_zoom]`이다(등록 필터 `pack_selection.PackContext.register_tool`이 카탈로그를 읽는다. 선례: `cctv_now` 추가 커밋 `8d17bfe3`이 두 파일을 함께 고침). cctv 팩을 켜지 않은 직원의 등록 대역에서는 `cctv_zoom`이 `cctv_reference`·`cctv_now`와 똑같이 걸러진다.
 
 ### REQ-RP-04 운영 적용
 - AC-15 (운영 문) 공용 릴리스가 운영 줄 + 이 작업 커밋으로 바뀌고, 재시작 뒤 `gateway.log`에 hejo·Slack·photon 연결 줄 수가 재시작 전 기준과 같다. 새 오류 줄 문장은 기준 목록 안에 있다(PACK-RESTORE AT-PR-07 방식).
-- AC-16 (운영 team-kit) 적용 대상은 team-kit 실행본의 기존 파일 `__init__.py`, `lib/hermes_team_services/learning.py`, `lib/hermes_packs/cctv/reference.py`, `lib/hermes_packs/cctv/pack.yaml`, `lib/hermes_packs/cctv/README.md`와 그 시험 파일, 새 파일 = TASK-04의 확대 모듈과 새 시험 파일(구현 담당이 impl-report에 전체 목록을 적는다)이다. 적용 뒤 각 파일의 sha256 = TASK-03·04 후보 커밋의 같은 파일이다. 운영 저장소 `./sync`·`./airport-check` 종료 0, 커밋 파일 = 이 목록과 이 작업 운영 문서뿐이다.
+- AC-16 (운영 team-kit) 적용 대상은 team-kit 실행본의 기존 파일 `__init__.py`, `lib/hermes_team_services/learning.py`, `lib/hermes_packs/cctv/reference.py`, `lib/hermes_packs/cctv/pack.yaml`, `lib/hermes_packs/cctv/README.md`, `lib/hermes_packs/catalog.json`과 그 시험 파일, 새 파일 = TASK-04의 확대 모듈과 새 시험 파일(구현 담당이 impl-report에 전체 목록을 적는다)이다. 적용 뒤 각 파일의 sha256 = TASK-03·04 후보 커밋의 같은 파일이다. 운영 저장소 `./sync`·`./airport-check` 종료 0, 커밋 파일 = 이 목록과 이 작업 운영 문서뿐이다.
 - AC-28 (롤백 회복) 롤백을 실행하면(실제 롤백 때, 또는 적용 전 임시 사본 홈에서 연습) 기존 파일 sha256이 모두 적용 전 기록과 같고, 새 파일은 하나도 남지 않으며, `<HOME>/plugins/hejo`는 적용 전 릴리스를 가리킨다. 재시작 뒤 등록 덤프가 적용 전 덤프와 같다(`cctv_zoom` 없음, 나머지 도구·스키마 동일).
 - AC-17 (실물·관측) 재시작 뒤 사장이 hejo에서 사진을 붙여 참고 사진 저장을 요청하면 담당 직원의 `cctv_reference`가 `ok: true`로 끝나고 `index.json`에 항목이 생긴다. 사장 요청 전에는 "관측 대기"다. 구현 담당은 메시지를 대신 보내지 않는다.
 - AC-27 (실물·관측) 재시작 뒤 사장이 사진을 붙여 한 부분을 자세히 보라고 하면, 같은 턴에서 (가) 담당 직원이 `cctv_zoom`을 호출해 도구 결과가 `ok: true`이고 `answer`가 비어 있지 않으며, (나) 그 턴의 직원 최종 답변이 도구 `answer`의 판독 내용(그 영역에서 본 것)을 전달하고 "확대할 도구가 없다"·"설명 수준으로만 봤다" 같은 문장이 없다. (나)는 `state.db`의 같은 세션 tool 결과 행과 다음 assistant 행을 읽기 전용으로 짝지어 확인한다. 사장 요청 전에는 "관측 대기"다.
