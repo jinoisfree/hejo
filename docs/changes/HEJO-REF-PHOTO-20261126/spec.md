@@ -1,6 +1,6 @@
 # HEJO-REF-PHOTO 명세·설계
 
-- 상태: 1판 · 초안(계획 검증 대기, 확대 도구 포함) · 2026-11-26
+- 상태: 2판 · 초안(계획 검증 1회차 RP-01~03 반영, [plan-review.md](plan-review.md)) · 2026-11-26
 - 작업 유형: 버그 수정(계약 추가) · 위험도: 고위험(5절) · 운영 모드: 교차 모델(+계획 검증)
 - 결정 근거: [brainstorm.md](brainstorm.md). 기준: hejo `github/main` `018036c`, 운영 문 줄 공용 릴리스 `7a5ef64`(작업 줄 tip `d0336c8`), 운영 저장소 `24773f6`(team-kit 실행본과 사본 sha256 동일 확인, 1절 사실 8)
 - 실제 직원·방·로그 값: 비공개 `<운영 저장소>/docs/changes/HEJO-REF-PHOTO-20261126/ops-targets.md`
@@ -75,15 +75,16 @@
 - AC-21 (경계) `region`을 생략하면 자르지 않은 전체 사진 1장을 판독한다.
 - AC-22 (실패·영역) `region` 값이 0~1 밖이거나, x+w·y+h > 1, w·h < 0.02, 잘린 변 < 16px, 키가 빠졌거나 숫자가 아니면 `CCTV_ZOOM_REGION_INVALID`이고 모델 호출 0.
 - AC-23 (실패·사진 고르기) `source=attached`의 사진 고르기는 참고 사진 저장(REQ-RP-03)과 같은 함수를 쓴다. 첨부 없음·여러 장인데 `image_path` 없음·문 `files`에 없는 경로는 `CCTV_REFERENCE_IMAGE_REQUIRED`, 파일 검사 실패는 `CCTV_REFERENCE_IMAGE_INVALID`이고 모델 호출 0.
-- AC-24 (실패·권한) 고객 대화·예약·단발 실행·고객 응대 방이나 직원 방이 아닌 방에서는 `cctv_reference`와 같은 거절 코드가 나오고 모델 호출 0. `question`이 비었거나 300자를 넘으면 `CCTV_ZOOM_ARGUMENTS_INVALID`.
+- AC-24 (실패·권한) 다음 경우 모두 모델 호출 0이고 상태 변화가 없다. 고객 대화(사장이 아닌 사용자)는 `CCTV_REFERENCE_OWNER_CHAT_REQUIRED`. 예약 실행(`HERMES_CRON_SESSION` 설정)도 사장 hejo 방 환경 그대로 `CCTV_REFERENCE_OWNER_CHAT_REQUIRED`. 단발 실행(`HERMES_SINGLE_QUERY_SESSION` 설정)도 같은 코드(`write_policy.background`가 owner_chat을 거절, `write_policy.py:58-65`). 고객 응대 방이나 직원 방이 아닌 hejo 방은 `CCTV_REFERENCE_ROOM_REQUIRED`. `question`이 비었거나 300자를 넘으면 `CCTV_ZOOM_ARGUMENTS_INVALID`.
 - AC-25 (실패·모델) 판독 모델 호출이 예외를 내거나 시간을 넘기면 `ok: false, error: CCTV_ZOOM_MODEL_FAILED`. 임시 파일 0, 다른 상태 변화 0.
 - AC-26 (등록) cctv 팩을 가진 직원에게만 `cctv_zoom`이 `cctv_reference`·`cctv_now`와 같은 toolset으로 등록된다. 등록 덤프(PACK-RESTORE AT-PR-06a 방식)를 비교하면 그 직원에는 `cctv_zoom` 하나만 추가되고 나머지 도구와 스키마는 같다. 다른 직원에는 변화가 없다. `pack.yaml` `tools`에 `cctv_zoom`이 있다.
 
 ### REQ-RP-04 운영 적용
 - AC-15 (운영 문) 공용 릴리스가 운영 줄 + 이 작업 커밋으로 바뀌고, 재시작 뒤 `gateway.log`에 hejo·Slack·photon 연결 줄 수가 재시작 전 기준과 같다. 새 오류 줄 문장은 기준 목록 안에 있다(PACK-RESTORE AT-PR-07 방식).
-- AC-16 (운영 team-kit) 실행본 두 파일 교체 뒤 운영 저장소 `./sync`·`./airport-check` 종료 0, 커밋은 자기 경로만.
+- AC-16 (운영 team-kit) 적용 대상은 team-kit 실행본의 기존 파일 `__init__.py`, `lib/hermes_team_services/learning.py`, `lib/hermes_packs/cctv/reference.py`, `lib/hermes_packs/cctv/pack.yaml`, `lib/hermes_packs/cctv/README.md`와 그 시험 파일, 새 파일 = TASK-04의 확대 모듈과 새 시험 파일(구현 담당이 impl-report에 전체 목록을 적는다)이다. 적용 뒤 각 파일의 sha256 = TASK-03·04 후보 커밋의 같은 파일이다. 운영 저장소 `./sync`·`./airport-check` 종료 0, 커밋 파일 = 이 목록과 이 작업 운영 문서뿐이다.
+- AC-28 (롤백 회복) 롤백을 실행하면(실제 롤백 때, 또는 적용 전 임시 사본 홈에서 연습) 기존 파일 sha256이 모두 적용 전 기록과 같고, 새 파일은 하나도 남지 않으며, `<HOME>/plugins/hejo`는 적용 전 릴리스를 가리킨다. 재시작 뒤 등록 덤프가 적용 전 덤프와 같다(`cctv_zoom` 없음, 나머지 도구·스키마 동일).
 - AC-17 (실물·관측) 재시작 뒤 사장이 hejo에서 사진을 붙여 참고 사진 저장을 요청하면 담당 직원의 `cctv_reference`가 `ok: true`로 끝나고 `index.json`에 항목이 생긴다. 사장 요청 전에는 "관측 대기"다. 구현 담당은 메시지를 대신 보내지 않는다.
-- AC-27 (실물·관측) 재시작 뒤 사장이 사진의 한 부분을 자세히 보라고 하면, 담당 직원이 `cctv_zoom`을 호출해 `ok: true`로 끝나고 답에 그 영역의 판독을 쓴다. 사장 요청 전에는 "관측 대기"다.
+- AC-27 (실물·관측) 재시작 뒤 사장이 사진을 붙여 한 부분을 자세히 보라고 하면, 같은 턴에서 (가) 담당 직원이 `cctv_zoom`을 호출해 도구 결과가 `ok: true`이고 `answer`가 비어 있지 않으며, (나) 그 턴의 직원 최종 답변이 도구 `answer`의 판독 내용(그 영역에서 본 것)을 전달하고 "확대할 도구가 없다"·"설명 수준으로만 봤다" 같은 문장이 없다. (나)는 `state.db`의 같은 세션 tool 결과 행과 다음 assistant 행을 읽기 전용으로 짝지어 확인한다. 사장 요청 전에는 "관측 대기"다.
 
 ## 5. 설계
 ### 5.1 자료 흐름(변경 후)
@@ -117,8 +118,8 @@
 
 ### 5.5 롤백
 - 문: 적용 전 `<HOME>/plugins/hejo`가 가리키는 릴리스 폴더(현재 `7a5ef64…`)를 기록 → 되돌릴 때 그 폴더로 `install/hejo-release` 재연결(또는 기록한 커밋을 임시 worktree에서 다시 설치) → 재시작.
-- team-kit: 두 파일 실행본을 작업 문서 밖 0700 임시 폴더에 보관(경로·sha256 기록) → 되돌릴 때 임시 파일+이름 바꾸기로 복원 → 재시작.
+- team-kit: AC-16 목록의 기존 파일 실행본을 작업 문서 밖 0700 임시 폴더에 보관하고(경로·sha256 기록), 새 파일 목록(`NEW_FILES`)을 기록한다. 되돌릴 때는 기존 파일을 임시 파일+이름 바꾸기로 복원하고, `NEW_FILES`를 지우고, `__pycache__`의 새 모듈 캐시도 지운다 → 재시작 → AC-28로 회복을 확인한다.
 - 조건: 재시작 뒤 연결 줄 수가 기준보다 적거나, 기준 목록 밖 새 오류 줄이 있거나, 등록 도구가 빠지면 두 쪽 모두 되돌린다. 재시작은 운영 저장소 `AGENTS.md`의 재시작 절차(처리 중 턴 0, 직전 시작 뒤 300초 초과)만 쓴다. 이 작업이 허가하는 재시작: 적용 1회 + 롤백 1회.
 
 ## 6. 증거 수준(공통 5절)
-AC-01~14·18~25 = 2(대역·임시 홈, AC-14는 실제 문 코드, 확대 시험의 판독 모델은 대역), AC-26 = 3(실제 게이트웨이 등록 덤프), AC-15·16 = 3(실제 게이트웨이), AC-17·27 = 4(사장의 실제 요청 관측).
+AC-01~14·18~25 = 2(대역·임시 홈, AC-14는 실제 문 코드, 확대 시험의 판독 모델은 대역), AC-26 = 3(실제 게이트웨이 등록 덤프), AC-15·16 = 3(실제 게이트웨이), AC-28 = 3(실제 롤백 때) 또는 2(임시 사본 홈 연습), AC-17·27 = 4(사장의 실제 요청 관측).

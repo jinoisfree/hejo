@@ -6,7 +6,7 @@
 | TASK-02 | 운영 문 줄에 TASK-01 이식 + 시험(릴리스 폴더·설치·재시작 없음) | REQ-RP-01 · AT-RP-01~04(운영 줄) | TASK-01 | 고위험 · 2 | 대기 |
 | TASK-03 | team-kit worktree: `hejo_source`·`_image`(사진 고르기 함수 정리) + 시험 + 통합 시험(TASK-02 문 코드) | REQ-RP-02·03 · AT-RP-06~14 | TASK-02 | 고위험 · 2 | 대기 |
 | TASK-04 | 같은 team-kit worktree: cctv 도구 상자에 `cctv_zoom` 추가(새 모듈·등록·`pack.yaml`·팩 README) + 시험 | REQ-RP-05 · AT-RP-18~26(가짜 홈 부분) | TASK-03(같은 사진 고르기 함수) | 고위험 · 2 | 대기 |
-| TASK-05 | 운영 적용: 롤백 기록 → team-kit 실행본 교체 → 문 릴리스 설치 → 재시작 1회 → 확인 → `./sync`·`./airport-check`·커밋 | REQ-RP-04 · AT-RP-15~17·26(운영 덤프)·27 | TASK-04 + 계획 담당 검토 | 고위험 · 3(AT-RP-17·27은 4, 관측 대기 허용) | 대기(별도 인계) |
+| TASK-05 | 운영 적용: 롤백 기록 → team-kit 실행본 교체 → 문 릴리스 설치 → 재시작 1회 → 확인 → `./sync`·`./airport-check`·커밋 | REQ-RP-04 · AT-RP-15~17·26(운영 덤프)·27·28(적용 전 연습) | TASK-04 + 계획 담당 검토 | 고위험 · 3(AT-RP-17·27은 4, 관측 대기 허용) | 대기(별도 인계) |
 
 ## 순서와 이유
 - TASK-02는 TASK-01과 같은 변경을 운영 줄로 옮긴다. 두 줄의 `owner_message`가 지금 같다(spec 1절 사실 2).
