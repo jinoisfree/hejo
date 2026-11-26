@@ -9,7 +9,7 @@
 5. **기존 경로 판정**: design 4절. `Content.bubbleWidth`와 `ConversationView`의 영역 × 0.82 계산은 같은 변경에서 지운다. `TextLayout.swift`·`AppearancePreview.swift`는 고치지 않는다.
 6. **위험도·증거**: 일반. 필요한 증거 수준 2(앱 시험 하네스). 앱 설치·서버 작업 없음. 되돌리기는 커밋 되돌림.
 7. **변경 성격**: 의미 변경(화면 배치). 비교: 수락 시험의 "기준본 기대" 열.
-8. **수락 시험**: AT-BW-01~10(`tests/acceptance/HEJO-BUBBLE-WIDTH.md` 2판). 기대값 출처: spec 3·4절과 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 대기.
+8. **수락 시험**: AT-BW-01~10(`tests/acceptance/HEJO-BUBBLE-WIDTH.md` 2판). 기대값 출처: spec 3·4절과 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 2회차 APPROVED.
 9. **작업 범위·순서**
    1. 공개 worktree를 착수 tip에서 만든다: `../.worktrees/hejo-bubble-width-public-20261126`, 브랜치 같은 이름. 증거는 그 worktree의 `.build/bubble-width/`(커밋하지 않음).
    2. **시험 먼저**: AT-BW-01~06·10을 `app/Tests/`에 새 시험 파일로 쓰고 기존 실행 입구에 등록한다. 제품 코드 수정 전 착수 커밋에서 돌려 `.build/bubble-width/baseline.log`를 남긴다. 옛 `bubbleWidth` 인자가 있어야 빌드되는 기준본 실행에서는 `OwnerProfileTests`의 배치 도우미와 같은 값(`width × bubbleWidthFraction`)을 넣는다. "기준본 기대" 열과 다르면 제품을 고치지 말고 멈추고 보고한다.
