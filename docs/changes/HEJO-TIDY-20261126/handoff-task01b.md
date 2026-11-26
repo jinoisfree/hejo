@@ -22,3 +22,17 @@
 5. **변경 성격:** 시험 기대값을 승인된 7판에 맞추는 것뿐이다(제품 의미 변경 없음).
 6. **금지:** git push, 서버 쓰기, 앱 설치, rebase·force, 제품 코드 수정, 7판에 없는 기대값 변경.
 7. **병렬 갈래:** 없음(갈래 3개 미만, 경미 시험 조정).
+
+## 보완 2판 (검증 2회 뒤)
+
+1. 공개 worktree의 `tests/acceptance/HEJO-DISCORD-SECTIONS.md`를 개발 main 8판으로 덮어쓴다. `cmp`로 같은지 확인한다.
+2. 커밋을 하나 새로 만든다(amend 금지). 메시지 예: `Keep the Discord sections acceptance record Telegram-free`.
+3. 재실행할 것:
+   - AT-HTR-02.
+   - 필수 pytest 묶음(AT-TIDY-02).
+   - 전체 pytest와 기준선 JUnit 비교(AT-TIDY-03, 기준선은 이전 결과 재사용).
+   - 런타임 Python `scan_private`.
+   - 원격 재조회와 fast-forward 확인. 원격이 움직였으면 위 1판 5번 규칙을 따른다.
+   - 앱 시험과 빌드는 앱·제품 파일 변경이 없으므로 다시 돌리지 않는다. 39dbaea 결과를 재사용한다.
+4. 증거는 `.build/tidy/task01b2/`에 두고, 개발 main `impl-report.md`에 "TASK-01b 보완 2" 절을 추가한다(`git commit --only`).
+5. 금지 범위는 1판과 같다.
