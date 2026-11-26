@@ -143,3 +143,25 @@
    - **CU-10 `hookMetadata`(조사 과제):** 유지한다. 공개 통신 규격(안내판 칸)은 외부 독자가 있을 수 있는 계약이다. 지우면 AT-SM-02 해시와 공개 계약이 바뀌고, 얻는 것은 정의 하나뿐이다. 기술 부채 TD-TIDY-01로 기록한다.
 6. **지적:** 없음.
 7. **남은 조건:** TASK-06(승인 목록 적용) → AT-TIDY-16 비교 → 푸시 3 → TASK-04 릴리스 → M-01 → TASK-07.
+
+## 검증 판정 6회 (2026-11-26): TASK-06 승인 정리 적용
+
+1. **판정: 완료(TASK-06, 증거 수준 2).**
+   - 푸시 후보: `4443ff2ef8558420496996d5cd0a49513f2a1996`(`878ce94` → `0718776` 앱 제품 → `3f99c66` 앱 시험 → `4443ff2` 탑승교).
+   - 13파일, +17 −54.
+2. **검증 조건:** 교차 모델(구현 codex, 검증 Claude). 작업 트리는 깨끗하다. 구현 보고: 개발 main `6e2b92b`.
+3. **설계 적합성(4.2):** 적합.
+   - 승인 목록 CU-01~08만 적용됐다. 바뀐 파일이 handoff-task06의 갈래 A·B·C 파일 목록과 같다.
+   - 공항 칸을 넘는 이동은 없다. `thinking`의 원본은 탑승교 칸 안 `gate/context.py` 하나다. `context.py`는 `re`만 import하므로 순환 import가 없다.
+4. **직접 확인한 것**
+   - `git diff 878ce94 HEAD` 내용:
+     - 지운 함수 5개(`worstContrast`, `togglePin`, `deleteSectionPicture`, `smoothClearBodies`·`smoothHighlight`, `fromOutput`).
+     - 미사용 import 정리: connection_manager `asyncio`·`re`, connections `os`·`quote`, connection_runtime `timezone`, server `os`, adapter `thinking`.
+     - `history_queries`는 `from .context import thinking`을 쓴다(`server.py:316`의 가져오기는 그대로 동작).
+     - 앱 시험 캡처는 `TestMain.swift` 공용 보조로 합쳤다.
+   - `git diff --exit-code 878ce94 HEAD -- schemas/` 종료 0(AT-SM-02 불변).
+   - `task06/comparison.txt`: 기준·후보 모두 593 통과·1 실패(기존 `test_at_hf_08[True]`). added·removed·changed 0.
+   - 보고: app build/test 0(PERF 조건 빌드 포함), PNG 4개 이름·순서 같음, history 47 통과, gateway_delivery 0, scan_private 0.
+   - 원격 `878ce94` 그대로이고 `merge-base --is-ancestor github/main 4443ff2` 0이다. fast-forward로 올라간다.
+5. **지적:** 없음.
+6. **남은 조건:** 푸시 3(사용자 승인) → TASK-04 릴리스(HEJO-RELEASE 절차, 맨 마지막) → 게시(사용자) → M-01 → TASK-07 현재 명세 반영.
