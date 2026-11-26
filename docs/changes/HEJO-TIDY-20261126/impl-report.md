@@ -40,3 +40,20 @@ M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요�
 | history baseline import 및 런타임 Python 개인값 검사 | — | 각각 0 | `history-import`, `private` |
 
 대역 통합(증거 수준 2)에서 실패를 재현했다. 서버 쓰기·앱 설치·푸시 작업은 수행하지 않았다. 종료 시점에 `git ls-remote github refs/heads/main`이 시작점 `425d5650a1ab520ac9746c7f26a4a26299c80a48`을 반환했고 M2에 대한 조상 검사가 종료 0이었다(`remote.txt`, `ff.txt`). 이력상 fast-forward 가능하다. TASK-02는 수락 기준 조정과 재검증까지 보류한다.
+
+## TASK-01b
+
+공개 worktree `hejo-tidy-public-20261126`의 M2 위에 `39dbaea7d0c94aea294e9f52ba5ca1696df4591e`을 만들었다. 변경은 개발 main과 바이트가 같은 DISCORD-SECTIONS 수락 시험 7판 사본, AT-DK-22의 첫 기준판 후보 `1ca2cbb`, AT-DK-54의 기능 목록 단언이다. 제품 트리의 다른 파일은 M2와 같다. 원격 조회 결과는 시작점 `425d5650a1ab520ac9746c7f26a4a26299c80a48`이어서 추가 병합 없이 재검증했다.
+
+증거는 공개 worktree의 `.build/tidy/task01b/`에 있다. `checks.sh`와 `run-check.sh`에 실행 명령·격리 환경을, 개별 txt·exit에 출력·종료 코드를 기록했다. 7판은 개발 원본 끝의 빈 줄도 유지했다. 기본 `git diff --cached --check`는 해당 빈 줄로 종료 2였고, 그 항목만 제외한 검사는 종료 0이었다.
+
+| 확인 | 결과 | 증거 |
+|---|---|---|
+| 문서 일치·AT-TIDY-01 | cmp 및 원격 tip·두 후보 조상 검사 종료 0 | `cmp.exit`, `ancestors.txt` |
+| AT-TIDY-02a | 최종 규격과 M2가 바이트 단위로 같음. TASK-01의 M1·M2·최종 합성 의미 비교와 AT-SM-02 해시 유지. 새 AT-DK-22(c)와 AT-HTR-04 통과 | `schema.exit`, `../task01/schema.txt`, `required.xml` |
+| AT-TIDY-02 지정 pytest | 종료 1, 183 통과·1 실패. AT-HTR-02가 7판 사본의 36·55·61행을 검출 | `required.txt`, `required.xml` |
+| AT-TIDY-03 | 전체 pytest 종료 1. 동일 원격 기준선의 기존 JUnit(586개 중 585 통과·1 실패)과 비교해 최종 590개 중 588 통과·2 실패. 기존 AT-HF-08[True]에 AT-HTR-02 한 건 추가. 노드 증감 허용 범위, 오류·건너뜀 0. 비교기 종료 1 | `pytest-after.xml`, `pytest-baseline.xml`, `junit-comparison.json` |
+| 전체 실행기·별도 검사 | `bash scripts/test.sh` 종료 1(동일 두 pytest 실패). gateway_delivery, history baseline import, 런타임 Python 개인값 검사, 앱 빌드 각각 종료 0 | `suite.txt`, `gateway.exit`, `history-import.exit`, `private.exit`, `build.txt` |
+| 앱 전체·지정 시험 | `bash app/scripts/test.sh`, Discord 섹션, OWNER-PROFILE 단위·전송, history transport 빌드·pytest 모두 종료 0. AT-DK-54 포함, history 45 통과. 지정 재실행 조건에 해당하는 실패 없음 | `app.txt`, `dk-app.txt`, `owner-unit.txt`, `owner.txt`, `history-build.txt`, `history.txt` |
+
+**푸시 보류.** 7판 원본과 공개 사본을 같게 유지하는 요구와 AT-HTR-02의 추적 파일 검색 범위가 충돌한다. 36행은 시험 파일명, 55행은 이전 줄의 기능 목록, 61행은 수동 시험의 연결 이름이다(`residuals.txt`). 계획 담당이 원본 문서에서 세 표기의 역사적 의미를 보존하면서 검색 조건을 충족하도록 개정하거나, 근거를 갖춰 검사 적용 범위를 조정해야 한다. 원본 문서 개정을 권고한다. 최종 원격 재조회에서도 시작점이 같고 최종 후보로 fast-forward 가능했다(`remote-final.txt`). 원격 쓰기와 앱 설치 없이 자체 시험을 마쳤다.
