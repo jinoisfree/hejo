@@ -1,6 +1,6 @@
 # HEJO-JUMP-ONCE 명세
 
-- 상태: 5판 · 초안(검증 3회차 AT-JO-08·18 입력 보완, [plan-review.md](plan-review.md)) · 2026-11-26
+- 상태: 5판 · 적용(공개판 제품 커밋 `708a6dadf22f0840c4a07195e8f5647e856433ad`, 검증 완료 [verdict.md](verdict.md) 5회차; 검증 3회차 AT-JO-08·18 입력 보완, [plan-review.md](plan-review.md)) · 2026-11-26
 - 작업 유형: 의미 변경(화면 동작) · 위험도: 일반 · 운영 모드: 교차 모델(+계획 검증)
 - 결정 근거: [brainstorm.md](brainstorm.md). 기준 커밋: 착수 시 고정([handoff.md](handoff.md) 0절)
 

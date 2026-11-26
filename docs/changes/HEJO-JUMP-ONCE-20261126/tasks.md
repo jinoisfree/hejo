@@ -2,13 +2,13 @@
 
 | TASK | 내용 | REQ/AC | 수락 시험 | 담당 | 선행 | 위험도·증거 | 상태 |
 |---|---|---|---|---|---|---|---|
-| TASK-01 | 시험 먼저: AT-JO-01~18을 앱 시험·기록 하네스로 옮기고 착수 커밋에서 기준본 기록을 남긴다. 1·2차 착수의 진단(G-1·G-2·G-3, AT-JO-09 경계·중간)과 기록은 재사용한다. 4판 AT-JO-01·01b·09 기준본(3차 착수 기록)은 재사용하고, 5판에서 바뀐 AT-JO-08·18 입력으로 기준본을 남긴다 | 전체 | AT-JO-01~18(기준본) | 구현 | 없음 | 일반 · 2 | 재개 대기(5판). 1차 G-2 불성립, 2차 G-3 불성립·AT-JO-09 입력, 3차 AT-JO-08·18 입력 문제로 보류([verdict.md](verdict.md)) |
-| TASK-02 | 한 번 이동: 이동 요청 하나로 입구 E1~E5 통합, `scrollTo` 한 번 이동, 다른 방 첫 화면 배치, 옛 직접 호출·`pendingRevealScroll` 제거 | REQ-JO-01, NFR-JO-01 | AT-JO-01~10, 17 | 구현 | TASK-01 | 일반 · 2 | 실행 전 |
-| TASK-03 | 카드 대화 미리 받기(최근 쪽만, 구간 밖 대상은 누른 뒤)와 누른 뒤 갱신에서 대상 지키기 | REQ-JO-02 | AT-JO-11~14 | 구현 | TASK-02 | 일반 · 2 | 실행 전 |
-| TASK-04 | 갱신 표시(↻)와 아래쪽 안내 줄, `history-status` 카드와 카드창 경고 줄 삽입 제거, 시안 PNG | REQ-JO-03 | AT-JO-14, 15 | 구현 | TASK-02 | 일반 · 2 | 실행 전 |
-| TASK-05 | 써지는 중 조각은 집계 갱신을 일으키지 않게 | REQ-JO-04 | AT-JO-18 | 구현 | TASK-01 | 일반 · 2 | 실행 전 |
-| TASK-06 | 전체 회귀와 보고: AT-JO-16, `impl-report.md` | NFR-JO-02·03 | AT-JO-16 | 구현 | TASK-02~05 | 일반 · 2 | 실행 전 |
-| TASK-07 | 현재 명세 반영: 공개판 `docs/spec/current/hejo-performance.md`에 한 번 이동·미리 받기·표시·써지는 중 갱신 규칙을 적고 이 문서들을 "적용"으로 | 전체 | 없음(문서) | 기획설계 | 검증 완료 | 경미 · 1 | 실행 전 |
+| TASK-01 | 시험 먼저: AT-JO-01~18을 앱 시험·기록 하네스로 옮기고 착수 커밋에서 기준본 기록을 남긴다. 1·2차 착수의 진단(G-1·G-2·G-3, AT-JO-09 경계·중간)과 기록은 재사용한다. 4판 AT-JO-01·01b·09 기준본(3차 착수 기록)은 재사용하고, 5판에서 바뀐 AT-JO-08·18 입력으로 기준본을 남긴다 | 전체 | AT-JO-01~18(기준본) | 구현 | 없음 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-02 | 한 번 이동: 이동 요청 하나로 입구 E1~E5 통합, `scrollTo` 한 번 이동, 다른 방 첫 화면 배치, 옛 직접 호출·`pendingRevealScroll` 제거 | REQ-JO-01, NFR-JO-01 | AT-JO-01~10, 17 | 구현 | TASK-01 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-03 | 카드 대화 미리 받기(최근 쪽만, 구간 밖 대상은 누른 뒤)와 누른 뒤 갱신에서 대상 지키기 | REQ-JO-02 | AT-JO-11~14 | 구현 | TASK-02 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-04 | 갱신 표시(↻)와 아래쪽 안내 줄, `history-status` 카드와 카드창 경고 줄 삽입 제거, 시안 PNG | REQ-JO-03 | AT-JO-14, 15 | 구현 | TASK-02 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-05 | 써지는 중 조각은 집계 갱신을 일으키지 않게 | REQ-JO-04 | AT-JO-18 | 구현 | TASK-01 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-06 | 전체 회귀와 보고: AT-JO-16, `impl-report.md` | NFR-JO-02·03 | AT-JO-16 | 구현 | TASK-02~05 | 일반 · 2 | 완료([verdict.md](verdict.md) 5회차) |
+| TASK-07 | 현재 명세 반영: 공개판 `docs/spec/current/hejo-performance.md`에 한 번 이동·미리 받기·표시·써지는 중 갱신 규칙을 적고 이 문서들을 "적용"으로 | 전체 | 없음(문서) | 기획설계 | 검증 완료 | 경미 · 1 | 완료(공개판 문서 커밋, 푸시 승인 대기) |
 
 - 병렬 갈래: 없음(파일 겹침: `ConversationView.swift`를 TASK-02·03·04가, `HistoryCoordinator.swift`를 TASK-02·03이, `ConversationController.swift`를 TASK-02·05가 고친다).
 - 사전 별도 검토: 계획 검증(교차 모델)으로 받는다. 1회차 BLOCKED 지적 3건 수용 → [plan-review.md](plan-review.md), spec·design·수락 시험 2판. 2회차 APPROVED(2판). 검증 1회차 GAP-JO-01과 사용자 결정 D-08~10으로 3판, 검증 2회차 GAP-JO-02·AT-JO-09 입력 보완·사용자 결정 D-11로 4판, 검증 3회차 AT-JO-08·18 입력 보완으로 5판. 계획 검증 대기.

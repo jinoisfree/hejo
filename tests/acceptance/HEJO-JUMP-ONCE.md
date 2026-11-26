@@ -1,6 +1,6 @@
 # HEJO-JUMP-ONCE 수락 시험
 
-- 5판(spec 5판과 짝, 검증 3회차 AT-JO-08·18 입력 보완) · 상태: 명세 확정 / 코드 미작성(구현 담당이 `app/Tests/`에 옮김, 기대값 소유는 기획설계) / 미실행 / 독립 검토: 계획 검증 3회차 대기(2판은 2회차 APPROVED)
+- 5판(spec 5판과 짝, 검증 3회차 AT-JO-08·18 입력 보완) · 상태: 명세 확정 / 코드 작성(`app/Tests/HistoryAutoloadFixture.py`·`HistoryAutoloadHarness.swift`·`HistoryJumpInputHarness.swift`·`HistoryJumpStatusHarness.swift`, 기대값 소유는 기획설계) / 실행: 검증 담당 직접 실행 36개 통과(`708a6da`) / 독립 검토: 검증 5회차 완료
 - 가짜 방·가짜 글만 쓴다. 증거 수준: 공통 5절 2(앱 시험 하네스와 가짜 서버). 실제 설치 앱 확인은 릴리스 작업.
 - 관측(제품 내부 값을 기대값으로 쓰지 않는다)
   - 대화 목록 스크롤 원점과 대상 글의 화면 좌표 틀을 1/60초마다 잰다(시험이 시계를 민다).
