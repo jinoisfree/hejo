@@ -82,3 +82,27 @@
 6. **판정 근거:** REQ-JO-01~04의 다른 AC와 NFR-JO-01~03은 직접 실행으로 충족을 확인했다. V-1이 남아 AC-04(나)를 판정할 수 없다.
 7. **사용자 확인 대기:** AT-JO-15 시안 PNG(`.build/jump-once/refresh.png`, `failure.png`, `drawer-read-failure.png`)의 ↻ 자리와 아래쪽 안내 줄 모양(D-06). 검증자가 본 바로는 ↻가 카드창 ✕ 옆과 대화창 오른쪽 위에, 실패 안내는 대화 목록 아래쪽 떠 있는 줄로 있다.
 8. **푸시:** 대상 커밋 `6e92d27`은 이 판정으로 푸시를 제안하지 않는다. 수정 커밋 뒤 다시 판정한다.
+
+---
+
+## 검증 판정 5회차: 4회차 지적 처분 확인 (최종)
+
+1. **판정: 완료** (2026-11-27)
+2. **검증 조건:** 교차 모델(구현 codex, 검증 이 대화). 검토 대상: 공개 worktree `../.worktrees/hejo-jump-once-public-20261126`, 브랜치 `hejo-jump-once-public-20261126`, HEAD `708a6dadf22f0840c4a07195e8f5647e856433ad`(4회차 대상 `6e92d27` 위 수정 커밋 1개, 기준 `018036cbf24678ea3a29f826926531e8ab4d370b` = `github/main`), 작업 트리 깨끗함.
+3. **설계 적합성(4.2):** 적합. 4회차 판정(이동 통합·최근 쪽 미리 받기·↻와 아래쪽 안내·집계 판단 함수 공유)을 그대로 재사용한다(바뀐 제품 코드는 아래 두 곳뿐). V-4 처분으로 설계 3.2의 글 보존 조건이 "같은 연결 안에서"로 좁혀졌다(4회차에서 기획설계가 요청한 그대로).
+4. **지적 처분**
+   - V-1 수정 수락: 대조 실행이 본 실행의 입력 직전 원점에 놓였는지(0.5pt) 확인하고, 입력이 목록의 리더 입력 감시(`onReaderInput`)에 닿았는지와 휠이 80pt 움직였는지 확인하지 못하면 시험 준비 오류로 실패한다. 최대 차이 판정은 환경 변수와 무관하게 항상 assert한다. 기대값·허용 오차(0.5pt)는 그대로다. 휠 입력은 데스크톱 커서를 옮기는 HID 이벤트 대신 목록의 `scrollWheel(with:)`에 실제 `NSEvent`를 넘긴다. 리더 입력 판정은 그 메서드(`NativeThreadList.swift:347-349` → `readerInput`)에서 하므로 검사할 제품 경로는 그대로이고, 운영자의 실제 마우스 커서를 움직이지 않게 됐다. 클릭·방향키는 앱 이벤트 배송 경로를 그대로 쓴다.
+   - V-2 수정 수락: `entry()`의 중복 `cancelNavigation()` 제거.
+   - V-3 수정 수락: 오류·축출 변형의 AT-JO-11 줄은 "기록"으로 찍힌다.
+   - V-4 수정 수락: 조정자의 이동 요청이 연결(`session`)을 기억하고, 새 연결에서는 선택 스레드의 최신 쪽을 다시 받는다(`HistoryCoordinator.swift` `holdsNavigationMessage`). 끊긴 동안 생긴 답글이 다시 연결 뒤 그려지는 검사(`AT-JO-14 reconnect`)가 추가됐다.
+5. **직접 실행한 것** (증거 수준 2, 로그는 worktree `.build/jump-once/verify5/`, `@708a6da`)
+   - `bash app/Tests/HistoryTransport.sh` 종료 0(`build.log`).
+   - `pytest app/Tests/HistoryAutoloadFixture.py -k jump --basetemp=/tmp/jov` (환경 변수 없이, 판정 항상 적용) **36 통과**, 종료 0(`acceptance.log`). AT-JO-04 여섯 입력 모두 maxDifference 0, `AT-JO-14 reconnect PASS recentRequests=1 replyRendered=true`.
+   - 같은 명령 `-k "not jump"` 37 통과, 종료 0(`regression.log`).
+   - 휠 두 입력(cold·ready) 8회 반복, 16회 모두 maxDifference 0·종료 0(`wheel-1..8.log`).
+   - 구현자 보고의 반례 확인 로그(`.build/jump-once/v1-fix/origin-probe.log`, `difference-probe.log`, `reconnect-before.log`)는 존재만 확인하고 재실행하지 않았다.
+   - 4회차에서 직접 확인한 개인값 검사(종료 0)와 구현자의 `bash scripts/test.sh`(착수 기준과 같은 1건 실패)·`bash app/scripts/test.sh`(설정 가드 환경 문제) 결과는, 이번 수정이 시험 파일과 제품 두 줄만 바꿨으므로 재사용한다.
+6. **완료 근거:** REQ-JO-01~04와 NFR-JO-01~03의 수락 시험이 검증자 실행에서 모두 통과했다. 미해결 차단 지적 없음. 대체된 옛 경로(입구별 직접 이동, `pendingRevealScroll`, 세 번 예약, 목록 상태 줄, 카드창 경고 줄, 조각마다 갱신) 제거 확인.
+7. **남은 것(완료 판정 밖)**
+   - 사용자 확인: AT-JO-15 시안 PNG의 ↻ 자리와 아래쪽 안내 줄 모양(D-06). 바꾸자고 하면 별도 수정으로 받는다.
+   - 설치된 앱에는 새 버전 빌드·배포 전까지 변화가 없다(범위 밖, 별도 릴리스 작업).
