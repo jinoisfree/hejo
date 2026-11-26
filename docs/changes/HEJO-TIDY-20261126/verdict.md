@@ -118,3 +118,28 @@
 7. **남은 조건:** 푸시 2(사용자 승인) → TASK-05 감사 → TASK-06 → 푸시 3 → TASK-04 릴리스 → M-01 → TASK-07.
 
 - **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`, `merge-base --is-ancestor 878ce94 github/main` 종료 0. 푸시 2 완료.
+
+## 검증 판정 5회 (2026-11-26): TASK-05 코드 정리 감사
+
+1. **판정: 완료(TASK-05).**
+   - 감사 문서: `cleanup-audit.md`(개발 main `ce27bdc`).
+   - 공개 worktree 변경 0(`git status --porcelain` 빈 출력을 직접 확인).
+2. **검증 조건:** 교차 모델(구현 codex, 검증 Claude). 기준 `878ce94`.
+3. **설계 적합성(4.2):** 적합.
+   - 범위는 R1-01대로 추적 파일 기준이다. 954 − 593 = 361이며, 제외 경로와 이유가 적혀 있다.
+   - 후보마다 공항 칸 이름, 근거, 영향, 권고가 있다.
+   - 칸을 넘는 통합(CU-09: 탑승교와 허브의 같은 `read`)은 칸 독립을 이유로 "유지"로 판단했다. 공항 설계 원칙 1(칸마다 원본)과 맞는다.
+4. **직접 확인한 것**(증거 수준 1)
+   - `git grep -n -w`로 다시 셌다: `worstContrast`·`togglePin`·`deleteSectionPicture`·`smoothClearBodies`·`smoothHighlight`·`fromOutput`·`hookMetadata` 모두 1건(정의만). 보고와 같다.
+   - CU-06: `gate/connection_manager.py`의 `asyncio`·`re`가 import 줄 외 사용 0이다.
+   - CU-07: `context.thinking`(`fullmatch`)과 `history_queries.thinking`(`search ^…$`)은 첫 줄만 보므로(개행 분리) 같은 판정이다. 보고의 2,304 입력 차이 0과 맞는다.
+   - 사용처: `discord.py:15`는 context, `server.py:316`은 history_queries에서 가져온다.
+5. **승인 목록(계획 담당 추천 = 사용자 위임 결정)**
+   - **삭제 승인:** CU-01, 02, 03, 04, 05, 06.
+   - **통합 승인:**
+     - CU-07: 원본은 `gate/context.thinking`이다. `history_queries`는 `from .context import thinking`으로 같은 이름을 다시 내보내고, `server.py` 호출은 그대로 둔다.
+     - CU-08: `app/Tests` 공용 보조 한 곳으로 합친다.
+   - **유지:** CU-09(칸 독립), CU-11(레거시 비교 빌드 소비자 있음), CU-12(번역 키 사용 중), CU-13(제거 회귀 검사).
+   - **CU-10 `hookMetadata`(조사 과제):** 유지한다. 공개 통신 규격(안내판 칸)은 외부 독자가 있을 수 있는 계약이다. 지우면 AT-SM-02 해시와 공개 계약이 바뀌고, 얻는 것은 정의 하나뿐이다. 기술 부채 TD-TIDY-01로 기록한다.
+6. **지적:** 없음.
+7. **남은 조건:** TASK-06(승인 목록 적용) → AT-TIDY-16 비교 → 푸시 3 → TASK-04 릴리스 → M-01 → TASK-07.
