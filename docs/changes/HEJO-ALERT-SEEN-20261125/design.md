@@ -1,6 +1,6 @@
 # HEJO-ALERT-SEEN 설계
 
-- 상태: 2판(계획 검증 F2·F3 반영) · spec 2판과 짝 · 설계 근거 커밋: 공개판 `github/main` `c22e677`(착수 때 tip으로 다시 확인, handoff 0절)
+- 상태: 3판(검증 2차 V-1 반영: 확인 요청 소실과 조정자 대기열) · spec 3판과 짝 · 3판 현황 근거 커밋: 공개판 `7540da1` · 설계 근거 커밋: 공개판 `github/main` `c22e677`(착수 때 tip으로 다시 확인, handoff 0절)
 - 변경 성격: 의미 변경(작음). REQ-AS-01은 빠진 선택 경로를 기존 확인 처리에 묶고, REQ-AS-02는 문의 notice 미리보기 문장만 바꾼다.
 
 ## 1. 현황 [확인, `c22e677`]
@@ -26,9 +26,13 @@
 - **자동 선택은 입구를 쓰지 않는다(D-01).** `selectAutomatic`·임시글 복원·컨트롤러 후속 선택은 지금처럼 `ConversationModel.select`를 직접 부른다.
 - **읽음과 알림 확인의 관계:** 입구의 읽음(`markRead`)은 각 경로의 지금 값을 유지한다. "원문 불러오기"는 지금 `markRead:false`인데, 직접 클릭이므로 알림 확인은 한다(알림 확인 = 문의 `notice` 계획이 `thread:`도 함께 씀. 지금 `reveal`도 같은 결과).
 - **`markAlertSeen` 자체는 유지:** 울리는 알림인지 판정해 아니면 아무것도 하지 않으므로 질문·일반 스레드·새 스레드에 불러도 부작용이 없다(AC-06).
-- **실패:** 기존 `HistoryCoordinator.read` 경로를 그대로 쓴다. 새 재시도·대기열을 만들지 않는다(AC-07). [확인 `c22e677`] 직접 선택은 `select(markRead:true)`가 `visible`일 때 `markThreadRead` → `readIntent("thread")`를 먼저 걸고, 이어서 `markAlertSeen` → `readIntent("notice")`를 건다(`ConversationModel.swift` `select`·`markThreadRead`). 조정자는 둘을 차례로 별도 `read_plan`으로 보내고 계획마다 모든 쪽을 받은 뒤 `applyHistoryReadPlan`으로 한 번에 적용한다(`HistoryCoordinator.swift` `readPlan`, 부분 쪽 쓰기 없음). 문의 `notice` 계획은 `thread:`와 `bell:`을 함께 만든다(`history_queries.py` `read_plan`). 따라서 `notice`만 실패하면 `thread:`는 앞선 `thread` 계획으로 써질 수 있고 `bell:`만 빠진다. 이것이 정상 기대값이다(AC-07a). 실패한 요청은 대기열에서 빠지고 조정자 `failure`가 기존 실패 줄을 띄운다. 같은 스레드를 다시 고르면 새 요청이 걸린다.
+- **확인 요청은 한 건(3판):** 고른 스레드가 울리는 알림이면 입구는 스레드 읽음(`thread`)을 따로 걸지 않고 알림 확인(`notice`)만 건다. 문의 `notice` 계획이 `thread:`와 `bell:`을 함께 쓰므로 읽음이 빠지지 않는다. 울리는 알림이 아니면 지금처럼 경로의 읽음 값대로 `thread`만 건다. 그래서 한 번의 직접 선택은 그 스레드에 대해 읽음 요청을 최대 한 건만 만든다(AC-05a). 구현 방법(예: 입구가 판정을 먼저 하고 `select`의 `markRead`를 끄는 것)은 구현이 정한다. 레거시 참조 모드도 같은 입구를 지나므로 같은 결과(`markNoticeRead`가 두 키를 한 번에 씀)다.
+- **조정자 대기열(3판, `HistoryCoordinator.inputsChanged`):** [확인 `7540da1`] `inputsChanged`는 세션·입력(회원 상태 포함 문맥)·선택·창 표시 중 하나가 바뀌면 `reads`를 모두 비운다. 그런데 `ConversationModel.select`는 선택이 바뀔 때 `intentGeneration`을 먼저 올린 뒤 읽음 요청을 건다. 즉 비우는 시점에 대기열에는 "바뀐 뒤에 걸린 지금 세대 요청"이 들어 있을 수 있다. 수정: 세션이 바뀐 경우가 아니면 `inputsChanged`는 지금 `intentGeneration`과 같은 세대의 읽음 요청은 남기고 옛 세대 요청만 버린다. 새 세션이면 지금처럼 모두 버린다. 보내기 직전의 세대 검사(`request.3 == intentGeneration`)는 그대로 둔다. 이로써 (가) 직접 선택 직후의 요청은 살아남고, (나) 옛 선택의 요청은 계속 버려진다(AC-09, 기존 안전 조건 유지). 회원 상태가 바뀌면 세대가 올라가므로 그 전에 걸린 요청은 지금처럼 버려진다. 확인 요청이 한 건이 되어 자기 쓰기 때문에 자기 요청이 버려지는 일은 없다.
+- **실패:** 기존 실패 처리(`failure`, 실패 줄)를 그대로 쓴다. 새 재시도·대기열을 만들지 않는다. 같은 스레드를 다시 고르면 새 요청이 걸린다(AC-07c).
 
-대안: `ConversationModel.select(markRead:true)` 안에서 항상 `markAlertSeen`을 부르는 안. 기각 — 갱신 중 임시글 복원·컨트롤러 후속 선택처럼 `markRead` 기본값(true)으로 부르는 자동 경로가 있어 D-01(자동 선택 제외)을 어기고, `visible` 조건과 섞여 말풍선에서 창을 여는 순간의 확인이 빠질 수 있다.
+대안(조정자): 직접 선택용 요청을 따로 보관하는 두 번째 대기열. 기각 — 같은 일을 하는 두 경로가 생긴다(덧대기). 대안(문): `thread` 계획이 울리는 알림이면 `bell:`도 쓰게 하는 안. 기각 — 창이 보일 때의 다른 `thread` 읽음(자동 경로 포함)까지 알림을 지워 D-01을 어긴다.
+
+위험도: 일반 유지. 대기열 변경은 `@MainActor` 단일 스레드 안의 순서 규칙이고, 잘못돼도 영향은 읽음·확인 표시(회원 상태의 읽음 키)다. 옛 선택 요청을 버리는 조건(AC-09)을 시험으로 고정한다.
 
 ### 2.2 REQ-AS-02 — notice 미리보기 문장
 
@@ -39,6 +43,8 @@
 대안: 앱이 스레드 요약의 `rootPreview`로 제목을 다시 만드는 안. 기각 — 가운데 창은 모든 방의 알림을 보여 주는데 요약은 열린 방 것만 있어 일관되지 않고, 같은 규칙의 두 번째 원본이 생긴다.
 
 ## 3. 유지할 계약
+
+- 옛 선택·옛 세대의 읽음 요청은 보내지 않는다(조정자 보내기 직전 세대 검사, AC-09).
 
 - 알림·질문 판정, `bell:`·`thread:` 키와 값, 읽음 계획 동작(`read_plan`), 기존 시험 AT-TD-39·AT-UC-17·AT77 기대값.
 - 자동 선택 동작과 읽음 처리(D-01).
@@ -53,6 +59,8 @@
 | 미로딩 카드 버튼의 `select(markRead:false)` | 교체(남아 있을 때) | 단일 입구로(읽음 값 유지). AUTOLOAD로 사라졌으면 해당 없음을 impl-report에 적는다 |
 | 자동 선택 경로 | 유지 | D-01 |
 | 문 notice `preview` 계산 | 교체 | 새 규칙, 옛 계산 줄 제거 |
+| 조정자 `inputsChanged`의 `reads = []`(세션 외 변경) | 교체(3판) | 지금 세대 요청은 남기고 옛 세대만 버림. 새 세션은 지금처럼 전부 버림 |
+| 울리는 알림 직접 선택의 `thread` + `notice` 두 요청 | 통합(3판) | `notice` 한 건 |
 | 레거시 `TodoDrawerModel`의 `firstLine` 제목 | 유지 | 참조 빌드 |
 
 ## 5. 위험·롤백
