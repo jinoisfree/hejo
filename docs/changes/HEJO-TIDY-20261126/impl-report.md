@@ -127,3 +127,21 @@ M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요�
 | 개인값·규격 | 런타임 Python scan_private 0 → 0. git diff --exit-code 878ce94 HEAD -- schemas/ 종료 0 | `private.exit`, `schema.exit` |
 
 공개 후보는 총 13파일에서 17줄 추가·54줄 삭제다. 종료 시 원격 main은 기준본을 유지했고 후보까지 fast-forward 가능했다(`ff.txt`). 다음 단계는 계획 담당의 검증과 푸시 3 사용자 승인이다.
+
+## TASK-04
+
+hejo 0.2.9(빌드 11)의 버전 커밋 R은 `2dea766cbdbd5e179a6269aabbfefc750036b219`이다. 시작 원격 main과 R의 부모는 모두 `4443ff2ef8558420496996d5cd0a49513f2a1996`이다. `git diff --name-only R^ R`의 변경은 앱 Info.plist와 test_ship.py의 버전 단언 두 파일이다. 증거는 공개 worktree의 `.build/tidy/task04/`에 있다.
+
+| 명령 | 결과 | 증거 |
+|---|---|---|
+| `bash scripts/test.sh` (pytest JUnit 출력) | 종료 1. 594개 중 593 통과, 기존 AT-HF-08[True] 한 건 실패 | `suite.txt`, `suite.xml` |
+| `python3 compare.py` | 종료 0. 기준 커밋의 JUnit과 노드 목록·결과 동일 | `comparison.txt`, `../task06/pytest.xml` |
+| 격리 Python `-m pytest -q tests/acceptance/test_ship.py` | 종료 0, 17 통과 | `ship-test.txt` |
+| 런타임 Python `scripts/scan_private.py` | 종료 0 | `private.exit` |
+| `bash app/scripts/test.sh` | 종료 0 | `app.txt`, `app.exit` |
+| `git update-ref refs/heads/public R 570c611f11fb531a8a98eff9823348ea5c0d9f37` | 종료 0. 로컬 public은 R | `after-tests.sh`, `public-after.txt` |
+| 깨끗한 트리의 `bash app/scripts/build.sh` | 종료 0. BuildInfo tree는 R 트리 `476659198b522b1b931ade2a1232c071ce2212e6`, dirty=false. 배포용 Google 설정의 존재만 확인 | `build.log`, `build-info.json` |
+| `install/hejo-ship prepare --output .build/ship-0.2.9` | 종료 0. 아카이브 재개봉 검사와 Sparkle 서명·검증 성공 | `prepare.exit` |
+| `codesign --verify --deep --strict app/.build/hejo.app`, `python3 verify.py` | 종료 0. 산출물 정확히 2개, 준비 명세와 실제 ZIP의 크기·SHA-256 일치 | `at-tidy-14.txt`, `at-tidy-14.exit` |
+
+준비 명세는 공개 worktree의 `.build/ship-0.2.9/prepared.json`이다. commit `2dea766cbdbd5e179a6269aabbfefc750036b219`, version `0.2.9`, build `11`, archive `hejo-0.2.9-arm64.zip`, 크기 6,839,174바이트, SHA-256 `69ab96c7628443e265514f1f59799e89cb0a1a080ebced383ad2faf9429c0186`. 원격 재조회와 조상 검사를 마쳤다. R 독립 검증과 푸시 4 화면 승인, 사용자 게시, AT-TIDY-14b 및 M-01 실물 확인이 남았다.
