@@ -70,3 +70,5 @@
 5. **지적:** V-5(비차단·환경) 앱 시험 첫 실행이 기본 임시 경로에서 OWNER-PROFILE 대역 문 소켓 바인딩에 실패했다(긴 경로). 제품·시험 수정 없이 짧은 `--basetemp`로 전체 재실행해 통과했다. V-3·V-4는 후속 과제 그대로.
 6. **푸시 대상:** 공개 worktree → `github` `main`, 커밋 `425d5650a1ab520ac9746c7f26a4a26299c80a48`(원격 tip에서 fast-forward). 푸시는 사용자 승인 뒤 플러그인이 한다.
 7. **미검증 범위:** 서버 문 설치·앱 배포(별도 릴리스).
+
+- **원격 반영(2026-11-26):** 사용자가 터미널에서 직접 fast-forward 푸시. `git ls-remote github refs/heads/main` = `425d5650a1ab520ac9746c7f26a4a26299c80a48`, `merge-base --is-ancestor 425d565 github/main` 종료 0.
