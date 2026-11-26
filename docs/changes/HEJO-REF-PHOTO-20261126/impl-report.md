@@ -148,3 +148,22 @@ AT-RP-28은 임시 사본 증거 수준 2다. 운영 보관·덤프, 서비스 �
 | `python3 -B .build/ref-photo/task05/rollout.py` | 종료 1. 릴리스 생성·import와 양쪽 설치기 각 종료 0. 적용과 롤백의 게이트웨이·메일 신호 재기동 명령 모두 종료 0. 런타임 재선택 전 등록 확인은 실패 | `.build/ref-photo/task05/rollout.exit`, `resume-operations.jsonl` |
 | `python3 -B .build/ref-photo/task05/check-running.py candidate-diagnostic` | 종료 0. 읽기 전용 증거 수집 성공. 기존 연결 수 일치·`cctv_zoom` 하나만 추가·초기 기준 밖 로그 3줄 | `.build/ref-photo/task05/candidate-diagnostic.json`, `candidate-diagnostic.exit` |
 | `python3 -B .build/ref-photo/task05/check-running.py restored-confirmation` 및 복구 링크·영수증 최종 대조 | 종료 0. 원래 파일·신규 파일 부재·이전 문·등록·연결 모두 확인. 기준 밖 복구 로그 0줄 | `.build/ref-photo/task05/restored-confirmation.json`, `restored-confirmation-fresh.exit`, `resume-final.json` |
+
+## TASK-05 보완 2회 재적용 결과 · 2026-11-26
+
+사용자 재승인 기록 `cbd6871`에 따라 운영 문 `f7fdc1a6a43e04a34dc90385fe3193427d393414`과 team-kit `f94048324427b8f75a1c547f75cbfa50fe55c294`을 운영에 적용했다. 기존 후보 릴리스의 RELEASE 및 실행용 gate 25개 파일을 후보 커밋과 대조해 재사용했다. 유휴 조건, 직전 기동 뒤 620초, 두 플러그인 경로의 미러 변경 0개, 실행 원본 설정·plist의 수정 시각 및 실행본 기준 해시를 확인했다. 롤백 연습은 기존 해시가 같아 재사용했다.
+
+- 기존 team-kit 6개를 0700 별도 폴더에 보관했다. 사전 등록표 및 로그 기준을 고정한 뒤 메일 신호 → 게이트웨이를 내렸다. 후보의 기본 `hejo-install`은 한 번 성공했고 설정·금고·admin 해시는 같았다. 실행본 10개를 원자적으로 교체했다.
+- 게이트웨이 → 메일 신호를 올렸다. 새 프로세스의 시작이 교체 이후이며 허브 PID와 문 capability가 정상임을 확인했다. Hermes가 기동 중 Python 환경을 바꿨고, 새 프로세스의 열린 파일과 설치 메타데이터로 활성 환경을 다시 선택했다. 적용 재기동 1회, 롤백 재기동 0회다.
+- AT-RP-15 4판에서 hejo 6개·Slack 6개·photon 1개가 기준과 같았다. 기준 경고 1줄, 허용된 Discord 글 참여자 재시도 0줄, `discord_follow_failed` 0건, 기준 밖 오류 0줄이었다. AT-RP-26 (다)는 6개 프로필 중 담당 프로필에 `cctv_zoom` 하나만 추가됐다. 이전 도구와 스키마, 기타 등록은 같다. 후보 RELEASE와 설치 링크·영수증 6개를 확인했다.
+- 기본 `./sync`와 기본 `./airport-check`는 종료 0이었다. 대상 10개는 실행본과 미러 모두 후보 SHA-256과 일치했다. 운영 저장소 `main`의 `2c4ca7e2f76dc253cc7055d5a9cbe158f5b446f3`에 미러 10개와 이 작업의 운영 문서 1개만 커밋했다. 대상 밖 미러 변경 7개는 작업 트리에 남아 있다.
+- AT-RP-17·27은 관측 대기다. 기동 뒤 담당 프로필의 hejo 요청 행 및 두 도구 실행 흔적은 각각 0건이었다. 소유자의 사진 요청이 발생한 뒤 실제 저장과 같은 턴의 마지막 사용자 표시 답을 확인한다.
+
+| 검증 | 실제 결과 | 증거 |
+|---|---|---|
+| `python3 -B .build/ref-photo/task05/reapply/rollout.py` | 종료 0. 승인 기준 사전 확인, 릴리스 대조, 기본 설치, 재기동, 활성 환경 재선택, AT-RP-15·26 (다) 통과 | `.build/ref-photo/task05/reapply/reapply-operations.jsonl`, `apply-log-check.json`, `after-registration.json`, `rollout.exit` |
+| AT-RP-15 로그 판별 확인 | 합성 단언 7개 통과 및 직전 실제 재시도 5줄을 제한된 허용 형식으로 인식 | `.build/ref-photo/task05/reapply/log-criterion-test.log` |
+| 기본 `./sync`, 기본 `./airport-check`, `git commit --only` | 각각 종료 0. 토큰 경고 0. 커밋 경로 11개 확인 및 후보 미러 해시 10개 대조 통과 | `.build/ref-photo/task05/reapply/sync.exit`, `airport-check.exit`, `ops-commit.exit`, `collection-result.json` |
+| 담당 프로필의 DB·에이전트 로그 읽기 전용 확인 | 종료 0. 기동 뒤 hejo 요청 행·대상 도구 결과·대상 도구 로그 각 0건 | `.build/ref-photo/task05/reapply/observation-readonly.json` |
+
+이번 적용의 운영 증거는 수준 3이다. 실물 요청 관측과 최종 검토 및 푸시 승인은 남아 있다.
