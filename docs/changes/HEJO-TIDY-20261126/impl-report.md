@@ -57,3 +57,20 @@ M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요�
 | 앱 전체·지정 시험 | `bash app/scripts/test.sh`, Discord 섹션, OWNER-PROFILE 단위·전송, history transport 빌드·pytest 모두 종료 0. AT-DK-54 포함, history 45 통과. 지정 재실행 조건에 해당하는 실패 없음 | `app.txt`, `dk-app.txt`, `owner-unit.txt`, `owner.txt`, `history-build.txt`, `history.txt` |
 
 **푸시 보류.** 7판 원본과 공개 사본을 같게 유지하는 요구와 AT-HTR-02의 추적 파일 검색 범위가 충돌한다. 36행은 시험 파일명, 55행은 이전 줄의 기능 목록, 61행은 수동 시험의 연결 이름이다(`residuals.txt`). 계획 담당이 원본 문서에서 세 표기의 역사적 의미를 보존하면서 검색 조건을 충족하도록 개정하거나, 근거를 갖춰 검사 적용 범위를 조정해야 한다. 원본 문서 개정을 권고한다. 최종 원격 재조회에서도 시작점이 같고 최종 후보로 fast-forward 가능했다(`remote-final.txt`). 원격 쓰기와 앱 설치 없이 자체 시험을 마쳤다.
+
+## TASK-01b 보완 2
+
+공개 후보 `a90dc1d4c767add55a3e7c41c5638430be854dec`는 `39dbaea7d0c94aea294e9f52ba5ca1696df4591e`의 단일 자식 커밋이다. 변경 파일은 `tests/acceptance/HEJO-DISCORD-SECTIONS.md` 하나이며 개발 main 8판과 `cmp`가 일치한다. 이전 검토에서 차단한 AT-HTR-02가 통과했다.
+
+증거는 공개 worktree의 `.build/tidy/task01b2/`에 있다. 재실행 명령은 `checks.sh`, 명령별 종료 코드는 같은 이름의 exit 파일에 있다.
+
+| 자체 시험 | 결과 | 증거 |
+|---|---|---|
+| AT-HTR-02 단독·AT-TIDY-02 필수 pytest | 각각 종료 0. 단독 1개, 필수 184개 통과 | `htr02.txt`, `required.xml` |
+| AT-TIDY-03 전체 pytest | 종료 1. 590개 중 589 통과, 기준선과 같은 AT-HF-08[True] 1건 실패 | `pytest-after.xml` |
+| 기준선 JUnit 비교 | 종료 0. 기준선 586개 중 585 통과·1 실패. 신규 실패·오류·건너뜀 0, 노드 증감 허용 범위 | `pytest-baseline.xml`, `junit-comparison.json` |
+| 런타임 Python 개인값 검사 | 종료 0 | `private.txt`, `private.exit` |
+| 앱 시험·빌드 | 문서 한 파일만 바뀌어 부모 커밋 결과 재사용. 앱 전체 시험·빌드 각각 종료 0 | `commit.txt`, `../task01b/app.txt`, `../task01b/build.txt` |
+| 원격 확인 | 시작·종료 시 github/main 모두 `425d5650a1ab520ac9746c7f26a4a26299c80a48`. 해당 tip에서 후보로 조상 검사 종료 0. 추가 병합 없음 | `remote-start.txt`, `remote-final.txt`, `ff.txt` |
+
+보완 2의 자체 시험 조건을 충족했다. 다음 단계는 계획 담당의 재검증과 사용자 푸시 승인이다.
