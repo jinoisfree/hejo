@@ -1,6 +1,6 @@
 # HEJO-BUBBLE-WIDTH 명세
 
-- 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) · 2026-11-26 · 상태: 적용(공개판 커밋, 푸시 승인 대기) · 승인(사용자 결정 D-01·D-02, [tasks.md](tasks.md)) · 대상: 공개판 `github/main`(설계 기준 `2dea766cbdbd5e179a6269aabbfefc750036b219`)
+- 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) · 2026-11-26 · 상태: 적용(공개판 `github/main` `018036c` 반영 확인 2026-11-26) · 승인(사용자 결정 D-01·D-02, [tasks.md](tasks.md)) · 대상: 공개판 `github/main`(설계 기준 `2dea766cbdbd5e179a6269aabbfefc750036b219`)
 - 칸 표와 점검표 답: [design.md](design.md) 1절.
 
 ## 1. 문제

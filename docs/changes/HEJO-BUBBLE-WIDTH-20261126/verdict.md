@@ -27,3 +27,9 @@
 - 공개 worktree에 문서 커밋을 추가했다: `docs/spec/current/hejo-owner-profile.md` "앱 화면"에 최대 폭·폭 맞춤·써지는 중 폭 규칙 한 항목, 이 작업 문서 폴더, `tests/acceptance/HEJO-BUBBLE-WIDTH.md`.
 - 제품·시험 코드는 건드리지 않았다. 문서 커밋 뒤 개인값 검사를 다시 돌렸다(결과는 상태 보고의 checks).
 - 푸시 대상은 그 문서 커밋이며 `github/main`(`2dea766`)의 fast-forward다. 푸시는 사용자 승인 대기다.
+
+## 푸시 확인 (2026-11-26)
+
+- 플러그인 푸시는 "개발 `main`을 먼저 합치라"는 검사로 거절됐다. 공개 이력과 개발 이력은 공통 조상이 없고 개발 문서에 개인값 검사 지적이 있어 병합하지 않았다. 사용자가 직접 올렸다.
+- `git ls-remote github refs/heads/main` = `018036cbf24678ea3a29f826926531e8ab4d370b`, `git merge-base --is-ancestor 018036c github/main` 종료 0.
+- 공개판에 들어간 작업 문서 사본의 상태 줄은 "푸시 승인 대기"로 남아 있다. 이 폴더(개발 `main`)의 기록이 최신이다.
