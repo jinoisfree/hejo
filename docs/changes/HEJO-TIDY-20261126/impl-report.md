@@ -105,3 +105,25 @@ M1은 자동 병합됐다. M2의 충돌 세 곳에서 Discord 레이아웃 요�
 ## TASK-05
 
 공개 커밋 `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`의 추적 파일 954개에서 제외 593개를 뺀 361개를 감사했다. [코드 정리 감사](cleanup-audit.md)에 CU-01~13의 호출·동적 참조 근거, 영향과 칸별 갈래를 기록했다. 보조 목록·검색 및 비교 결과는 공개 worktree의 `.build/tidy/task05/`에 있다. 감사의 증거 수준은 1이며 공개 추적 파일 변경은 없다. 다음 단계는 계획 담당의 AT-TIDY-15 검토와 TASK-06 승인 목록 확정이다.
+
+## TASK-06
+
+기준 `878ce94fe228d274e6a33248e4e7d4a4d8e804d6`에서 승인 목록 CU-01~08을 세 커밋에 반영했다. 후보는 `4443ff2ef8558420496996d5cd0a49513f2a1996`이다.
+
+| 갈래 | 커밋 | 변경 범위 |
+|---|---|---|
+| 관제 화면 제품 | `0718776` | CU-01~05의 미사용 Swift 메서드 6개와 전용 주석 삭제 |
+| 관제 화면 시험 | `3f99c66` | CU-08의 두 로컬 PNG 캡처 함수를 TestMain.swift의 capturePetPNG로 통합. 기존 시험 안의 네 호출 위치·이름·저장 폴더 유지 |
+| 탑승교 | `4443ff2` | CU-06의 미사용 import 이름 7개 제거. CU-07의 원본은 gate/context.py에 두고 history_queries에서 같은 이름으로 import |
+
+증거는 공개 worktree의 `.build/tidy/task06/`에 있다. 기준본의 전체 pytest XML, 앱 빌드·시험, 개인값 검사와 history transport 결과는 동일 커밋을 검증한 `../task03/after/` 기록을 재사용했다. gateway_delivery는 이번 작업에서 기준본과 후보에 각각 실행했다. 시험 환경과 명령은 `run-check.sh`와 `regression.sh`에 있다.
+
+| AT-TIDY-16 자체 시험 | 기준본 → 후보 결과 | 후보 증거 |
+|---|---|---|
+| 전체 pytest·JUnit 비교 | 둘 다 594개 중 593 통과·동일 AT-HF-08[True] 1 실패(hermes_facility import), 종료 1. 노드 추가·삭제·결과 변경 0, 비교기 종료 0 | `pytest.xml`, `comparison.txt` |
+| 앱 빌드와 전체 앱 시험 | 각각 0 → 0, 후보 첫 실행 통과. app/scripts/test.sh 14행의 HEJO_PERF_TESTING·HEJO_LEGACY_REFERENCE 조건 빌드와 생성한 시험 실행 파일 검증도 통과 | `build.txt`, `app.txt` |
+| CU-08 캡처 보존 | 기준 소스의 두 시험별 호출 순서·네 PNG 이름 일치. 후보 실행 중 기존 app/.build 경로에 네 파일이 PNG로 생성됨, 검사 종료 0 | `captures.py`, `captures.txt` |
+| history transport·gateway_delivery | history 47 통과 → 47 통과, 종료 0. gateway 양쪽 종료 0. 후보의 서버·이력 모듈 import 및 thinking 함수 객체 동일성 검사 종료 0 | `history-build.txt`, `history.txt`, `baseline-gateway.txt`, `gateway.txt`, `imports.exit` |
+| 개인값·규격 | 런타임 Python scan_private 0 → 0. git diff --exit-code 878ce94 HEAD -- schemas/ 종료 0 | `private.exit`, `schema.exit` |
+
+공개 후보는 총 13파일에서 17줄 추가·54줄 삭제다. 종료 시 원격 main은 기준본을 유지했고 후보까지 fast-forward 가능했다(`ff.txt`). 다음 단계는 계획 담당의 검증과 푸시 3 사용자 승인이다.
