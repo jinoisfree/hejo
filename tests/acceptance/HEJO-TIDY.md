@@ -1,0 +1,29 @@
+# HEJO-TIDY 수락 시험
+
+- 판: 1판 · 상태: 명세 확정 / 코드 미작성 / 미실행 / 독립 검토: 계획 검증 대기
+- 가짜 값만 쓴다: 임시 폴더, 가짜 번들 ID(`invalid.example.other`), 가짜 홈, 멘션 `@acct`·`@a`·`@b`.
+- 기대값 출처:
+  - [spec.md](../../docs/changes/HEJO-TIDY-20261126/spec.md) 3절
+  - HEJO-ALERT-SEEN spec REQ-AS-01·02와 수락 시험 AT-AS-01·09·10
+  - HEJO-DISCORD-SECTIONS 수락 시험 6판, HEJO-TELEGRAM-REMOVE 수락 시험 5판
+- 증거 수준: 공통 5절 2. M-01만 4.
+
+| 시험 | AC | 입력·절차 | 기대값 | 기준본 기대 |
+|---|---|---|---|---|
+| AT-TIDY-01 | 01.AC-01 | `git merge-base --is-ancestor <원격 tip> <통합>`, `--is-ancestor a6d5e9a <통합>`, `--is-ancestor 1ca2cbb <통합>` | 셋 다 종료 0 | — |
+| AT-TIDY-02 | 01.AC-02 | 통합 트리에서 실행: DISCORD-SECTIONS 6판 시험, TELEGRAM-REMOVE 5판 시험(AT-HTR-04 통합 비교 포함), OWNER-PROFILE 시험, ALERT-SEEN 시험(`test_history_queries.py`, `history_transport_app.py`), 런타임 Python `scripts/scan_private.py`, `bash app/scripts/build.sh` | 각각 종료 0 | — |
+| AT-TIDY-03 | 01.AC-03 | 원격 tip 기준선과 통합에서 전체 pytest JUnit·`bash scripts/test.sh` | 새 실패·오류 0. 노드 증감은 TELEGRAM-REMOVE AT-HTR-32의 허용 목록과 DISCORD-SECTIONS 신규 노드만 | 기준선 실패 목록 기록 |
+| AT-TIDY-04 | 02.AC-01·02 | 임시 폴더 A에 자기(빌드 10)와 같은 ID 사본 빌드 9·10·11을 만든다(최소 `Contents/Info.plist`). 정리 실행 | 휴지통 처리기 호출 = 빌드 9 사본 1건. 나머지와 자기는 그대로 | 재현(기능 없음) |
+| AT-TIDY-05 | 02.AC-03 | 폴더 A에 다른 ID 빌드 1, Info.plist 없는 `x.app`, `CFBundleVersion`="abc"인 같은 ID 사본 | 처리기 호출 0건 | 재현 |
+| AT-TIDY-06 | 02.AC-04 | 자기 경로가 두 응용 프로그램 폴더 밖(예: 임시 `build/hejo.app`). 같은 폴더 목록에 빌드 9 사본 | 처리기 호출 0건 | 재현 |
+| AT-TIDY-07 | 02.AC-05·06 | 폴더 A의 하위 폴더 `sub/old.app`(빌드 9), 그리고 실행 중 목록에 들어 있는 빌드 9 사본 | 처리기 호출 0건 | 재현 |
+| AT-TIDY-08 | 02.AC-07 | 빌드 9 사본 두 개, 처리기가 첫 번째에서 오류를 던짐 | 두 번째는 처리기 호출됨. 첫 번째는 남음. 정리 함수는 오류 없이 반환한다 | 재현 |
+| AT-TIDY-09 | 02.AC-09 | 정적: `install/get-hejo`에서 `/Applications/hejo.app`을 여는 줄 검색. 앱 쪽 판정 외 정리 로직(`Trash`, `trashItem`, 같은 ID 검색)이 `install/`에 없음 | `open /Applications/hejo.app`이 두 모드 모두에 있음. `install/`에 정리 로직 0건 | 보존(첫 조건), 보존(둘째 조건) |
+| AT-TIDY-10 | 03.AC-01 | 공개 `AGENTS.md`, 개발 `AGENTS.md` 검색 `hejo-backups` | 각 1줄 이상 | — |
+| AT-TIDY-11 | 04.AC-01 | `gate/tests/history_transport_app.py` `test_alert_seen`에 시나리오 `bubble`(펫 말풍선 클릭)과 `island`(섬 클릭)를 추가. 각각 알림 스레드 1건, 창 보임 상태 | 각 시나리오에서 그 key의 `notice` 1건·`thread` 0건 → `bell:`=`thread:`=최대 seq → 스냅숏 카드 없음(AT-AS-01과 같음) | **보존**. 현재 코드에서 통과해야 한다. 실패하면 제품을 고치지 말고 멈추고 보고 |
+| AT-TIDY-12 | 05.AC-01·02 | `test_history_queries.py`의 AT-AS-09 표에 추가: `"@acct \n요약: 가짜"` → `"@acct · 요약: 가짜"`, `"  @a @b\t\n본문"` → `"@a @b · 본문"` | 기대값 그대로 | 재현(공백 두 칸) |
+| AT-TIDY-13 | 05.AC-03 | 기존 AT-AS-09·10 | 모두 통과 | 보존 |
+| AT-TIDY-14 | 06.AC-01 | 버전 커밋 뒤 `install/hejo-ship prepare`(사용자 키체인 필요 시 사용자 실행), 결과 앱에 `codesign --verify --deep --strict` | 종료 0, `CFBundleVersion` = 원격 tip 값 + 1 | — |
+| AT-TIDY-15 | 07.AC-01 | 감사 목록 문서 검토(계획 담당) | 항목마다 경로:줄·분류·검색 근거·영향이 있음 | — |
+| AT-TIDY-16 | 07.AC-02·03 | 정리 전후 전체 pytest JUnit, `bash scripts/test.sh`, `scan_private`, 앱 빌드, `schemas/` JSON 의미 비교 | 통과·실패 노드 목록이 같음. 빠진 노드는 승인 목록의 "함께 지울 시험"과 정확히 같음. 규격 의미 변화 없음 | 기준선 기록 |
+| M-01 | 02.AC-08 | 실물. 새 릴리스를 Sparkle 또는 `get-hejo`로 설치하고 앱을 한 번 실행한다. ① 이 서버 Mac: `ls /Applications \| grep -i hejo` 전후 비교(읽기) ② 사장 맥북: 사용자가 응용 프로그램 폴더 확인 | 이전판 사본이 휴지통에 있고, `/Applications/hejo.app`만 남는다. 앱 정상 실행 | — |

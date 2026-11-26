@@ -1,0 +1,19 @@
+# HEJO-TIDY 작업표
+
+| 작업 | 요구·시험 | 담당 | 선행 | 위험·증거 | 상태 |
+|---|---|---|---|---|---|
+| TASK-00 개발 저장소 미커밋 문서 로컬 커밋 | — | 계획 담당 | 없음 | 경미 | 완료(계획 담당, 아래 기록) |
+| TASK-01 공개 통합(DISCORD-SECTIONS + TELEGRAM-REMOVE) | REQ-TIDY-01 · AT-TIDY-01~03 | 구현 | 없음 | 일반 · 2 | 대기 |
+| TASK-02 푸시 1(통합 커밋) | REQ-TIDY-01 | 사용자 승인 | TASK-01 계획 담당 검증 | — | 대기 |
+| TASK-03 이전판 사본 정리 + 절차 + V-3 + V-4 | REQ-TIDY-02~05 · AT-TIDY-04~13 | 구현 | TASK-02(원격 반영) | 일반 · 2 | 대기 |
+| TASK-04 릴리스 준비 → 푸시 2 → 게시(사용자) → M-01 | REQ-TIDY-06, 02.AC-08 · AT-TIDY-14, M-01 | 구현 + 사용자 | TASK-03 검증 | 일반 · 4 | 대기 |
+| TASK-05 코드 정리 감사(코드 변경 없음) | REQ-TIDY-07.AC-01 · AT-TIDY-15 | 구현 | TASK-03 검증(공개 반영 위에서) | 경미(읽기) | 대기 |
+| TASK-06 승인 항목 삭제 → 푸시 3 | REQ-TIDY-07.AC-02·03 · AT-TIDY-16 | 구현 | TASK-05 계획 담당 승인 | 일반 · 2 | 대기 |
+| TASK-07 현재 명세 반영 | ARCHITECTURE 관제 화면 행, `docs/spec/current/hejo-thread-status.md`(REQ-AS-02 공백 규칙), 새 `docs/spec/current/hejo-update.md`는 만들지 않음(기존 원본에 기록) | 계획 담당 | 각 검증 완료 | 경미 | 대기 |
+
+- HEJO-ALERT-SEEN tasks.md의 V-3·V-4는 이 작업으로 옮겼다(REQ-TIDY-04·05).
+- 푸시는 세 번이다. 각 푸시 직전에 `git ls-remote github refs/heads/main`으로 fast-forward를 다시 확인한다. 원격이 움직였으면 merge 후 재시험한다.
+
+## TASK-00 기록
+
+- 개발 main의 미커밋 문서(다른 작업의 변경 문서·수락 시험 명세·현재 명세 초안)를 `git commit --only`로 로컬 커밋한다. 개발 main은 공개판과 이력이 무관하므로 푸시하지 않는다.
