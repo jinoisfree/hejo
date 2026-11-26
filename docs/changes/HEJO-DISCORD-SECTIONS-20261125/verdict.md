@@ -64,3 +64,11 @@
 - 임시 worktree에서 시험 병합: 충돌은 `tests/acceptance/test_slack_move_gate.py` AT-SM-02 해시 한 줄뿐. 규격(`discord_layout`과 owner 정의)·`gate/discord.py`(owner 라벨 한 줄)·`gate/server.py`·`ConversationController.swift`는 자동 병합된다.
 - V-05(수락 시험 오류): AT-DK-22가 `c22e677` 대비 "discord_layout만 추가"를 단언하므로, 다른 작업이 뒤에 정의를 추가하면 거짓 실패한다. 6판에서 구조 검사로 바꿨다. "추가만" 확인은 통합마다 검증 담당이 맡는다.
 - 다음: 구현 담당이 `github/main`을 병합하고 AT-SM-02 해시와 AT-DK-22(6판)를 반영한 뒤 재시험한다. 운영 줄에는 같은 시험 blob만 맞추며 재설치하지 않는다(실행 코드 변경 없음). 그 뒤 새 대상으로 푸시 승인을 받는다.
+
+### 6차 (2026-11-26) — 공개 재통합 검토
+
+- **판정: 공개 푸시 후보 확정.** 대상 `a6d5e9a16aa7beb1f7ebb6ad149bb093879dcae9`. 원격 `github/main` `f8d91c5`의 fast-forward 자손이다(`git merge-base --is-ancestor` 참).
+- 규격: 원격 tip 대비 `$defs.discord_layout` 추가와 루트·`clientFrame` `oneOf` 끝 참조 추가뿐(JSON 비교). OWNER-PROFILE의 owner 정의는 그대로다. AT-DK-22 6판의 "추가만" 확인 책임을 이것으로 이행했다.
+- `gate/discord.py`에 OWNER-PROFILE의 `owner_label` 호출이 남아 있다. 이 때문에 운영 줄(`d0336c8`, 시험 blob만 맞춤)과는 `gate/discord.py` blob이 다르다. 운영 줄에 OWNER-PROFILE이 없어서 생긴 차이이며, 섹션 동기화 부분은 같다.
+- round5 종료 코드: 공개 pytest 138·scan_private·앱 빌드·서명·앱 시험 3종 0, 운영 pytest 109 0. `merge-attempt.exit 1`은 예상한 AT-SM-02 해시 충돌 기록이다.
+- 운영 릴리스는 `7a5ef64`를 유지한다(재설치 없음).
