@@ -1,6 +1,6 @@
 # HEJO-ALERT-SEEN 명세
 
-- 상태: 3판(검증 2차 V-1 반영: 출시 경로의 확인 요청 소실, [verdict.md](verdict.md)) · 작성 2026-11-25, 3판 2026-11-26
+- 상태: 적용(공개 이력 제품 커밋 `b1fc6c49c33eee7ff1b5778adf13b67da992c08a`, 검증 3차 완료, 현재 명세 [hejo-thread-status](../../spec/current/hejo-thread-status.md)) · 3판 · 작성 2026-11-25, 3판 2026-11-26
 - 작업 유형: 버그 수정 + 작은 의미 변경 · 위험도: 일반(공통 4절: 인터페이스·입출력 처리 변경, 앱·문 두 모듈) · 운영 모드: 교차 모델(연합개발)
 - 근간: [ARCHITECTURE](../../ARCHITECTURE.md) 관제 화면·탑승교 칸. 앞선 계약: [HEJO-TODO-DRAWER](../HEJO-TODO-DRAWER-20261120/spec.md) REQ-TD-03 AC-06·REQ-TD-04 AC-01, [HEJO-UI-CLEAN](../HEJO-UI-CLEAN-20261123/spec.md) REQ-UC-03 AC-07(알림 카드는 열면 벨 읽음으로 사라짐).
 
