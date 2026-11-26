@@ -106,3 +106,20 @@ team-kit 기준 경로는 `hermes/plugin-store/team-kit/`다. 후보는 `f940483
 | `gate/tests/test_owner_query.py` | `d8c5d9903a889d7fe02d7bbda40b9dc91478897d4faf8ef443101bb37179ca4c` |
 | `gate/tests/test_owner_query_attachments.py` | `502a310993fbb982c1101a6a378f5c667827b4e27f7db689ec97e0ab2c3134ee` |
 | `gate/tests/test_reference_photo_integration.py` | `3a213030b43f187157bc50c55476abb354bd685591b92fe44fa442340f0cc914` |
+
+## TASK-05 운영 적용 착수 점검 · 2026-11-26
+
+사용자가 승인한 `handoff-task05.md`의 후보를 확인했다. 운영 문은 `f7fdc1a6a43e04a34dc90385fe3193427d393414`, team-kit은 `f94048324427b8f75a1c547f75cbfa50fe55c294`다. 단계 (1)의 읽기 점검과 단계 (2)의 임시 사본 롤백 연습을 실행했다. 운영 변경은 단계 (3) 전에 보류했다.
+
+- 착수 조건 중 런타임: 진행 중 턴 0, 진행 작업 없음, 게이트웨이 시작 뒤 22877초. 문 링크 및 RELEASE는 승인된 이전 릴리스였다. team-kit 적용 전 파일 6개와 후보 10개, 운영 문 후보 4개의 SHA-256이 표와 일치했고 NEW_FILES 4개는 실행본에 각각 없었다.
+- 중단 조건: 운영 저장소의 변경 대상 밖에 이미 추적 파일 7개의 미커밋 변경이 있었다. team-kit 경로의 저장소 변경은 0개였다. 운영 저장소 `AGENTS.md` 149행은 재시작 전에 다른 작업의 미커밋 변경이 없는지 확인하도록 한다. 기본 `./sync`는 `hermes`·`launchd`·`local-bin`을 삭제한 뒤 다시 수집하므로, 이번 AC-16 범위 밖 변경의 보존을 보장할 수 없다. `git commit --only`는 커밋의 경로는 제한하지만 그보다 앞선 수집의 덮어쓰기를 막지 못한다.
+- 수집 대안 확인: 현재 `./sync --code-plan`의 입력은 확장자가 `.py`, `.json`, `.yaml`인 파일이고 양쪽에 기존 일반 파일이 있어야 한다. 이번 `cctv/README.md`와 신규 파일 4개는 해당 실행 경로로 수집할 수 없다. 기본 `./airport-check`와 기본 커밋 훅의 검사기는 금고를 입력으로 사용하므로, 승인된 보호 파일 범위 안에서 실행할 검사 방식도 재인계에 명시해야 한다.
+- 검토 요청: 범위 밖 변경을 보존하면서 기존 6개와 신규 4개를 수집할 구체적인 경로를 정한다. 범위 제한 수집을 기존 코드 변경 없이 대체하도록 인계서를 갱신하거나, 별도 작업에서 수집 도구를 보완하고 검증한다. 재개 직전에 유휴·300초·해시·링크를 다시 확인한다.
+
+| 검증 | 실제 결과 | 증거 |
+|---|---|---|
+| 읽기 전용 Python 착수 대조 및 운영 저장소 `git status --porcelain=v1` | 종료 0. 운영 후보 해시와 초기 릴리스 일치. 범위 밖 추적 변경 7개 관측 | `.build/ref-photo/task05/preflight-readonly.json` |
+| `python3 .build/ref-photo/task05/rollback-rehearsal.py` | 종료 0. 0700 임시 사본에서 기존 6개 파일의 해시와 모드, 이전 문 링크와 RELEASE 해시 복원. 새 파일·캐시 각 4개 삭제 확인. 임시 사본 삭제 완료 | `.build/ref-photo/task05/rollback-rehearsal.json` |
+| 읽기 전용 최종 상태 확인 | 종료 0. 실행본 6개 기존 해시 일치, 새 파일 4개 부재, 이전 문 릴리스 유지, 새 공용 릴리스 부재 | `.build/ref-photo/task05/final-readonly.json` |
+
+AT-RP-28은 임시 사본 증거 수준 2다. 운영 보관·덤프, 서비스 내림과 올림, 운영 전환, 수집·검사·커밋은 미실행이다. AT-RP-15·16·26(다)는 미실행이며, AT-RP-17·27은 운영 전환 뒤 사장 요청 관측이 필요하다.
