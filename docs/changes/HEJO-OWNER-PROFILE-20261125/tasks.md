@@ -2,9 +2,9 @@
 
 | TASK | 내용 | REQ/AC | 수락 시험 | 선행 | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 | 문: 사장 프로필 저장·HTTP·사진 종류·wire `owner`·표시 이름 사용처(맥락·텔레그램·디스코드·버튼·Hermes user_name)·스키마 문서 | REQ-OP-01~03 | AT-OP-01~14 | 계획 검증 통과 | 계획 |
-| TASK-02 | 앱: 프로필 받기·저장 요청·설정 "내 프로필"·우클릭·말풍선 통일·내 글 머리줄·"나" 표기·미리보기 | REQ-OP-02.AC-02·04(앱 쪽), REQ-OP-04~07 | AT-OP-20~36 | TASK-01, HEJO-AUTOLOAD TASK-01의 `github/main` 반영 | 계획 |
-| TASK-03 | 현재 명세 반영(`docs/spec/current/`, ARCHITECTURE 공용 창고 행, 계약 원본 확인) | 전체 | — | TASK-01·02 검증 완료 | 계획(계획 담당) |
+| TASK-01 | 문: 사장 프로필 저장·HTTP·사진 종류·wire `owner`·표시 이름 사용처(맥락·텔레그램·디스코드·버튼·Hermes user_name)·스키마 문서 | REQ-OP-01~03 | AT-OP-01~14 | 계획 검증 통과 | 검증 완료(`a6266cd`, verdict 2·4차) |
+| TASK-02 | 앱: 프로필 받기·저장 요청·설정 "내 프로필"·우클릭·말풍선 통일·내 글 머리줄·"나" 표기·미리보기 | REQ-OP-02.AC-02·04(앱 쪽), REQ-OP-04~07 | AT-OP-20~36 | TASK-01, HEJO-AUTOLOAD TASK-01의 `github/main` 반영 | 검증 완료(`f116bdc`, verdict 4차) |
+| TASK-03 | 현재 명세 반영(`docs/spec/current/`, ARCHITECTURE 공용 창고 행, 계약 원본 확인) | 전체 | — | TASK-01·02 검증 완료 | 반영(공개 브랜치 문서 커밋) |
 | 후속(별도 작업) | 서버 설치: 운영 문 줄(`632d090` 계열)과 공개판 차이 정리 뒤 설치 | — | — | TASK-03 | 범위 밖 |
 
 ## 영향 파일

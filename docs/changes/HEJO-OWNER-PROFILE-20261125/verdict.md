@@ -37,3 +37,24 @@
 - 보고 확인: 공개 worktree HEAD `a6266cd`, 작업본 깨끗함. 전체 `bash scripts/test.sh`(`task01-d03-suite.log`) 종료 0이며 이 실행 안의 앱 시험도 통과했다. 앱 단독 실행의 AT92 포커스 단언 실패는 전체 실행에서 같은 단언이 통과해 실행 환경(창 포커스) 영향으로 본다. TASK-01 판정은 2차 그대로(지적 없음).
 - AUTOLOAD: `github/main`은 여전히 `c22e677`. 계획 폴더의 HEJO-AUTOLOAD verdict는 V-12 보완 중이라 반영 시점 미정.
 - 조치: 사용자 지시(TASK-02는 AUTOLOAD 반영 감지 뒤 시작)를 유지한다. 계획 담당이 10분 간격 읽기 명령으로 감지를 이어 받고, 반영되면 구현 담당에게 TASK-02 시작을 보낸다.
+
+### 4차 (2026-11-26) — 최종 검토: 완료
+
+1. **판정: 완료.** REQ-OP-01~07의 AC를 AT-OP-01~36이 모두 다루고 통과했다. TASK-03(현재 명세 반영)은 이 판정 뒤 계획 담당이 같은 공개 브랜치에 문서 커밋으로 한다.
+2. **검증 조건**: 교차 모델(구현 codex, 검증 계획 담당 Claude). 대상: 공개 worktree `hejo-owner-profile-public-20261125`의 `f116bdcae507d6559cd43c5db7b32d3a51b21578`(부모 merge `380b6c4` = TASK-01 `a6266cd` + `github/main` `df46dbe`). 작업본 깨끗함.
+3. **설계 적합성(4.2)**: 맞음.
+   - 앱은 사장 프로필을 메모리(`ConversationModel.owner`)에만 두고, welcome에 없으면 지우고 roster에 없으면 유지한다(REQ-OP-02.AC-04). 늦은 HTTP 응답은 `ownerRevision`으로 무시해 더 최신 roster를 덮지 않는다.
+   - 말풍선 배치는 `NativeThreadCard` 한 곳에서 내 글·직원 글 모두 `ChatMetrics.bubbleCorner`·`bubbleInset`을 쓴다. `isConversational`·`Post.conversational`·`postPieces(conversational:)`는 제거됐다(설계 4절 제거 판정 이행, 이중 경로 없음).
+   - 사장 이어 쓰기는 직원과 같은 규칙에 스레드 첫 글(사장 글)을 앞 글로 포함한다(D-04).
+   - 코드 상자는 글자 단위 줄바꿈(`TextLayout` 코드 문단 `byCharWrapping`)으로 잘림 없이 폭 안에 든다.
+   - 설정은 기존 설정 창의 영역(`PetSettingsWindow`), 우클릭 "내 프로필…"은 그 영역에 초점을 둔다.
+4. **직접 확인한 것**
+   - merge 무결성: `git diff a6266cd 380b6c4`가 `git diff c22e677 df46dbe`와 같다(merge에서 손댄 줄 없음). `df46dbe`·`a6266cd`는 HEAD의 조상.
+   - TASK-02 diff(21파일) 읽음: 위 3절. 기존 시험 변경은 AT-PG-09 기대값 한 줄(D-04)과 `HejoSmoothTests`의 기록 필드 출처(`post.conversational` → `!piece.bubble.isEmpty`, 필드 제거에 따른 기록기 수정, 단언 변경 아님).
+   - 구현 담당 로그 종료 코드(공개 worktree `.build/owner-profile/`): `task02-d04-suite` 0(scripts/test.sh: 문 566·게이트웨이·앱·통신·훅·실제 문 왕복), `task02-d04-app` 0(AT92 포함 통과), `task02-d04-unit` 0, `task02-d04-transport` 0, `task02-d04-private` 0.
+   - 검증 담당 재실행: `bash app/Tests/OwnerProfileTransport.sh` 종료 0, 4 passed(AT-OP-35 왕복, AT-OP-23 세 가지 실패) → `verify-transport.log`. `app/.build/app-tests --owner-profile-unit` 종료 0, "AT-OP-20,21,22,24–34,36 PASS" → `verify-unit.log`. 증거 수준 3.
+   - AT-OP-35 구현: 설정 영역의 저장 동작(`section.saveName()`)을 호출하고, 두 컨트롤러의 `ownerAvatar()`를 34×34 비트맵에 그려 가운데 픽셀로 빨강→파랑→삭제를 판정하며 welcome 재수신 0을 확인한다(수락 시험 명세와 같음).
+   - 증거 PNG 두 장(`owner-chat-light.png`, `owner-chat-dark.png`): 표 칸 줄바꿈, 코드 끝 `END0123456`이 말풍선 안, 내 머리줄 `시간 이름 [사진]`, 이어 쓴 내 글 머리줄 생략이 보인다.
+5. **지적**: 차단 없음. 참고(비차단) — 머리줄 시간 글꼴이 직원 10pt·내 글 11pt로 기존 값을 그대로 둬 1pt 다르다. AC 범위 밖이다.
+6. **미검증 범위**: 실제 서버 설치·실물 Slack/텔레그램/디스코드 전송(범위 밖, 별도 작업). 설치된 앱의 수동 확인.
+7. **완료 조건**: 충족. 남은 것은 TASK-03 문서 커밋과 사용자 푸시 승인.
