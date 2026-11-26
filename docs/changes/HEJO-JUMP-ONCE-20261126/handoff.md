@@ -1,7 +1,7 @@
 # [설계 인계: HEJO-JUMP-ONCE TASK-01~06 / 카드 누름 한 번 이동·미리 받기·자리 없는 갱신 표시·써지는 중 갱신 안 함]
 
-0. **기준**: base_commit = 착수 시 공개판 tip. 설계 기준은 `github/main` `2dea766cbdbd5e179a6269aabbfefc750036b219`. spec 4판·design 4판·수락 시험 4판(검증 1·2회차 GAP-JO-01·02, AT-JO-09 입력 보완, 사용자 결정 D-08~11 반영, [plan-review.md](plan-review.md)·[verdict.md](verdict.md)) / 작성 2026-11-26 / 승인: 사용자 결정 D-01~03·D-08~11([tasks.md](tasks.md)), 계획 검증 대기 / 운영 모드: 교차 모델(연합개발, 계획 검증 켜기).
-   - **재개(4판)**: 1·2차 착수의 공개 worktree `../.worktrees/hejo-jump-once-public-20261126`(base_commit `018036cbf24678ea3a29f826926531e8ab4d370b`)와 미커밋 진단 시험 두 파일을 그대로 이어 쓴다. `git fetch github` 뒤 `github/main`이 바뀌었으면 그 위로 올리고 새 base_commit을 적는다.
+0. **기준**: base_commit = 착수 시 공개판 tip. 설계 기준은 `github/main` `2dea766cbdbd5e179a6269aabbfefc750036b219`. spec 5판·design 4판·수락 시험 5판(검증 1·2·3회차 GAP-JO-01·02, AT-JO-08·09·18 입력 보완, 사용자 결정 D-08~11 반영, [plan-review.md](plan-review.md)·[verdict.md](verdict.md)) / 작성 2026-11-26 / 승인: 사용자 결정 D-01~03·D-08~11([tasks.md](tasks.md)), 계획 검증 대기 / 운영 모드: 교차 모델(연합개발, 계획 검증 켜기).
+   - **재개(5판)**: 1·2·3차 착수의 공개 worktree `../.worktrees/hejo-jump-once-public-20261126`(base_commit `018036cbf24678ea3a29f826926531e8ab4d370b`)와 미커밋 진단 시험 두 파일을 그대로 이어 쓴다. `git fetch github` 뒤 `github/main`이 바뀌었으면 그 위로 올리고 새 base_commit을 적는다.
    - (1차 기록) 착수하면 `git fetch github` 뒤 시작점을 정한다. HEJO-BUBBLE-WIDTH 제품 커밋 `8095aa46ff0d728d5919a673c33a7438056b7e2d`가 `github/main`에 들어 있으면 `github/main` tip에서, 아니면 브랜치 `hejo-bubble-width-public-20261126` tip에서 시작한다(같은 파일 `ConversationView.swift`·`NativeThreadCard.swift`를 고친 검증 완료 변경이다). 고른 시작점의 전체 해시를 base_commit으로 impl-report에 적는다.
    - design 2절 현황(파일·줄)이 시작점에서도 맞는지 확인한다. 이동·기록 조정자 코드가 설계와 다르게 바뀌어 있으면 멈추고 보고한다.
 1. **공식 문서**: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md), 수락 시험 `tests/acceptance/HEJO-JUMP-ONCE.md`, `docs/ARCHITECTURE.md`, 관련 기준 `docs/changes/HEJO-WAIT-JITTER-20261125/spec.md`·`docs/changes/HEJO-AUTOLOAD-20261125/spec.md`. 이 문서들은 planner checkout(개발 `main`)에 있다.
@@ -11,11 +11,11 @@
 5. **기존 경로 판정**: design 4절. 입구의 직접 `history.scrollTo`, `onAnchor`의 이동, `pendingRevealScroll`, `scrollTo`의 세 번 시작, 카드창 경고 줄 삽입, `history-status` 카드는 같은 변경에서 지운다. 선택 변경 때 전체 갱신은 그대로 둔다. 실시간 프레임마다의 `liveChanged`·`history.refreshing = true`는 써지는 중 조각만 빼도록 교체한다.
 6. **위험도·증거**: 일반. 필요한 증거 수준 2(앱 시험 하네스와 가짜 서버). 앱 설치·서버 작업 없음. 되돌리기는 커밋 되돌림.
 7. **변경 성격**: 의미 변경(화면 동작). 비교: 수락 시험의 "기준본 기대" 열과 AT-JO-10·16의 기준값.
-8. **수락 시험**: AT-JO-01~18과 01b(`tests/acceptance/HEJO-JUMP-ONCE.md` 4판). 기대값 출처: spec 4·5절과 시험의 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 대기.
+8. **수락 시험**: AT-JO-01~18과 01b(`tests/acceptance/HEJO-JUMP-ONCE.md` 5판). 기대값 출처: spec 4·5절과 시험의 독립 계산. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 대기.
 9. **작업 범위·순서**
    1. 공개 worktree를 0절 시작점에서 만든다: `../.worktrees/hejo-jump-once-public-20261126`, 브랜치 같은 이름. 증거는 그 worktree의 `.build/jump-once/`(커밋하지 않음).
    2. **TASK-01 시험 먼저**: AT-JO-01~15·17·18을 `app/Tests/`에 쓰고 기존 실행 입구에 등록한다. 가짜 서버가 필요한 시험은 기존 기록 하네스(`HistoryAutoloadHarness`와 그 가짜 서버)를 넓혀 쓴다. 제품 수정 전 시작점에서 돌려 `.build/jump-once/baseline.log`를 남기고 "기준본 기대"와 대조한다. 누름 한 번에 갱신이 몇 번 도는지, 요청 순서, 글 지정 열기가 사라지는 경우가 있는지를 기존 `ThreeTapDiagnostics`로 기록해 impl-report에 적는다. 어긋나면 제품을 고치지 말고 멈추고 보고한다.
-      - **가정 확인**: G-1(확인), G-2·G-3(불성립, 3·4판에서 요구 조정)은 1·2차 진단을 재사용한다. 착수를 막는 가정은 더 없다. 4판에서 바뀐 AT-JO-01·01b·09·18 입력(관측 절 "가운데 대상"·"표본 시작")으로 기준본을 다시 남기고, '기준본 기대'와 어긋나면 제품을 고치지 말고 멈추고 보고한다.
+      - **가정 확인**: G-1(확인), G-2·G-3(불성립, 3·4판에서 요구 조정)은 1·2차 진단을 재사용한다. 착수를 막는 가정은 더 없다. 4판 AT-JO-01·01b·09 기준본(`.build/jump-once/v4-baseline.log`)은 재사용하고, 5판에서 바뀐 AT-JO-08(글 대상·카드 대상 입구 구분)·AT-JO-18(첫 글은 규격대로 `final` 없는 `message`) 입력으로 기준본을 남기고, '기준본 기대'와 어긋나면 제품을 고치지 말고 멈추고 보고한다.
    3. **TASK-02 → TASK-03 → TASK-04 → TASK-05** 순서로 제품을 고친다. TASK마다 해당 AT를 돌려 `.build/jump-once/`에 로그를 남긴다. TASK-04는 갱신 중·실패 상태의 카드창과 대화창 PNG를 `.build/jump-once/`에 저장하고 impl-report에 경로를 적는다.
    4. **TASK-06**: AT-JO-16 전체 회귀. 실패 목록을 시작점과 비교한다. `history-status` 줄을 기대하던 기존 시험은 spec REQ-JO-03 기준으로 고치고 고친 항목을 줄별로 보고한다. 그 밖의 기존 기대값은 바꾸지 않는다.
    5. 공개 worktree에 시험 커밋과 TASK별 제품 커밋을 만든다(`git commit --only`로 자기 경로만). 커밋 전에 `github/main`이 바뀌었으면 그 위로 다시 올리고 AT-JO를 다시 돌린다. `impl-report.md`를 planner checkout의 이 폴더에 쓴다(자기 파일만).

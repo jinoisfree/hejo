@@ -2,7 +2,7 @@
 
 | TASK | 내용 | REQ/AC | 수락 시험 | 담당 | 선행 | 위험도·증거 | 상태 |
 |---|---|---|---|---|---|---|---|
-| TASK-01 | 시험 먼저: AT-JO-01~18을 앱 시험·기록 하네스로 옮기고 착수 커밋에서 기준본 기록을 남긴다. 1·2차 착수의 진단(G-1·G-2·G-3, AT-JO-09 경계·중간)과 기록은 재사용한다. 4판에서 바뀐 AT-JO-01·01b·09·18 입력으로 기준본을 다시 남긴다 | 전체 | AT-JO-01~18(기준본) | 구현 | 없음 | 일반 · 2 | 재개 대기(4판). 1차 G-2 불성립, 2차 G-3 불성립·AT-JO-09 입력 문제로 보류([verdict.md](verdict.md)) |
+| TASK-01 | 시험 먼저: AT-JO-01~18을 앱 시험·기록 하네스로 옮기고 착수 커밋에서 기준본 기록을 남긴다. 1·2차 착수의 진단(G-1·G-2·G-3, AT-JO-09 경계·중간)과 기록은 재사용한다. 4판 AT-JO-01·01b·09 기준본(3차 착수 기록)은 재사용하고, 5판에서 바뀐 AT-JO-08·18 입력으로 기준본을 남긴다 | 전체 | AT-JO-01~18(기준본) | 구현 | 없음 | 일반 · 2 | 재개 대기(5판). 1차 G-2 불성립, 2차 G-3 불성립·AT-JO-09 입력, 3차 AT-JO-08·18 입력 문제로 보류([verdict.md](verdict.md)) |
 | TASK-02 | 한 번 이동: 이동 요청 하나로 입구 E1~E5 통합, `scrollTo` 한 번 이동, 다른 방 첫 화면 배치, 옛 직접 호출·`pendingRevealScroll` 제거 | REQ-JO-01, NFR-JO-01 | AT-JO-01~10, 17 | 구현 | TASK-01 | 일반 · 2 | 실행 전 |
 | TASK-03 | 카드 대화 미리 받기(최근 쪽만, 구간 밖 대상은 누른 뒤)와 누른 뒤 갱신에서 대상 지키기 | REQ-JO-02 | AT-JO-11~14 | 구현 | TASK-02 | 일반 · 2 | 실행 전 |
 | TASK-04 | 갱신 표시(↻)와 아래쪽 안내 줄, `history-status` 카드와 카드창 경고 줄 삽입 제거, 시안 PNG | REQ-JO-03 | AT-JO-14, 15 | 구현 | TASK-02 | 일반 · 2 | 실행 전 |
@@ -11,7 +11,7 @@
 | TASK-07 | 현재 명세 반영: 공개판 `docs/spec/current/hejo-performance.md`에 한 번 이동·미리 받기·표시·써지는 중 갱신 규칙을 적고 이 문서들을 "적용"으로 | 전체 | 없음(문서) | 기획설계 | 검증 완료 | 경미 · 1 | 실행 전 |
 
 - 병렬 갈래: 없음(파일 겹침: `ConversationView.swift`를 TASK-02·03·04가, `HistoryCoordinator.swift`를 TASK-02·03이, `ConversationController.swift`를 TASK-02·05가 고친다).
-- 사전 별도 검토: 계획 검증(교차 모델)으로 받는다. 1회차 BLOCKED 지적 3건 수용 → [plan-review.md](plan-review.md), spec·design·수락 시험 2판. 2회차 APPROVED(2판). 검증 1회차 GAP-JO-01과 사용자 결정 D-08~10으로 3판, 검증 2회차 GAP-JO-02·AT-JO-09 입력 보완·사용자 결정 D-11로 4판. 계획 검증 대기.
+- 사전 별도 검토: 계획 검증(교차 모델)으로 받는다. 1회차 BLOCKED 지적 3건 수용 → [plan-review.md](plan-review.md), spec·design·수락 시험 2판. 2회차 APPROVED(2판). 검증 1회차 GAP-JO-01과 사용자 결정 D-08~10으로 3판, 검증 2회차 GAP-JO-02·AT-JO-09 입력 보완·사용자 결정 D-11로 4판, 검증 3회차 AT-JO-08·18 입력 보완으로 5판. 계획 검증 대기.
 - 범위 밖 후속: 새 앱 버전 빌드·배포는 별도 릴리스 작업이다. 그 전에는 설치된 앱 화면에 변화가 없다.
 
 ## 결정 기록
@@ -31,3 +31,4 @@
 - GAP-JO-01(2026-11-26): design 2판 가정 G-2 불성립. 기대: 미리 받기가 보이는 스레드의 글 구성을 바꾸지 않고 모든 카드 대상을 준비한다(REQ-JO-02.AC-01·02). 관측: 스레드는 답글을 한 구간만 가지며 글 지정 열기는 구간을 교체한다(공개 worktree `018036c`, `ConversationModel.swift` `applyHistoryMessages`·`mergeHistoryReplyPage`, 로그 `.build/jump-once/baseline.log`). 영향: REQ-JO-02.AC-01·02·03, AT-JO-11·12. 원인 분류: 설계·계약 오류. 선택지와 결정: [verdict.md](verdict.md) 7절, 결정 대기. 갱신 대상: spec·design·수락 시험·handoff 3판. 재검증: 미실행. 결정: D-08(2026-11-26 사용자, 선택지 A).
 - GAP-JO-02(2026-11-26): design 3판 가정 G-3 불성립. 기대: 써지는 중 조각은 미리보기·순서용 값만 바꾼다. 관측: "생각 중…" → 본문에서 안 읽음·종·알림, 본문 → 승인 요청에서 질문·`assessment`가 바뀐다(공개 worktree `018036c`, `.build/jump-once/g3-baseline.log`, `gate/history_queries.py`). 영향: REQ-JO-04.AC-03·05, AT-JO-18. 원인 분류: 설계·계약 오류. 결정: D-11(끝난 뒤 한 번). 갱신 대상: spec·design·수락 시험·handoff 4판. 재검증: 미실행.
 - 수락 시험 오류(2026-11-26, 검증 2회차): AT-JO-09가 "AT-JO-01과 같은 입력"만 적어 목표가 경계로 잘리는 대상을 허용했고, 그 경우 기준본이 통과·실패를 오갔다. 4판에서 가운데 대상과 표본 시작을 관측 절에 정하고 경계 대상은 AT-JO-01b로 나눴다.
+- 수락 시험 오류(2026-11-26, 검증 3회차): (1) AT-JO-18이 첫 `message` 프레임에 `final:false`를 요구했으나 공개 규격 `schemas/hejo-wire-v1.json`의 `message`는 `final`을 받지 않고 문도 후속 `edit`에만 싣는다. (2) AT-JO-08이 글 id 없는 입구(E2 작업·E3, `IslandModel.Action.worker`·`openFromBubble`은 `ConversationKey`만 넘김)에도 카드·글 목표 차이와 "대상 글 본문 없음" 조건을 적용했다. 5판에서 spec 4절 '준비됨'·REQ-JO-01.AC-08, 수락 시험 관측 절·AT-JO-08·18을 고쳤다.

@@ -38,3 +38,19 @@
    - 수락 시험: 관측 절에 "가운데 대상"(두 목표가 경계에서 300pt 이상, 서로 50pt 이상 다름)과 "표본 시작"(누름 직전 원점, 진행 중 갱신 끝난 뒤 누름)을 추가. AT-JO-01·09 보완, 경계 대상은 AT-JO-01b(기록)로 분리. AT-JO-18에 "생각 중" → 본문, 본문 → 승인 요청 전이를 넣고 사이 구간 표시 유지·끝난 뒤 값 일치를 판정.
    - tasks: GAP-JO-02, 시험 오류 기록, D-11, TASK-01 재개 조건. handoff 4판.
 7. **다음:** 4판 계획 검증 → 승인 뒤 구현 담당이 같은 worktree에서 TASK-01을 이어 4판 입력으로 기준본을 다시 남기고 TASK-02~06을 진행한다. 착수를 막는 가정은 더 없다.
+
+---
+
+## 검증 판정 3회차: TASK-01(4판 재개, 기준본 대조)
+
+1. **판정: 미완료** (2026-11-26) — 구현 담당이 수락 시험 입력 문제로 제품 수정 전에 멈췄다. 구현 잘못이 아니다.
+2. **검증 조건:** 교차 모델. 공개 worktree HEAD `018036cbf24678ea3a29f826926531e8ab4d370b`(= `github/main`), 미커밋은 `app/Tests/HistoryAutoloadFixture.py`·`HistoryAutoloadHarness.swift`뿐(직접 `git status` 확인). 제품·`gate`·`schemas`·`hub`·`docs/spec/current` 변경 없음.
+3. **설계 적합성(4.2):** 판정 대상 없음(제품 변경 0). 설계 결함은 새로 나오지 않았다.
+4. **직접 확인한 것**
+   - `.build/jump-once/v4-baseline.log`: AT-JO-01(가운데 대상, 카드 목표 1079.5pt·글 목표 1004pt) `FAIL moves=1 rebounds=1 settleFrame=31`, AT-JO-09 `FAIL moves=2`(1111.5pt 거쳐 1004pt), AT-JO-01b `moves=1 rebounds=1 settleFrame=33`. 기준본 기대(01·09 실패, 01b 기록)와 일치한다. 세 경우 모두 누른 직후 원점이 2368→2400pt로 32pt 반대로 움직인다(되튐 원인 후보, TASK-02에서 확인).
+   - `.build/jump-once/v4-at-jo-18-contract.log`: 첫 글 `message final=absent`, `final:false`를 넣은 사본은 `Additional properties are not allowed`, 후속 `edit final=false`. `schemas/hejo-wire-v1.json` 686행 `message` 정의 확인.
+   - 입구 자료: `IslandModel.Action.worker`와 `ConversationView.openFromBubble`은 `ConversationKey`만 받는다(구현 보고, 이전 회차에서 `ConversationView.swift:311-315, 539-545` 직접 읽음).
+   - 직접 재실행한 시험: 없음(제품 변경 없음, 로그·코드가 보고와 일치).
+5. **원인 분류:** 수락 시험 오류 2건(기획설계). AT-JO-18 첫 프레임 입력이 공개 규격과 충돌, AT-JO-08이 글 id 없는 입구에 글 대상 조건을 적용.
+6. **수정(5판):** spec 4절 '준비됨'(카드 대상 정의 추가)·REQ-JO-01.AC-08, 수락 시험 관측 절 '가운데 대상'·AT-JO-08·18, tasks 기록, handoff 5판. 요구와 사용자 결정은 그대로다.
+7. **다음:** 5판 계획 검증 뒤 구현 담당이 TASK-01을 이어 AT-JO-08·18 기준본을 남기고 TASK-02~06을 진행한다. 4판 AT-JO-01·01b·09 기준본은 재사용한다.
