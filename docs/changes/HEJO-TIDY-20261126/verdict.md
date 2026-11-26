@@ -52,3 +52,27 @@
    - 처분: 8판으로 고쳤다. 세 곳을 뜻 그대로 한글 표기로 바꿨고 기대값은 무변경이다. 같은 규칙의 잔여 일치는 0이다.
 6. **미완료 원인 분류:** 수락 시험 오류(계획 담당).
    - 완료 조건: 공개 사본을 8판으로 교체 → AT-HTR-02를 포함한 필수 pytest 0, 전체 pytest의 새 실패 0 → 재검증 → 푸시 1 승인.
+
+## 검증 판정 3회 (2026-11-26): TASK-01 최종 후보
+
+1. **판정: 완료(TASK-01).** 푸시 후보는 `a90dc1d4c767add55a3e7c41c5638430be854dec`다.
+   - 공개 worktree `hejo-tidy-public-20261126`.
+   - 이력: `425d565` → M1 `688964c` → M2 `e381cd0` → `39dbaea` → `a90dc1d`.
+2. **검증 조건:** 교차 모델(구현 codex, 검증 Claude). 작업 트리는 깨끗하다.
+3. **설계 적합성(4.2):** 적합.
+   - REQ-TIDY-01 AC-01~04를 충족한다.
+   - 두 작업의 승인 동작(Discord 섹션 동기화, 텔레그램 부재, 사장 프로필)이 함께 있다.
+   - 수락 시험 충돌은 DISCORD-SECTIONS 8판으로 풀었다. 기대값의 의미는 바뀌지 않았다.
+4. **직접 확인한 것**(증거 수준 2)
+   - 개발 main 8판과 공개 사본이 `cmp`로 같다.
+   - `git ls-remote github refs/heads/main` = `425d565`이고, `merge-base --is-ancestor github/main HEAD` 종료 0이다. 따라서 fast-forward다.
+   - `task01b2/junit-comparison.json`: 590개 중 589 통과, 실패는 기존 `test_at_hf_08[True]` 하나뿐이다. 오류·건너뜀 0이다.
+   - AT-HTR-02 단독 실행 1 passed, `scan_private` 종료 0.
+   - `git grep -il telegram`에서 남은 일치는 문서와 시험 안의 `HEJO-TELEGRAM*` 작업 이름, 그리고 Hermes 번역 키뿐이다(AT-HTR-02 허용 범위).
+   - 앱 빌드·시험은 `39dbaea` 결과(종료 0)를 재사용했다. 그 뒤 바뀐 것은 문서 1개라 영향이 없다.
+   - 규격 3비교 PASS, AT-SM-02 = `966e53c3…`(1회).
+5. **지적:** 없음. 기술 부채: 기존 TD-1·TD-3.
+6. **조정 사항:** HEJO-TELEGRAM-REMOVE 쪽 별도 후보 `1fa08c6`은 `a90dc1d`에 내용이 모두 들어 있다(`1ca2cbb`과 `425d565`가 모두 조상).
+   - `a90dc1d`를 먼저 푸시하면 `1fa08c6`은 더 푸시할 필요가 없다.
+   - 그쪽을 먼저 푸시하면 `a90dc1d`는 fast-forward가 아니게 되어, merge 뒤 다시 승인받아야 한다.
+7. **남은 조건:** 푸시 1(사용자 승인) → `ls-remote` 확인 → TASK-03 인계. 앱 릴리스와 현재 명세 반영은 뒤 작업이다.

@@ -3,8 +3,8 @@
 | 작업 | 요구·시험 | 담당 | 선행 | 위험·증거 | 상태 |
 |---|---|---|---|---|---|
 | TASK-00 개발 저장소 미커밋 문서 로컬 커밋 | — | 계획 담당 | 없음 | 경미 | 완료(계획 담당, 아래 기록) |
-| TASK-01 공개 통합(DISCORD-SECTIONS + TELEGRAM-REMOVE) | REQ-TIDY-01 · AT-TIDY-01~03 | 구현 | 없음 | 일반 · 2 | 검증 1회 미완료(수락 시험 오류) → TASK-01b([handoff-task01b.md](handoff-task01b.md)) |
-| TASK-02 푸시 1(통합 커밋) | REQ-TIDY-01 | 사용자 승인 | TASK-01 계획 담당 검증 | — | 대기 |
+| TASK-01 공개 통합(DISCORD-SECTIONS + TELEGRAM-REMOVE) | REQ-TIDY-01 · AT-TIDY-01~03 | 구현 | 없음 | 일반 · 2 | 완료(검증 3회, 후보 a90dc1d) |
+| TASK-02 푸시 1(통합 커밋) | REQ-TIDY-01 | 사용자 승인 | TASK-01 계획 담당 검증 | — | 승인 대기(a90dc1d) |
 | TASK-03 이전판 사본 정리 + 절차 + V-3 + V-4 | REQ-TIDY-02~05 · AT-TIDY-04~13 | 구현 | TASK-02(원격 반영) | 일반 · 2 | 대기 |
 | TASK-04 릴리스 준비(R·public ref·빌드·prepare) → 푸시 2 → 게시(사용자 `hejo-ship publish`) → 게시 관측 → M-01 | REQ-TIDY-06 AC-01~03, 02.AC-08 · AT-TIDY-14·14b, M-01 | 구현 + 사용자 | TASK-03 검증 | 일반 · 4 | 대기 |
 | TASK-05 코드 정리 감사(코드 변경 없음, 추적 파일 기준 범위) | REQ-TIDY-07.AC-01 · AT-TIDY-15 | 구현 | TASK-03 검증(공개 반영 위에서) | 경미(읽기) | 대기 |
