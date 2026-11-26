@@ -167,3 +167,27 @@
 6. **남은 조건:** 푸시 3(사용자 승인) → TASK-04 릴리스(HEJO-RELEASE 절차, 맨 마지막) → 게시(사용자) → M-01 → TASK-07 현재 명세 반영.
 
 - **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `4443ff2ef8558420496996d5cd0a49513f2a1996`, `merge-base --is-ancestor 4443ff2 github/main` 종료 0. 푸시 3 완료.
+
+## 검증 판정 7회 (2026-11-26): TASK-04 릴리스 준비 hejo 0.2.9
+
+1. **판정: 완료(TASK-04 준비 단계, REQ-TIDY-06 AC-01·02).** 게시(AC-03)와 실물 M-01은 남았다.
+   - 버전 커밋 R = `2dea766cbdbd5e179a6269aabbfefc750036b219`(부모 `4443ff2`). `refs/heads/public` = R.
+2. **검증 조건:** 교차 모델(구현 codex, 검증 Claude). 작업 트리는 깨끗하다. 구현 보고: 개발 main `f5ec633`.
+3. **설계 적합성(4.2):** 적합. HEJO-RELEASE 절차(D-08)와 같고, 정비 격납고 칸 안의 로컬 준비만 했다. 원격 쓰기는 0이다.
+4. **직접 확인한 것**(증거 수준 1·3)
+   - `git diff R^ R`: Info.plist `0.2.9`/`11`과 `test_ship.py` 단언, 두 파일 3줄뿐이다.
+   - `prepared.json`:
+     - commit = R, tree = `47665919…`(= `R^{tree}`), version 0.2.9, build 11, archive `hejo-0.2.9-arm64.zip`, size 6,839,174.
+     - sha256 `69ab96c7…0186`이 `shasum -a 256` 결과와 같다.
+   - 출력 폴더에는 zip과 `prepared.json` 둘뿐이다.
+   - `build-info.json`: tree = R 트리, dirty false.
+   - `codesign --verify --deep --strict app/.build/hejo.app` 종료 0(검증 담당 실행).
+   - 보고: 시험 결과가 `4443ff2`와 노드·결과 같다(594 중 기존 1 실패). app test, scan_private, test_ship 각 0.
+   - 원격은 `4443ff2`이고 R은 그 fast-forward다.
+5. **지적:** 없음.
+6. **남은 조건과 순서**(`install/hejo-ship publish`는 원격 main = R을 요구한다. `publish` 함수가 `ls-remote`로 확인)
+   1. 푸시 4: R을 `github/main`에 올린다(사용자 승인).
+   2. 사장 게시: 공개 worktree에서 `install/hejo-ship publish --prepared .build/ship-0.2.9/prepared.json --approve-commit 2dea766cbdbd5e179a6269aabbfefc750036b219`.
+   3. AT-TIDY-14b(계획 담당, 읽기): `gh release view v0.2.9`.
+   4. M-01(서버 Mac·맥북).
+   5. TASK-07 현재 명세 반영.
