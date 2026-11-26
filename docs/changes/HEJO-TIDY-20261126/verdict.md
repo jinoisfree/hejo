@@ -1,0 +1,36 @@
+# HEJO-TIDY 검증 판정
+
+## 검증 판정 1회 (2026-11-26): TASK-01 공개 통합
+
+1. **판정: 미완료.** 통합 자체는 맞다. 다만 두 작업의 수락 시험이 서로 모순되어 필수 시험 2건이 실패하고, 앱 시험 1건이 실패한다. 이 상태로는 푸시하지 않는다.
+2. **검증 조건**
+   - 교차 모델: 구현 codex, 검증 Claude(계획 담당 대화).
+   - 대상: 공개 worktree `../.worktrees/hejo-tidy-public-20261126`의 M1 `688964c9c91e3525939ef167ed9d777b5a8c3b52`(425d565 + a6d5e9a)와 M2 `e381cd08a46a37f3cd3d0395a59d58cd42b332d1`(M1 + 1ca2cbb). 작업 트리는 깨끗하다.
+   - 보고서: 개발 main `c4ea9da`.
+3. **설계 적합성(4.2):** 부적합 1건.
+   - design D-01의 병합 순서와 충돌 해결 규칙은 맞게 적용됐다. 규격 세 비교도 통과했다.
+   - 그러나 설계가 두 작업의 **수락 시험끼리 충돌하는지**를 조사하지 않았다. HEJO-DISCORD-SECTIONS 6판은 텔레그램이 있던 공개 줄을 기준으로 다음 둘을 고정했다:
+     - AT-DK-22(c)·23: `test_discord.py`가 줄 기준판 `c22e677`과 바이트가 같을 것.
+     - AT-DK-54: `features == [rooms, telegram, discord]`.
+   - 그런데 HEJO-TELEGRAM-REMOVE는 같은 파일과 같은 값을 바꾸도록 정했다: AT-HTR-20 `[rooms, discord]`, AT-HTR-02 추적 파일에 telegram 0.
+   - 따라서 통합 줄에서는 두 쪽을 동시에 만족할 수 없다.
+4. **직접 확인한 것**(증거 수준 2)
+   - `.build/tidy/task01/schema.txt`: M1·M2·T0..M2 모두 PASS. AT-SM-02 = `966e53c3…`.
+   - `junit-comparison.json`:
+     - 기준선 586 중 실패 1(`test_at_hf_08[True]`, 기존).
+     - M2 590 중 실패 3: 위 기존 1건에 더해 `test_at_dk_22_discord_schema_structure`, `test_at_htr_02_tracked_sources`.
+     - 오류·건너뜀 0. 삭제 노드는 텔레그램 시험과 AT-OP-10·14 텔레그램, AT-HD-34뿐이다.
+   - M2 `app/Tests/DiscordSectionsTests.swift:104`는 `["rooms","telegram","discord"]`를 단언한다. `app/Sources/GateClient.swift:25`는 `["rooms","discord"]`다. 보고 내용과 같다.
+   - `test_discord_sections.py:585`의 줄 기준판 후보는 `c22e677`·`adf54d7` 두 개뿐이다.
+   - 원격: `git ls-remote` 결과 `425d565`. M2는 fast-forward 가능하다.
+5. **지적**
+   - V-01(차단, 수락 시험 오류): HEJO-DISCORD-SECTIONS AT-DK-22(c)·23·54가 텔레그램이 있는 공개 줄에 고정돼 있어, 텔레그램 제거와 통합된 줄에서 거짓 실패한다.
+     - 처분: 수락 시험 7판으로 고쳤다. 줄 기준판에 `1ca2cbb`를 추가했고, AT-DK-54는 "줄 기준판의 기능 목록 보존"으로 바꿨다.
+     - 앱 시험 104행은 `["rooms","discord"]`로 바꾼다(구현 담당).
+   - V-02(비차단, 조정): HEJO-TELEGRAM-REMOVE의 별도 계획 대화가 후보 `1fa08c6`(1ca2cbb + 425d565, verdict 13회)으로 푸시 승인을 기다린다.
+     - 그것이 먼저 푸시되면 M2는 fast-forward가 아니게 된다. 다만 `1fa08c6`의 내용은 M2에 이미 다 들어 있다.
+     - 처분: 보완 인계에 "원격이 움직였으면 `github/main`을 merge하고, 트리 변화가 없는지 확인한 뒤 재검사"를 넣었다.
+6. **기획설계로 넘긴 것:** V-01은 계획 담당이 이미 반영했다(DISCORD-SECTIONS 수락 시험 7판).
+7. **미검증 범위:** 서버 문과 설치 앱(이 작업 범위 밖).
+8. **미완료 원인 분류:** 수락 시험 오류(DISCORD-SECTIONS 6판). 그리고 HEJO-TIDY 설계 누락(작업 간 수락 시험 충돌 미조사).
+   - 완료 조건: TASK-01b 수행 → AT-TIDY-02·02a·03 재실행 시 새 실패 0, 앱 시험 종료 0(TD-1 불안정 시험은 재실행 규칙) → 재검증 → 푸시 1 승인.
