@@ -205,3 +205,21 @@ TASK-01·02의 제품 변경, 시험 코드, 변경 후 JUnit, 개인값 검사,
 두 전체 pytest의 동일 실패는 `test_at_hf_08[True]`에서 선택 모듈 `hermes_facility`가 누락된 경우다. 앱 실패는 `ConnectionsTests.swift`의 재시작 확인창 검사에서 화면 위치·창 표시·키 윈도우 상태를 함께 확인하는 단언이다. 이 단언만으로 실패한 조건을 특정할 수 없다. 시험 중 다른 worktree의 AppKit 시험 프로세스도 관찰됐으며, 실패와의 인과는 확인되지 않았다.
 
 인계서가 앱 재실행을 허용한 항목은 AT89와 AT-UC-32다. AT-CS-02 실패를 계획 담당에게 인계한다. 정리 커밋과 최종 푸시 후보는 미생성이다. 계획 담당의 판정 이후 앱 시험과 남은 항목을 확인해 정리 커밋을 만들 수 있다. 푸시·앱 배포·서버 쓰기는 미실행이다.
+
+## 10회 — TASK-04a-2 정리 커밋
+
+- 공개 worktree `hejo-telegram-remove-public-20261125`에서 지정한 일곱 경로만 `git commit --only`로 커밋했다. 정리 커밋 **`1ca2cbbf25ddf8da0697e03175fb25292dabf701`**, 부모 **`a2959d51e328baa444fd84bdb6d53b506b8899ec`**. 커밋 전후 diff의 SHA-256은 기존 시험 지문 `6c212e59c3fdfb04f59b720e4bd4d3917aa8241931ba9c276bd803e856e4e46f`와 일치했다. 작업 트리는 깨끗하다.
+- 검증 11회에서 같은 트리의 앱 전체 시험 종료 0과 AT-CS-02·AT-HTR-22 통과를 확인했다. 이번에는 정리 커밋에서 남은 자동 불러오기와 사장 프로필 전송 시험을 `run-check.sh`로 실행했다.
+- 대상 원격은 `github`, 브랜치는 `main`이다. `git ls-remote github refs/heads/main` 종료 0. 원격과 로컬 추적 tip은 **`425d5650a1ab520ac9746c7f26a4a26299c80a48`**로 앞서 있다. `git merge-base --is-ancestor github/main HEAD`와 원격 tip 해시를 쓴 동일 검사 모두 종료 1. 반대 방향 검사도 종료 1이므로 정리 커밋은 원격에 없다. `git merge-tree --write-tree HEAD 425d5650a1ab520ac9746c7f26a4a26299c80a48` 종료 0, 충돌 0건. 실제 병합과 푸시를 보류했다.
+
+증거는 공개 worktree의 `.build/telegram-remove/task04b-merge/`에 있다.
+
+| 검사 | 실제 결과 | 증거 |
+|---|---|---|
+| 지정 일곱 경로 커밋 및 시험 지문 비교 | `git commit --only`와 커밋 전후 `cmp` 종료 0, 작업 트리 변경 0 | `cleanup-commit.txt`, `cleanup-precommit.sha256`, `cleanup-commit.sha256`, `cleanup-final-tree.txt` |
+| `bash app/Tests/HistoryTransport.sh` 및 `--legacy` | 각각 종료 0 | `cleanup-autoload-build.txt`, `cleanup-autoload-legacy-build.txt` |
+| `pytest app/Tests/HistoryAutoloadFixture.py gate/tests/history_transport_app.py` | 종료 0, 69건 통과 | `cleanup-autoload-tests.txt`, `cleanup-autoload-tests.xml` |
+| `bash app/Tests/OwnerProfileTransport.sh` | 종료 0, 4건 통과 | `cleanup-owner-profile.txt` |
+| 원격 포함 확인 및 병합 사전 검사 | 원격 tip과 후보가 갈라졌고 사전 검사에서 충돌 0건 | `cleanup-remote.txt`, `cleanup-tracking-ancestor.exit`, `cleanup-remote-ancestor.exit`, `cleanup-candidate-in-remote.exit`, `cleanup-merge-tree.txt`, `cleanup-merge-tree.exit` |
+
+계획 담당에게 최신 원격 tip을 포함할 다음 절차와 검증 범위 결정을 인계한다. TASK-04b 앱 배포·M2·백업 삭제는 공개 푸시 이후에 남아 있다.
