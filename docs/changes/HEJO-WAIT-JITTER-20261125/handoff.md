@@ -1,7 +1,7 @@
 # [설계 인계: HEJO-WAIT-JITTER TASK-01 / 답 기다릴 때 화면 흔들림]
 
 0. **기준**: base_commit = 착수 시 `github/main` tip(HEJO-AUTOLOAD TASK-01 커밋 포함이어야 함, 아래 착수 조건). 설계 작성 때 본 공개판은 `38885c6`. spec 5판·design 2판(계획 검증 1~4회차 반영, plan-review.md) / 작성 2026-11-25 / 승인: 사용자가 방식·범위·순서 결정(tasks D-01·D-02), 계획 검증 2회차 대기 / 운영 모드: 교차 모델(+계획 검증).
-   - **착수 조건 2(차단, 2026-11-26 사용자 결정 D-03)**: `github/main`에 HEJO-OWNER-PROFILE 앱 변경(`f116bdc`, `NativeThreadList.swift`의 `confirmingReplyAnchor`)도 들어 있어야 한다. 확인: `git grep -c 'confirmingReplyAnchor' github/main -- app/Sources/NativeThreadList.swift` ≥1. 없으면 아무것도 바꾸지 말고 `result`(보류: OWNER-PROFILE 미반영)로 보고한다.
+   - **착수 조건 2(차단, 2026-11-26 사용자 결정 D-03)**: `github/main`에 HEJO-OWNER-PROFILE 앱 변경(`f116bdc`)도 들어 있어야 한다. 확인: `git merge-base --is-ancestor f116bdc github/main` 종료 0(병합에서 함수 이름은 `outgoingReplyAnchor`로 남았으므로 이름 검색은 쓰지 않는다). 2026-11-26 계획 담당 확인: `github/main` `2237bf5af5773aeb50c72be7c3d8945ec391cc17`에 `f116bdc`·`7540da1` 모두 포함, `keep` 지연 4회 구조 유지. 없으면 아무것도 바꾸지 말고 `result`(보류: OWNER-PROFILE 미반영)로 보고한다.
    - **착수 조건(차단)**: `git fetch github` 뒤 `github/main`에 HEJO-AUTOLOAD TASK-01 앱 변경(`NativeThreadList.swift`의 `readerAnchor(allowAtEnd:)` 등, `docs/changes/HEJO-AUTOLOAD-20261125/verdict.md` 완료 판정)이 들어 있어야 한다. 없으면 아무것도 바꾸지 말고 `result`(보류: AUTOLOAD 미반영)로 보고한다.
    - 착수하면 그 tip의 전체 해시를 base_commit으로 impl-report에 적고, design 1절 현황이 그 커밋에서도 맞는지 확인한다. 기준점·지연 조정 구조가 design과 크게 다르면 멈추고 보고한다.
 1. **공식 문서**: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md), [brainstorm.md](brainstorm.md), 수락 시험 `tests/acceptance/HEJO-WAIT-JITTER.md`, `docs/ARCHITECTURE.md`. 참고: `docs/changes/HEJO-AUTOLOAD-20261125/`(같은 파일 앞선 변경).
