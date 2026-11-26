@@ -1,7 +1,7 @@
 # HEJO-REF-PHOTO 수락 시험 명세
 
-- 대상: [spec](../../docs/changes/HEJO-REF-PHOTO-20261126/spec.md) 3판
-- 상태: 명세 3판(검증 판정 V-1로 AT-RP-26 보완) / AT-RP-01~04·06~14 코드 작성·실행 통과(검증자 직접 실행 포함) / AT-RP-18~25·26(가)(나) 코드 작성·실행 통과(검증 2회) / AT-RP-15~17·26(다)·27·28 미실행(TASK-05) / 독립 검토: 계획 검증 2회차 APPROVED(2판)
+- 대상: [spec](../../docs/changes/HEJO-REF-PHOTO-20261126/spec.md) 3판 · 시험 명세 4판(verdict 4회 V-4로 AT-RP-15 보완)
+- 상태: 명세 3판(검증 판정 V-1로 AT-RP-26 보완) / AT-RP-01~04·06~14 코드 작성·실행 통과(검증자 직접 실행 포함) / AT-RP-18~25·26(가)(나) 코드 작성·실행 통과(검증 2회) / AT-RP-28 실제 롤백 통과(수준 3) / AT-RP-15·16·17·26(다)·27 재적용 대기 / 독립 검토: 계획 검증 2회차 APPROVED(2판)
 - 코드 위치(구현 담당이 만듦): 문 시험은 hejo `gate/tests/`(공개 main과 운영 줄 각각). team-kit 시험은 운영 저장소 worktree의 `hermes/plugin-store/team-kit/tests/`와 `lib/hermes_packs/cctv/tests/`. 기대값과 합격 기준은 이 문서가 원본이다.
 - 공통 조건: 임시 `HERMES_HOME`, 가짜 명부, 가짜 사진(작은 PNG 바이트)만 쓴다. 실제 사장 설정·명부·사진을 읽지 않는다. 확대 시험(AT-RP-18~25)의 판독 모델은 받은 이미지·질문을 기록하는 대역이며 실제 모델을 부르지 않는다. AT-RP-15~17·26(운영 덤프)·27만 실행본·실제 게이트웨이를 본다.
 - 기대값 출처: spec 4절 AC와 5.2 계약, 기준 커밋의 기존 시험 기대값.
@@ -21,7 +21,7 @@
 | AT-RP-12 | AC-12 | 문 증명 경로가 (가) 다른 PNG를 가리키는 심볼릭 링크 (나) 폴더 (다) `.gif` (라) 10 MiB + 1바이트 PNG | 모두 `CCTV_REFERENCE_IMAGE_INVALID`, 폴더·`index.json` 변화 0 |
 | AT-RP-13 | AC-13 | 첨부가 있는 상태에서 (가) 고객 응대 방·직원 방이 아닌 방 (나) 인용 불일치 (다) 사장 아님 | 기존과 같은 오류 코드(`ROOM_REQUIRED`·`QUOTE_MISMATCH`·`OWNER_CHAT_REQUIRED`), 변화 0 |
 | AT-RP-14 | AC-14 | 실제 `HejoAdapter`(임시 홈)로 사장 글+사진을 기록하고, 그 턴 결합(`current_hejo_turn`)으로 `cctv_reference.handle` 호출 | AT-RP-09와 같은 결과. 가짜 adapter·가짜 `owner_message` 사용 금지 |
-| AT-RP-15 | AC-15 | 재시작 직전: 직전 시작 뒤 300초 초과 확인, `<HOME>/plugins/hejo` 대상, 오류 로그 줄 수와 기준 경고 문장 목록. 재시작 뒤: 새 프로세스 시작 시각, `gateway.log`, `gateway.error.log` | `<HOME>/plugins/hejo` = 새 릴리스. 연결 줄 수(hejo·Slack·photon)가 재시작 전 기준과 같음. 새 오류 줄 문장이 모두 기준 목록 안(문장마다 최대 1번) |
+| AT-RP-15 | AC-15 | 재시작 직전: 직전 시작 뒤 300초 초과 확인, `<HOME>/plugins/hejo` 대상, 오류 로그 줄 수와 기준 경고 문장 목록. 재시작 뒤: 실행 중인 프로세스의 Python 환경을 다시 찾아 쓴다. 새 프로세스 시작 시각, `gateway.log`, `gateway.error.log` | `<HOME>/plugins/hejo` = 새 릴리스. 연결 줄 수(hejo·Slack·photon)가 재시작 전 기준과 같음. 새 오류 줄은 각각 (가) 기준 목록 안의 문장(문장마다 최대 1번)이거나 (나) `discord.http: We are being rate limited. PUT …/thread-members/… responded with 429. Retrying in`(Discord 글 따라가기 재시도, 기존 동작) 형태. (나)는 같은 기동 이후 두 로그의 `discord_follow_failed` 0건일 때만 허용. 그 밖의 새 줄 0 |
 | AT-RP-16 | AC-16 | 적용 전 기록(기존 파일 sha256·`NEW_FILES` 목록·후보 커밋 해시), 적용 뒤 실행본, 운영 저장소 `./sync`, `./airport-check`, `git show --stat` | 적용 뒤 목록의 모든 파일 sha256 = 후보 커밋의 같은 파일. 목록 밖 실행본 변화 0. sync·airport-check 종료 0, 토큰 경고 없음. 커밋 파일 = 목록과 이 작업 운영 문서뿐 |
 | AT-RP-17 | AC-17 | 재시작 뒤 사장이 시작한 요청의 담당 직원 `agent.log`와 참고 사진 `index.json` | `cctv_reference` 호출 뒤 `returned error` 없음, `index.json`에 그 시각 새 항목. 사장 요청 전에는 "관측 대기"(판정 부분 완료) |
 | AT-RP-18 | AC-18 | hejo 방 세션, 문 증명 PNG(예: 400×300, 영역마다 색이 다른 가짜 그림), `source=attached`, `region={x:0.5,y:0.6,w:0.25,h:0.2}`, 질문. 판독 모델 대역이 받은 이미지와 질문을 기록 | `ok: true`, `answer` = 대역 답(1500자 이하로 자름). 대역이 받은 이미지 1장, 줄이기 전 잘린 크기 100×60·시작 (200,180)(±1px, 잘린 이미지의 색으로 위치 확인). 질문 원문 포함. `region_px=[200,180,100,60]`. 참고 사진 폴더·`index.json`·캡처 폴더 변화 0, 남은 임시 파일 0 |

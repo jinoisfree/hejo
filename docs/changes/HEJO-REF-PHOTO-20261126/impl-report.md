@@ -123,3 +123,28 @@ team-kit 기준 경로는 `hermes/plugin-store/team-kit/`다. 후보는 `f940483
 | 읽기 전용 최종 상태 확인 | 종료 0. 실행본 6개 기존 해시 일치, 새 파일 4개 부재, 이전 문 릴리스 유지, 새 공용 릴리스 부재 | `.build/ref-photo/task05/final-readonly.json` |
 
 AT-RP-28은 임시 사본 증거 수준 2다. 운영 보관·덤프, 서비스 내림과 올림, 운영 전환, 수집·검사·커밋은 미실행이다. AT-RP-15·16·26(다)는 미실행이며, AT-RP-17·27은 운영 전환 뒤 사장 요청 관측이 필요하다.
+
+## TASK-05 보완 1회 재개 결과 · 2026-11-26
+
+운영 후보 `f7fdc1a6a43e04a34dc90385fe3193427d393414`와 team-kit 후보 `f94048324427b8f75a1c547f75cbfa50fe55c294`를 적용했다가 수락 조건 실패로 두 쪽 모두 되돌렸다. 게이트웨이 적용 재기동 1회와 롤백 재기동 1회를 사용했다. 현재 문은 `7a5ef64b19555282a878dc9516be5007cb06ee26`이고 기존 실행본과 도구 등록이 복원됐다.
+
+### 적용과 판정
+
+- 재개 시 유휴·300초·실행본 SHA-256·신규 파일 부재·문 링크를 확인했다. 대상 밖 plugin-store Git 변경은 0개였고 실행 원본 설정 및 게이트웨이 plist 수정 시각은 시작 이전이었다. 후보와 적용 전 SHA-256이 같아 기존 롤백 연습을 재사용했다.
+- 기존 실행본 6개를 0700 작업 문서 밖에 보관했다. 첫 덤프 확인에서 예전 도구함이 없는 프로필도 모두 설치돼 있을 것이라 잘못 가정해 중단했다. 이전 서비스에 변경을 가하기 전에 그 프로필의 실제 등록 상태를 확인하고 기준 덤프를 완성했다.
+- 메일 신호 → 게이트웨이 순서로 내렸다. 새 문 릴리스 조립과 import, 기본 `hejo-install` 1회 및 team-kit 10개 교체가 성공했다. 설정·금고·admin의 해시와 모드는 같았다. 게이트웨이 → 메일 신호 순서로 올렸고 보호 파일 내용은 보관하지 않았다.
+- 기동 중 Hermes가 자동으로 의존성 설치를 마치면서 실행 중인 Python 환경을 교체했다. 적용 절차의 등록 확인이 전환 전 환경을 고정해 `RUNTIME_SELECTION_CHANGED`로 종료됐다. 새 환경을 읽기 전용으로 찾아 추가 확인한 결과 hejo 6·Slack 6·photon 1이 연결됐고, 6개 프로필 중 해당 프로필에 `cctv_zoom`만 추가됐다. 같은 기동의 초기 진단에서는 기준 목록 밖 Discord HTTP 요청 제한 경고 3줄이 있어 AT-RP-15 로그 기준도 충족하지 못했다.
+
+### 실제 롤백과 남은 항목
+
+- 적용 뒤 유휴와 300초를 확인하고 메일 신호 → 게이트웨이를 내렸다. team-kit 6개를 보관본으로 복원하고 신규 파일·캐시를 제거했다. 이전 릴리스의 기본 설치기로 문 링크를 복구했다. 게이트웨이 → 메일 신호를 한 번 다시 올렸다.
+- 롤백 기동도 다른 Python 환경을 만들어 자동 절차의 등록 확인은 같은 사유로 종료 1이었다. 실제 프로세스의 환경을 다시 찾아 별도 읽기 전용 확인을 수행했다. 이전 RELEASE와 링크·영수증 6개, 기존 파일 6개 SHA-256, 신규 파일 및 캐시 각 4개 부재, 등록 덤프 6개 일치, hejo 6·Slack 6·photon 1 연결을 확인했다. 복구 기동 이후 오류 로그에는 기준 문장 1줄이 있었고 기준 밖 줄은 0개였다. AT-RP-28 실제 복구의 증거 수준은 3이다.
+- 운영 저장소는 기존 HEAD 그대로다. `./sync`, `./airport-check`, 커밋은 미실행이다. 실패한 후보 릴리스는 재사용하거나 수정하지 않고 별도 공용 폴더에 보존했다. AT-RP-17·27의 사장 요청 관측은 실행하지 않았다.
+- 다음 인계에서는 매 기동 뒤 연결된 프로세스가 쓰는 Python 환경을 다시 선택하도록 검사를 갱신한다. Discord HTTP 요청 제한 경고는 수락 기준의 판정 범위를 검토한 뒤에만 재적용 절차를 확정한다.
+
+| 검증 | 실제 결과 | 근거 |
+|---|---|---|
+| 읽기 전용 사전 확인과 보완 (가)(나)(다) | 종료 0. 전환 직전 시작 뒤 23,300초, 유휴 및 해시와 링크 조건 충족 | `.build/ref-photo/task05/resume-preflight-short.json`, `resume-operations.jsonl` |
+| `python3 -B .build/ref-photo/task05/rollout.py` | 종료 1. 릴리스 생성·import와 양쪽 설치기 각 종료 0. 적용과 롤백의 게이트웨이·메일 신호 재기동 명령 모두 종료 0. 런타임 재선택 전 등록 확인은 실패 | `.build/ref-photo/task05/rollout.exit`, `resume-operations.jsonl` |
+| `python3 -B .build/ref-photo/task05/check-running.py candidate-diagnostic` | 종료 0. 읽기 전용 증거 수집 성공. 기존 연결 수 일치·`cctv_zoom` 하나만 추가·초기 기준 밖 로그 3줄 | `.build/ref-photo/task05/candidate-diagnostic.json`, `candidate-diagnostic.exit` |
+| `python3 -B .build/ref-photo/task05/check-running.py restored-confirmation` 및 복구 링크·영수증 최종 대조 | 종료 0. 원래 파일·신규 파일 부재·이전 문·등록·연결 모두 확인. 기준 밖 복구 로그 0줄 | `.build/ref-photo/task05/restored-confirmation.json`, `restored-confirmation-fresh.exit`, `resume-final.json` |
