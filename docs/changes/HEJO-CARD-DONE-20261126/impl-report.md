@@ -79,3 +79,40 @@ REQ-CD-03의 ③과 ④는 공개판에 이미 있는 결과 판정 자리를 �
 | `python ../replay-app-runtime.py tail` (같은 격리 환경) | 0. 기존 스크립트의 프로필 이후 명령 그대로 실행. 프로필 4건, 대기 지터와 추적 켜짐·꺼짐 비교, 설정·다운로드 가드 통과 | `candidate-app-tail.log` |
 
 앱 검증은 단계별 통과 근거를 확보했다. 전체 앱 스크립트를 단일 환경에서 연속 통과한 증거는 없다. 런타임 재실행 스크립트는 `.build/card-done/replay-app-runtime.py`에 있고 임시 폴더는 종료 시 정리한다. 검증 역할은 AT-CD-09c의 기록 모드 계약과 앱 회귀 환경 분리를 함께 확인한다.
+
+## 3회 — TASK-03 알림 ✓와 직접 선택 회귀
+
+- 받은 설계는 명세 3판 D-06·D-07, REQ-CD-06·07과 인계서 9절 6항이다. 일반 위험도, 교차 모델, 요구 및 도달 증거 수준 2다.
+- 공개 checkout은 배정 worktree의 `.build/card-done/public/`, 브랜치는 `hejo-card-done-public-20261126`이다. 공개 기준 `018036cbf24678ea3a29f826926531e8ab4d370b`, TASK-01 제품 `bd38bc47f3c7b58b3a14c4df3d0b1fd23e2e0b07` 위에 시험 `2a467a2441a39d24a99a3db877c27f4080c0683e`, 제품 `2172446addadc9a34a592ac8d30c6203f6acb0a3`을 각각 커밋했다.
+
+### 구조와 직접 선택 판정
+
+- `ConversationController.swift`는 대화 키가 있는 알림에 기존 ✓ 동작을 열고, 누르면 선택·전송·대기열 갱신 없이 기존 `markNoticeRead`로 전달한다. `TodoDrawerView.swift`가 이 동작의 VoiceOver 이름을 “읽음으로 표시”로 표시한다.
+- `HistoryCoordinator.swift`의 기존 `notice` 읽음 작업에 진행 중인 동일 키를 합치는 처리를 추가했다. 이 상태는 실제 읽음 계획과 같은 실행 수명에만 있다. 실패하면 카드와 회원 상태가 유지되어 다시 시도할 수 있다.
+- AT-CD-18을 먼저 실행했다. 자동 선택 대상 재클릭, 열린 스레드에 새 알림, 홈·직원·단체방, 갱신 중을 카드 클릭·채팅 카드 클릭 핸들러·화살표+Enter에 걸어 각 커밋 18개 조합을 돌렸다. 두 기준 모두 통과했다. 자동 선택 순간의 `notice` 요청은 0건이었다. 직접 선택·자동 선택 진입점은 수정하지 않았다(REQ-CD-07.AC-03).
+- `CardAlertHarness.swift` 및 `test_card_alert_transport.py`는 기존 격리 문과 관측용 회원 상태 대역을 쓴다. `CardDoneTests.swift`의 띠가 없는 알림 예는 새 명세에 맞춰 키 없는 카드로 유지하고, 키 있는 알림은 AT-CD-16에서 따로 확인한다. `TestMain.swift`·`app/scripts/test.sh`가 정규 시험에 등록한다.
+- 3판 수락 시험의 기존 AT-CD-01/12 문구에 키 있는 알림 띠가 없다는 2판 표현이 남아 있다. 구현의 기대값은 새 REQ-CD-01.AC-01(c), REQ-CD-06과 AT-CD-16을 적용했다. 원본 명세의 문구 정리는 기획설계 범위다.
+
+### 자체 검증
+
+아래 로그와 PNG는 배정 worktree의 `.build/card-done/` 기준이다.
+
+| 기준 | 명령·실제 결과 | 로그 |
+| --- | --- | --- |
+| AT-CD-18 두 기준 | 각 커밋의 앱 소스를 같은 AT-CD-18 하네스와 컴파일한 뒤 `python -m pytest app/Tests/test_card_alert_transport.py` 실행. 각 종료 0, 18개 통과. 보고된 결함은 재현되지 않았다. | `at18-baseline.log` |
+| AT-CD-16~18 후보 | `bash ../build-alert.sh public alert-final`, `python -m pytest app/Tests/test_card_alert_transport.py -q -s`. 각각 종료 0, 21개 통과. 읽음 성공·진행 중 재누름·기존 되돌리기 보존·실패 후 VoiceOver 재시도·직접 선택 조합, 대상 및 `bell:`·`thread:` 값 확인. 직원 글 전송과 대화 이동 0건 | `task03-alert-build.log`, `task03-alert.log` |
+| AT-CD-11(a) | `python -m pytest ../baseline-fixtures/test_history_assessment.py -q`, 종료 0 | `task03-at11a.log` |
+| AT-CD-13 | 대기 변수·5초 상수·`deadline_close` 생산부 각각 한 곳 확인. `git diff --exit-code github/main HEAD -- gate schemas hub`, `git diff --check github/main HEAD` 각각 종료 0 | `task03-at13.log` |
+| AT-CD-14 Python·개인값 | `python -m pytest gate/tests tests/acceptance -q` 종료 1, 592통과·2실패로 기준 실패 목록과 같음. 임시 홈에서 `python scripts/scan_private.py` 종료 0 | `task03-gate.log`, `task03-scan.log` |
+| AT-CD-15 알림 PNG | 밝은·어두운 268×52 카드에서 제목과 초록 ✓ 띠가 겹치지 않음을 직접 확인 | `task03-alert-png/alert-light.png`, `task03-alert-png/alert-dark.png` |
+| AT-CD-11(b) | 후보 앱 소스와 기존 `CardDoneAssessment.swift`를 컴파일해 실행, 종료 0 | `task03-at11b.log` |
+| 중복 방지 변이 비교 | `bash ../run-alert-mutation.sh enabled/disabled`로 실패 뒤 사용자 재시도 전 기록 갱신을 수행. 제품 소스는 종료 0, 중복 방지 제거본은 종료 1(기대한 실패, `notice`가 하나 더 관측됨). 성공 응답 사례 단독에서는 기존 세대 무효화만으로도 중복이 폐기되어 변이가 통과했다. 변이 소스와 추가 탐침은 무시되는 증거 폴더에만 생성했다. | `task03-refresh-enabled.log`, `task03-refresh-disabled.log`, `task03-mutation.log` |
+| AT-CD-14 착수 앱 전체 | `python run-app-comparison.py public-baseline`에서 `bash app/scripts/test.sh`, 종료 0. 빌드·서명, AppKit, 네트워크 fixture, 프로필 4건, 대기 지터, 설정·다운로드 가드 모두 통과 | `task03-app-baseline.log` |
+
+앱 전체 비교는 같은 호스트·로그인 홈·Hermes 시험 Python 및 의존성, 같은 Sparkle, 동일한 짧은 임시 경로 구성으로 실행했다. 설치 앱은 두 실행 중 켜져 있었고 종료·재시작하지 않았다. 실제 설정은 가드에서 메타데이터만 비교한다. 실행 중 설치 앱은 2회 보고에서 메타데이터 불일치의 가능한 외부 요인이며 원인 판정은 확인되지 않았다. `task03-installed-process.log`에 설치 앱 관측을 남겼다.
+
+### 최종 후보 비교 결과
+
+`python run-app-comparison.py public`의 `bash app/scripts/test.sh`는 종료 0이다. 일반 앱·시험 빌드와 서명, AppKit 전체, 기존 마감·서랍 헤더, TASK-01 카드 10개, TASK-03 알림·직접 선택 21개, 프로필 및 대기 지터, 두 메타데이터 가드를 통과했다. 착수 앱 전체도 종료 0이며, 비교한 앱 단계에서 새 실패는 없다. 후보 로그는 `task03-app-candidate.log`다. 두 Python 실패 이름은 착수 목록과 같다.
+
+TASK-03 구현·자체 시험 완료로 넘긴다. 최종 교차 검토, TASK-02 문서 반영과 푸시 승인 단계가 남았다. 사용자 보고 결함은 AT-CD-18의 지정 조건에서 관측되지 않았다. 실제 운영 문·직원 전송, 설치 앱 교체, 원격 쓰기는 수행하지 않았다.
