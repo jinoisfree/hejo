@@ -2,7 +2,7 @@
 
 0. **기준**
    - base_commit: 공개 `github/main` `425d5650a1ab520ac9746c7f26a4a26299c80a48`, 개발 main `4ab06ca9d2946965ddea2243d37ba6fc9867a83d`.
-   - 문서: spec·design 1판, 작성 2026-11-26.
+   - 문서: spec·design 2판(계획 검증 1회차 반영), 작성 2026-11-26.
    - 승인: 사용자가 범위를 정했고(브레인스토밍), 계획 검증 대기 중이다.
    - 운영 모드: 연합개발(교차 모델).
 1. **공식 문서**
@@ -17,7 +17,11 @@
    - 핵심 실패: 어느 한쪽의 승인 동작이 사라지면 멈춘다.
 3. **유지할 계약**
    - 두 작업의 수락 시험 기대값.
-   - 규격 `schemas/hejo-wire-v1.json`: 원격 tip 대비 `discord_layout` 추가와 텔레그램 정의 6종·그 `oneOf` 참조 제거만 허용한다.
+   - 규격 `schemas/hejo-wire-v1.json`: spec REQ-TIDY-01 AC-01a의 세 비교를 따른다.
+     - 병합 1: 첫 부모 T0 대비 `discord_layout` 추가만.
+     - 병합 2: 첫 부모 M1에서 텔레그램 6종과 참조만 뺀 값.
+     - 최종: T0 대비 합성 차이만.
+     - AT-HTR-04의 "원격 tip"은 병합 2에서 M1로 읽는다.
    - OWNER-PROFILE의 `owner_label`, 사장 프로필 Discord 경로.
 4. **책임과 흐름**
    - 새 공개 worktree `../.worktrees/hejo-tidy-public-20261126`(브랜치 같은 이름, 시작 `github/main`)을 쓴다.
@@ -33,9 +37,9 @@
    - 서버·설치 앱 변경은 없다.
 7. **변경 성격**
    - 통합만 한다(새 의미 변경 없음).
-   - 비교 방법: AT-TIDY-03 기준선 JUnit 비교, AT-HTR-04 통합 비교, AT-DK-22 6판의 "추가만" 확인(JSON 비교).
+   - 비교 방법: AT-TIDY-03 기준선 JUnit 비교, AT-TIDY-02a 규격 세 비교(병합 1 첫 부모, 병합 2 첫 부모, T0 대비 최종 합성), 최종 트리에서 AT-HTR-04 상시 검사와 AT-DK-22 6판 구조 검사.
 8. **수락 시험**
-   - AT-TIDY-01~03(`tests/acceptance/HEJO-TIDY.md`).
+   - AT-TIDY-01~03과 02a(`tests/acceptance/HEJO-TIDY.md` 2판).
    - 상태: 명세 확정, 코드는 기존 시험을 쓴다, 미실행, 독립 검토는 계획 검증 대기.
 9. **작업 범위**
    - 할 일:

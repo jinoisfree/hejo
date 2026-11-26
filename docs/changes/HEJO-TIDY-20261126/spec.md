@@ -1,6 +1,6 @@
 # HEJO-TIDY 명세
 
-- 판: 1판 · 상태: 초안(사용자 범위 확인 완료, 계획 검증 대기) · 작성 2026-11-26
+- 판: 2판(계획 검증 1회차 R1-01~04 반영, [plan-review.md](plan-review.md)) · 상태: 초안(사용자 범위 확인 완료, 계획 검증 대기) · 작성 2026-11-26
 - 기준: 공개 `github/main` `425d5650a1ab520ac9746c7f26a4a26299c80a48`, 개발 main `4ab06ca9d2946965ddea2243d37ba6fc9867a83d`
 - 결정 요약: [brainstorm.md](brainstorm.md)
 
@@ -46,6 +46,11 @@
 `github/main` tip 위에 HEJO-DISCORD-SECTIONS(`a6d5e9a`)와 HEJO-TELEGRAM-REMOVE(`1ca2cbb`)를 차례로 합친다. 두 작업의 승인된 수락 시험이 그대로 통과해야 한다.
 
 - AC-01 (정상) 통합 커밋은 원격 tip의 fast-forward 자손이고, 두 후보를 모두 조상으로 가진다.
+- AC-01a (정상·규격 비교, R1-02) 규격 `schemas/hejo-wire-v1.json`을 세 번 비교한다. 모두 JSON 의미 비교다.
+  - 병합 1(DISCORD-SECTIONS): 첫 부모 T0(시작 원격 tip) 대비 결과 M1의 차이는 `$defs.discord_layout` 추가와 `clientFrame.oneOf`·루트 `oneOf` 끝의 참조 추가뿐이다. AT-DK-22 6판의 "통합마다 병합 부모 대비 추가만" 확인을 이것으로 한다.
+  - 병합 2(TELEGRAM-REMOVE): 첫 부모 M1 대비 결과 M2는 M1에서 텔레그램 정의 6종과 그 `$ref`만 뺀 것과 같다. AT-HTR-04 5판의 "합치는 시점의 원격 tip"은 이 통합에서 병합 2의 첫 부모 M1로 읽는다. M1이 공개판에 들어갈 새 tip이기 때문이다.
+  - 최종 합성: T0 대비 M2 = T0 + `discord_layout`(정의·참조 2) − 텔레그램 정의 6종과 그 참조. 다른 차이는 0이다.
+  - AT-SM-02 해시 = M2 규격 sha256.
 - AC-02 (정상) 통합 트리에서 다음이 모두 종료 0이다:
   - HEJO-DISCORD-SECTIONS 수락 시험 6판
   - HEJO-TELEGRAM-REMOVE 수락 시험 5판(AT-HTR-04 통합 비교 포함)
@@ -65,16 +70,23 @@ hejo 앱은 실행될 때마다, 자기가 `/Applications` 또는 `~/Application
 3. 정수로 읽은 `CFBundleVersion`이 자기보다 작다.
 4. 그 번들로 실행 중인 프로세스가 없다.
 
-화면을 막지 않고, 실패해도 앱 동작에 영향이 없다.
+두 폴더는 각각 독립적으로 처리한다. 화면을 막지 않고, 실패해도 앱 동작에 영향이 없다. 옮긴 사본과 실패한 사본마다 통합 로그(`Logger`, subsystem = 앱 번들 ID, category `stale-copies`)에 한 줄씩 남긴다. 내용은 원래 경로, `CFBundleVersion`, 결과(휴지통 경로 또는 오류 종류)다. 개인값은 경로 외에 없다(R1-03: 휴지통은 에이전트 셸에서 읽을 수 없어 이동 증거가 필요하다).
 
 - AC-01 (정상) Given 임시 폴더에 같은 번들 ID의 빌드 9 사본 `hejo-x-previous.app`과 빌드 10인 자기. When 정리를 실행. Then 사본은 휴지통 처리기로 넘어가고, 자기는 남는다.
+- AC-01b (정상·두 폴더, R1-03) Given 시스템 폴더 역할 A와 사용자 폴더 역할 B 각각에 빌드 9 사본 하나씩. 자기는 A에 있을 때와 B에 있을 때 두 경우. When 정리. Then 두 경우 모두 A·B의 빌드 9 사본이 각각 한 번씩 처리기로 넘어간다.
 - AC-02 (경계·같거나 높은 판) 같은 번들 ID의 빌드 10·11 사본은 남는다.
 - AC-03 (경계·다른 앱) 다른 번들 ID(빌드 1)는 남는다. Info.plist가 없거나 읽을 수 없는 번들, `CFBundleVersion`이 정수가 아닌 번들도 남는다.
 - AC-04 (경계·설치 위치) 자기가 두 응용 프로그램 폴더 밖에서 실행되면 아무것도 옮기지 않는다. 예: 빌드 폴더, 공용 서버 폴더.
 - AC-05 (경계·하위 폴더) 하위 폴더 안의 번들, 두 폴더 밖의 번들은 건드리지 않는다.
 - AC-06 (경계·실행 중) 실행 중인 프로세스의 번들 경로와 같은 사본은 남는다.
 - AC-07 (실패) 휴지통 이동이 실패하면 그 사본은 그대로 남는다. 앱은 계속 실행되고 다음 실행 때 다시 시도한다. 사본 하나의 실패가 다른 사본의 처리를 막지 않는다.
-- AC-08 (실물) 새 릴리스로 갱신한 실제 Mac에서 `/Applications`의 이전판 사본이 휴지통으로 옮겨지고, `/Applications/hejo.app`은 새 판으로 실행된다. 대상: 이 서버 Mac(관측: 0.2.7 사본 2개), 사장의 맥북.
+- AC-08 (실물, R1-03) 새 릴리스로 갱신한 실제 Mac에서 다음을 모두 관측한다. 대상은 이 서버 Mac(관측: 0.2.7 사본 2개)과 사장의 맥북이다.
+  - 설치 전: 두 폴더 최상위 번들마다 경로·번들 ID·`CFBundleVersion`을 기록한다.
+  - 설치·실행 뒤 같은 목록:
+    - 대상(같은 ID·더 낮은 빌드)은 원래 경로에 없다. 통합 로그에 그 경로의 휴지통 이동 줄이 있고, 사용자가 Finder 휴지통에서 같은 이름을 확인한다.
+    - 대상이 아닌 번들은 그대로다.
+    - 실행 중인 hejo 프로세스의 실행 파일 경로가 `/Applications/hejo.app/Contents/MacOS/hejo`이고, 그 번들의 `CFBundleVersion`이 새 빌드다.
+- AC-10 (정상·기록) 옮긴 사본과 실패한 사본마다 로그 한 줄이 있다. 대상이 없으면 로그는 0줄이다.
 - AC-09 (유지) `get-hejo`는 설치 뒤 `/Applications/hejo.app`을 연다(현재 동작). 그래서 같은 정리가 돈다. `get-hejo`에 별도의 정리 코드를 두지 않는다.
 
 ### REQ-TIDY-03 검증 설치 백업 절차
@@ -101,13 +113,23 @@ HEJO-ALERT-SEEN REQ-AS-02의 "이어 붙인" 결과는 멘션 줄의 앞뒤 공�
 
 ### REQ-TIDY-06 앱 릴리스 준비
 
-REQ-TIDY-01·02·04·05가 든 공개 커밋에서 다음 버전의 앱 릴리스를 준비한다. 다음 버전은 그때 `github/main`의 `CFBundleShortVersionString`·`CFBundleVersion` 다음 번호다. 게시는 사용자가 한다.
+REQ-TIDY-01·02·04·05가 든 공개 커밋에서 다음 버전의 앱 릴리스를 준비한다. 절차는 HEJO-RELEASE-20261125 인계(v1·v2)와 같다. 다음 버전은 그때 `github/main`의 `CFBundleShortVersionString`·`CFBundleVersion` 다음 번호다. 게시(`hejo-ship publish`, appcast 생성·서명·업로드)는 사용자가 한다(R1-04: appcast는 `publish`가 만든다, `install/hejo-ship` 223~224줄).
 
-- AC-01 버전 커밋과 `install/hejo-ship prepare` 결과물(서명된 zip·appcast)이 있고, `codesign --verify --deep --strict`가 종료 0이다.
+- AC-01 (준비) 버전 커밋 R이 있다. Info.plist 두 값과 `tests/acceptance/test_ship.py`의 버전 단언만 바뀐다. `refs/heads/public`이 R을 가리킨다.
+- AC-02 (준비 산출물) 깨끗한 트리에서 빌드한 앱이 다음을 모두 만족한다:
+  - `codesign --verify --deep --strict` 종료 0.
+  - `BuildInfo.json`의 tree = R 트리, dirty false.
+  - `hejo-ship prepare --output <새 폴더>` 종료 0이고, 그 폴더에 `hejo-<버전>-arm64.zip`과 `prepared.json`이 있다.
+  - `prepared.json`의 commit = R, version·build = 새 값, sha256 = zip의 sha256.
+  - `sign_update --verify <zip> <signature>` 종료 0(`prepare`가 안에서 한다).
+- AC-03 (게시 뒤, 사용자 게시 후 관측) GitHub 최신 릴리스 태그 `v<버전>`에 zip과 `appcast.xml`이 있다. 이것이 M-01의 선행 조건이다.
 
 ### REQ-TIDY-07 공개판 코드 정리(동작 보존)
 
-대상은 `app/`·`gate/`·`hub/`·`install/`·`scripts/`·`schemas/`다. 쓰이지 않거나 중복된 코드를 감사해 목록으로 만들고, 계획 담당이 승인한 항목만 지운다. 중복은 같은 의미의 구현만 하나로 합친다.
+대상은 `github/main`의 추적 파일 중 실행되거나 시험되는 코드 전부다: `app/`·`gate/`·`hub/`·`install/`·`scripts/`·`schemas/`·`tests/`·`githooks/`·`config/`(R1-01).
+
+- 제외 1: `docs/`·`evidence/`·`README.md`·`AGENTS.md`·`CLAUDE.md`·`LICENSE`·`.gitignore`. 기록과 안내라 실행 코드가 아니다.
+- 제외 2: `tests/acceptance/`의 수락 시험 명세(`*.md`)와 그 기대값. 수락 시험 소유는 기획설계다. 감사에서 후보로 올릴 수는 있지만, 지우려면 그 작업의 기획 승인이 필요하다. 쓰이지 않거나 중복된 코드를 감사해 목록으로 만들고, 계획 담당이 승인한 항목만 지운다. 중복은 같은 의미의 구현만 하나로 합친다.
 
 - AC-01 감사 목록(TASK-05)에는 항목마다 다음이 있다:
   - 경로:줄
