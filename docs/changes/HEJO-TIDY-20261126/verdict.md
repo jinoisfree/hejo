@@ -76,3 +76,5 @@
    - `a90dc1d`를 먼저 푸시하면 `1fa08c6`은 더 푸시할 필요가 없다.
    - 그쪽을 먼저 푸시하면 `a90dc1d`는 fast-forward가 아니게 되어, merge 뒤 다시 승인받아야 한다.
 7. **남은 조건:** 푸시 1(사용자 승인) → `ls-remote` 확인 → TASK-03 인계. 앱 릴리스와 현재 명세 반영은 뒤 작업이다.
+
+- **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `a90dc1d4c767add55a3e7c41c5638430be854dec`, `merge-base --is-ancestor a90dc1d github/main` 종료 0. TASK-02 완료. HEJO-TELEGRAM-REMOVE의 `1fa08c6`은 더 푸시할 필요가 없다(내용 포함).
