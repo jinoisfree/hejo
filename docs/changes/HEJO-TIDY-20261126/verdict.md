@@ -165,3 +165,5 @@
    - 원격 `878ce94` 그대로이고 `merge-base --is-ancestor github/main 4443ff2` 0이다. fast-forward로 올라간다.
 5. **지적:** 없음.
 6. **남은 조건:** 푸시 3(사용자 승인) → TASK-04 릴리스(HEJO-RELEASE 절차, 맨 마지막) → 게시(사용자) → M-01 → TASK-07 현재 명세 반영.
+
+- **원격 반영(2026-11-26):** 사용자가 푸시했다. `git ls-remote github refs/heads/main` = `4443ff2ef8558420496996d5cd0a49513f2a1996`, `merge-base --is-ancestor 4443ff2 github/main` 종료 0. 푸시 3 완료.
