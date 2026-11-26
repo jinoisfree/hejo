@@ -54,3 +54,31 @@
 5. **원인 분류:** 수락 시험 오류 2건(기획설계). AT-JO-18 첫 프레임 입력이 공개 규격과 충돌, AT-JO-08이 글 id 없는 입구에 글 대상 조건을 적용.
 6. **수정(5판):** spec 4절 '준비됨'(카드 대상 정의 추가)·REQ-JO-01.AC-08, 수락 시험 관측 절 '가운데 대상'·AT-JO-08·18, tasks 기록, handoff 5판. 요구와 사용자 결정은 그대로다.
 7. **다음:** 5판 계획 검증 뒤 구현 담당이 TASK-01을 이어 AT-JO-08·18 기준본을 남기고 TASK-02~06을 진행한다. 4판 AT-JO-01·01b·09 기준본은 재사용한다.
+
+---
+
+## 검증 판정 4회차: TASK-01~06 구현
+
+1. **판정: 부분 완료** (2026-11-26) — 요구 대부분을 직접 실행으로 확인했으나 수락 시험 AT-JO-04 한 항목이 검증자 실행에서 재현되지 않는다(차단 1건).
+2. **검증 조건:** 교차 모델(구현 codex, 검증 이 대화). 검토 대상: 공개 worktree `../.worktrees/hejo-jump-once-public-20261126`, 브랜치 같은 이름, HEAD `6e92d277805ff2a253f4fda83896d2dfa03adf4e`(기준 `018036cbf24678ea3a29f826926531e8ab4d370b` = `github/main`), 작업 트리 깨끗함. 커밋 5개: `950181b` 시험, `755bf64` 이동, `c36ceab` 미리 받기, `629df5e` 표시, `6e92d27` 집계.
+3. **설계 적합성(4.2):** 적합(아래 V-4 한 경계 제외).
+   - 이동: E1~E5가 `navigate(to:message:)` 하나로 모였고 `scrollTo`는 감속 이동 하나가 매 프레임 대상 틀로 목적지를 다시 잡는다. 준비 안 된 대상은 `beginTargetPositioning`으로 원점을 잡아 두고 글이 그려진 뒤 `resolveNavigation`이 한 번 이동한다(D-07). 리더 입력은 `onReaderInput` → `cancelNavigation`. `pendingRevealScroll`·`openingEntry`·세 번 예약 제거. 남은 `history.scrollTo` 직접 호출은 펼치기·답글 열기·초안 복원·답글 쓰기·이동 실행뿐(AT-JO-17).
+   - 미리 받기: `updateCardTargets`가 카드창 보이는 카드와 위아래 한 화면을 넘기고, 조정자는 기존 `AutoLoad.thread/.root/.content`만 쓰며 글 지정 열기를 쓰지 않는다(D-08). 실패는 `failed(quiet:true)`로 조용히 남는다.
+   - 표시: 목록의 `history-status` 카드와 카드창 경고 줄 삽입이 지워졌고, ↻(`historyRefreshMark`)가 카드창 제목 줄·대화창 제목 줄에, 실패·안내는 아래쪽 떠 있는 줄에 있다(D-09). PNG 세 장 확인(아래 7).
+   - 집계: `ConversationModel.affectsHistoryAggregates` 하나를 `apply`와 `onHistoryFrame`이 함께 쓴다. 써지는 중 조각만 제외하고 문의 판정을 흉내 내지 않는다(D-10·D-11).
+   - 설계와 달라진 점: 카드 미리 받기의 `.thread` 요청은 원문을 따로 다음 후보로 받는다(설계 범위 안). 펼치기 위치는 기존 최종 위치를 지키려고 `keepCentered`를 둔다(AT-JO-10 기준값과 일치).
+4. **직접 실행한 것** (증거 수준 2, 로그는 worktree `.build/jump-once/verify/`)
+   - `HEJO_HISTORY_SPARKLE=… bash app/Tests/HistoryTransport.sh` 종료 0(`build.log`).
+   - `JUMP_ONCE_VERIFY_REFERENCE=1 pytest app/Tests/HistoryAutoloadFixture.py -k jump --basetemp=/tmp/jov` → **35 통과, 1 실패**(`acceptance.log`). 실패는 `jump-input-cold-wheel`(AT-JO-04 나, maxDifference=80). 그 밖의 판정 줄: AT-JO-01·01b·09 이동 1회·되튐 0·15프레임(0.25초) 이내, AT-JO-02·06·08 대기 중 이동 0·뒤 1회, AT-JO-05·07 통과, AT-JO-10 펼치기 2838.5·전송 5583·진입 0.32(기준 ±1pt), AT-JO-11 11/11·글 지정 0·구간·원점 유지, AT-JO-12 같은 방 15프레임·다른 방 0프레임·구간 밖 대기 후 1회, AT-JO-13 통과, AT-JO-14·15 위치 변화 0·재조회 0·재시도 1, AT-JO-18 세 입력 통과(일반: 도중 집계 요청 0·표시 변화 0·글 변화 31·끝난 뒤 개요 1).
+   - 같은 명령 `-k "not jump"`(기존 자동 불러오기 회귀) 37 통과, 종료 0(`regression.log`).
+   - `jump-input-cold-wheel` 단독 반복: 판정 강제 없이 4회 중 1회 maxDifference=89(`cold-wheel-repeat.log`), 판정 강제로 6회 모두 0(`cold-wheel-1..6.log`). 합계 11회 중 2회 실패.
+   - `scripts/scan_private.py --home <임시 홈>` 종료 0(`scan.log`).
+   - 구현자 로그 확인(재실행 안 함): `bash scripts/test.sh` 593 통과·1 실패(`test_at_hf_27_install_twice_and_check`, 착수 기준과 같음), `bash app/scripts/test.sh`는 `APP_TEST_OK` 뒤 설정 메타데이터 가드에서 종료 1. 메타데이터 변경 시각(21:27:55)이 시험 실행 파일 생성(21:29:23)보다 앞서 실행 중인 운영 앱의 변경으로 보인다는 구현자 설명과 로그 시각이 맞는다.
+5. **지적**
+   - **V-1 (차단, 구현)** `app/Tests/HistoryAutoloadFixture.py:380-409` AT-JO-04(REQ-JO-01.AC-04 나). 근거: 실패 실행에서 본 실행은 2119→2199(휠 +80)→2288(본문 도착 +89), 대조 실행은 2279에서 시작해 휠 이동 없이 +89만 있었다. 대조 실행이 본 실행의 시작 원점(`controlOrigin`)에 놓이지 않았고 휠 입력도 반영되지 않았다 — 제품이 아니라 대조 실행 준비 문제로 보이지만, 이 상태로는 AC-04를 판정할 수 없다. 또 이 판정은 `JUMP_ONCE_VERIFY_REFERENCE=1`일 때만 assert되어 기본 실행에서는 FAIL을 출력하고도 통과한다.
+   - **V-2 (비차단, 구현)** `app/Sources/ConversationView.swift:504-505` `entry()`에 `cancelNavigation()`이 두 번 있다.
+   - **V-3 (비차단, 구현)** `HistoryAutoloadHarness.swift:603` 오류·축출 변형(`jump-prefetch-error`·`-budget`)에서 판정 대상이 아닌 AT-JO-11 줄이 `FAIL`로 찍힌다(10/11, 2/11). 해당 변형에서는 "기록"으로 찍어 판정 줄과 구별한다.
+   - **V-4 (비차단, 기획설계→구현)** `HistoryCoordinator.holdsNavigationMessage`: 조정자의 이동 요청은 도착 뒤에도 리더 입력·새 이동 전까지 남아, 그동안 갱신이 선택 스레드의 최신 쪽 요청을 건너뛴다. 다시 연결(새 세션)에서도 건너뛰면 끊긴 사이의 그 스레드 변경을 놓칠 수 있다. 설계 3.2의 "대상 글이 그려져 있는 동안" 조건에 "같은 연결 안에서"를 더한다.
+6. **판정 근거:** REQ-JO-01~04의 다른 AC와 NFR-JO-01~03은 직접 실행으로 충족을 확인했다. V-1이 남아 AC-04(나)를 판정할 수 없다.
+7. **사용자 확인 대기:** AT-JO-15 시안 PNG(`.build/jump-once/refresh.png`, `failure.png`, `drawer-read-failure.png`)의 ↻ 자리와 아래쪽 안내 줄 모양(D-06). 검증자가 본 바로는 ↻가 카드창 ✕ 옆과 대화창 오른쪽 위에, 실패 안내는 대화 목록 아래쪽 떠 있는 줄로 있다.
+8. **푸시:** 대상 커밋 `6e92d27`은 이 판정으로 푸시를 제안하지 않는다. 수정 커밋 뒤 다시 판정한다.
