@@ -4,6 +4,8 @@
 - 기준: 공개 `github/main` `425d5650a1ab520ac9746c7f26a4a26299c80a48`, 개발 main `4ab06ca9d2946965ddea2243d37ba6fc9867a83d`
 - 결정 요약: [brainstorm.md](brainstorm.md)
 
+**칸·원본·쓰기 주체·수명:** [design.md 1절](design.md)(ARCHITECTURE 8절 점검표). 새 칸·두 번째 원본 없음.
+
 ## 1. 문제
 
 1. 공개판에 올라가지 못한 검증 완료 작업이 두 개 있다. 둘 다 원격이 앞서가서 fast-forward가 아니다.

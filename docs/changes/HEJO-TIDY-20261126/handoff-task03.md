@@ -1,5 +1,7 @@
 [설계 인계: HEJO-TIDY TASK-03 / 이전판 사본 정리 + 백업 절차 + V-3 + V-4]
 
+**칸·원본·쓰기 주체·수명:** [design.md 1절](design.md)(ARCHITECTURE 8절 점검표). 새 칸·두 번째 원본 없음.
+
 0. **기준**
    - base_commit: 공개 `github/main` `a90dc1d4c767add55a3e7c41c5638430be854dec`. 푸시 1이 반영됐다(2026-11-26 `ls-remote` 확인).
    - 문서: spec 3판, design 2판, 수락 시험 HEJO-TIDY 3판(계획 검증 3회차 APPROVED).
