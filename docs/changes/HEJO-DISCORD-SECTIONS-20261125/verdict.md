@@ -43,3 +43,17 @@
    - 두 줄의 `test_discord_sections.py`는 같은 blob을 유지한다. 운영 후보의 `test_telegram_remove.py` 수정은 AT-HTR-04 허용 한 곳뿐이어야 한다.
 4. **서비스 plist:** 현재 plist 수정 시각이 텔레그램 제거 v7 bootstrap보다 앞선다(`round3/service-definition-history.json`). 그때 이미 실행 중이던 정의이므로 이 정의를 현재 운영 기준으로 받는다. 다만 설치 직전에 다시 해시를 기록하고, 그 뒤 바뀌었으면 멈춘다.
 5. **남은 조건:** 시험 5판 반영(두 줄) → 운영 후보 재시험 → 설치 1회·M1 → 공개 푸시 승인 → 앱 릴리스 → M2~M4 → 현재 명세 반영. HEJO-TELEGRAM-REMOVE의 공개 줄 반영 때도 AT-HTR-04 허용 절이 적용된다.
+
+### 4차 (2026-11-26) — 시험 5판·운영 적용 검토
+
+1. **판정: 부분 완료(코드·운영 문 적용 완료, 공개 푸시·앱 릴리스·실물 M2~M4 남음).** TASK-01~03은 요구 증거 수준(2, 운영 3 + M1)에 도달했다.
+2. **검증 조건:** 교차 모델(구현 codex, 검증 계획 담당 Claude). 고위험에 필요한 독립 검증을 충족한다. 대상은 공개 `65ad120c865dc955850ec992e7b6918ef64499e9`와 운영 `7a5ef64b19555282a878dc9516be5007cb06ee26`.
+3. **직접 확인한 것**
+   - 두 줄 `gate/discord.py`(`341c812…`)·`tests/acceptance/test_discord_sections.py`(`70fd1f8…`) blob 같음. 공개 시험 파일에 `telegram` 문자열 없음.
+   - 운영 `test_telegram_remove.py` 변경은 AT-HTR-04의 `discord_layout` 걷어내기 4줄뿐이다(`git diff b79f5c6 7a5ef64`). 시험 5판과 맞는다.
+   - 공개 줄 `test_discord.py`·`test_telegram.py`는 `c22e677`과 같다(`git diff --exit-code`).
+   - `github/main`(`7540da1`)은 `65ad120`의 조상이므로 fast-forward로 올라간다.
+   - round4 종료 코드 모두 0: 공개 pytest 138, 운영 pytest 109, Google 호환, scan_private 두 줄, preflight·stage·apply.
+   - 서버(11:12): 링크 `7a5ef64b1955-discord-sections`, RELEASE `7a5ef64…`. hejo·discord와 직원 hejo 5개 connected. telegram disconnected는 HEJO-TELEGRAM-REMOVE의 의도된 끄기다(`config.yaml platforms.telegram.enabled: false` 경고, 그 작업 REQ-HTR-07). `shared/hejo/discord/`에 `layout.json` 없음 = 앱 갱신 전 무변화(M1). 설치 뒤 `discord_channel_failed`·Errno 28 새 줄 없음. 여유 82 GiB.
+4. **지적:** 없음.
+5. **완료까지 남은 조건:** 공개 푸시(사용자 승인) → TASK-04 앱 릴리스 → 사장 앱 갱신 뒤 M2~M4 → TASK-06 현재 명세 반영(공개 줄 문서 커밋 포함).
