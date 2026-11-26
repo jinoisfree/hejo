@@ -137,3 +137,11 @@
 5. 지적: 없음.
 6. 남은 위험: HEJO-DISCORD-SECTIONS 공개 푸시도 대기 중이다. 그쪽이 먼저 푸시되면 이 후보는 다시 merge하고 시험해야 한다(같은 안내판 파일·AT-HTR-04 기준 영향).
 7. 현재 명세 반영: 공개판 `docs/spec/current/hejo-discord.md`·ARCHITECTURE는 이 커밋으로 반영된다.
+
+## 10회 (2026-11-26) — 푸시 전 재확인: 후보 886ec5c가 원격보다 뒤짐, 재병합 필요
+
+- `git ls-remote github refs/heads/main` = `f8d91c5…`. 9회 이후 HEJO-OWNER-PROFILE 등 8커밋이 푸시돼, 886ec5c는 fast-forward가 아니다(`merge-base --is-ancestor github/main 886ec5c` 1). 푸시 승인 요청을 거둔다.
+- `git merge-tree 886ec5c github/main`: 충돌 4개(AppDelegate.swift, ARCHITECTURE.md, gate/telegram.py 수정/삭제, test_slack_move_gate.py 해시). github/main이 새로 들인 텔레그램 흔적: 사장 프로필의 텔레그램 거울 표기(gate/telegram.py), 시험 `test_at_op_10_14_telegram_…`, 설정 문구 "텔레그램·디스코드에도", 현재 명세 owner-profile 표.
+- 두 작업의 의도는 충돌하지 않는다. 사장 결정("텔레그램 모두 삭제")에 따라 사장 프로필의 텔레그램 쪽은 함께 사라지고, AC-05(이름 바꿔도 이전 글 유지)는 디스코드로 옮겨 검사한다.
+- 설계 수정: 수락 시험 HEJO-TELEGRAM-REMOVE 5판(AT-HTR-04 상시 검사는 부재만, 비교는 통합 때 한 번 — 고정 기준 비교가 뒤따른 규격 추가마다 실패하는 결함), HEJO-OWNER-PROFILE AT-OP-10·14 개정. 인계: handoff-task04.md 2판 추가(TASK-04a-2).
+- 원인 분류: **환경·외부 요인**(같은 원격에 다른 작업이 먼저 푸시함). AT-HTR-04 개정은 설계 오류.
