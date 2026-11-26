@@ -11,7 +11,7 @@
 7. **변경 성격**: 의미 변경(화면 동작 추가). 비교: 수락 시험 "기준본 기대" 열.
 8. **수락 시험**: AT-CD-01~15, 03b, 09a~d(`tests/acceptance/HEJO-CARD-DONE.md` 2판). 기대값 출처: spec 3절·사용자 결정. 상태: 명세 확정 / 코드 미작성 / 미실행 / 계획 검증 중.
 9. **작업 범위·순서**
-   1. 공개 worktree를 착수 tip에서 만든다: `../.worktrees/hejo-card-done-public-20261126`, 브랜치 같은 이름. 증거는 그 worktree의 `.build/card-done/`(커밋하지 않음).
+   1. 공개 worktree를 착수 tip에서 만든다: **호스트 배정 worktree 안** `<배정 worktree>/.build/card-done/public`, 브랜치 `hejo-card-done-public-20261126`(판정 1회 [verdict.md](verdict.md)로 경로 변경). 증거는 배정 worktree의 `.build/card-done/`(커밋하지 않음). 배정 브랜치(개발 이력)에는 제품 커밋을 하지 않는다.
    2. **시험 먼저(수락 시험 머리말의 두 묶음)**: 묶음 B(AT-CD-11(a) gate pytest, 11(b) 앱 `ThreadTools`, AT-CD-14 회귀)는 기존 API만 쓰는 별도 파일로 쓰고 착수 커밋에서 실행한다. 묶음 N(나머지)은 다른 새 시험 파일로 쓰고 기존 실행 입구에 등록한다. 착수 커밋에서 묶음 N은 빌드 불가가 정상이며 그 사실과 컴파일 오류 첫 줄을 기록한다. 결과는 `.build/card-done/baseline.log`. AT-CD-11이 기준본에서 실패하면 제품을 고치지 말고 멈추고 보고한다. 전송 시험은 실제 `sendText`→`transmit` 경로와 실제 수신 경로로 관측한다(`false` 대역 금지).
    3. 제품: `TodoDrawerView.swift`(띠·누름·VoiceOver·되돌리기 줄 글·경고), `TodoDrawerModel.swift`(답 요청 숨김·경고·종류), `ConversationController.swift`(진입점·공용 대기 자리·전송·`client_msg_id` 결과 연결: 기존 접수·거절·재연결 실패 자리에서 알림만 추가), `ConversationView.swift`(콜백 연결).
    4. 묶음 N 전체와 묶음 B 재실행, AT-CD-13 grep, AT-CD-14 회귀, AT-CD-15 PNG. 실패 목록을 착수 커밋과 비교한다.
