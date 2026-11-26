@@ -1,6 +1,6 @@
 # [설계 인계: HEJO-JUMP-ONCE TASK-01~05 / 카드 누름 한 번 이동·미리 받기·자리 없는 갱신 표시]
 
-0. **기준**: base_commit = 착수 시 공개판 tip. 설계 기준은 `github/main` `2dea766cbdbd5e179a6269aabbfefc750036b219`. spec 2판·design 2판·수락 시험 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) / 작성 2026-11-26 / 승인: 사용자 결정 D-01~03([tasks.md](tasks.md)), 계획 검증 2회차 대기 / 운영 모드: 교차 모델(연합개발, 계획 검증 켜기).
+0. **기준**: base_commit = 착수 시 공개판 tip. 설계 기준은 `github/main` `2dea766cbdbd5e179a6269aabbfefc750036b219`. spec 2판·design 2판·수락 시험 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) / 작성 2026-11-26 / 승인: 사용자 결정 D-01~03([tasks.md](tasks.md)), 계획 검증 2회차 APPROVED(2판) / 운영 모드: 교차 모델(연합개발, 계획 검증 켜기).
    - 착수하면 `git fetch github` 뒤 시작점을 정한다. HEJO-BUBBLE-WIDTH 제품 커밋 `8095aa46ff0d728d5919a673c33a7438056b7e2d`가 `github/main`에 들어 있으면 `github/main` tip에서, 아니면 브랜치 `hejo-bubble-width-public-20261126` tip에서 시작한다(같은 파일 `ConversationView.swift`·`NativeThreadCard.swift`를 고친 검증 완료 변경이다). 고른 시작점의 전체 해시를 base_commit으로 impl-report에 적는다.
    - design 2절 현황(파일·줄)이 시작점에서도 맞는지 확인한다. 이동·기록 조정자 코드가 설계와 다르게 바뀌어 있으면 멈추고 보고한다.
 1. **공식 문서**: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md), 수락 시험 `tests/acceptance/HEJO-JUMP-ONCE.md`, `docs/ARCHITECTURE.md`, 관련 기준 `docs/changes/HEJO-WAIT-JITTER-20261125/spec.md`·`docs/changes/HEJO-AUTOLOAD-20261125/spec.md`. 이 문서들은 planner checkout(개발 `main`)에 있다.
@@ -26,4 +26,4 @@
 
 ## 인계 전 점검
 - base_commit은 착수 때 고정한다(0절). design 2절은 `2dea766` 기준으로 확인했다.
-- G1: 요구·범위·제외·사용자 결정 기록. G2: 현황 근거(파일·줄), 원본 하나, 경로 판정. G3: AC↔AT 연결, 사전 검토는 계획 검증으로 받는다(1회차 BLOCKED 3건 반영, 2회차 대기). G4: 위험 일반, REQ→AC→AT→TASK 연결, 착수 차단 미확정 없음.
+- G1: 요구·범위·제외·사용자 결정 기록. G2: 현황 근거(파일·줄), 원본 하나, 경로 판정. G3: AC↔AT 연결, 사전 검토는 계획 검증으로 받는다(1회차 BLOCKED 3건 반영, 2회차 APPROVED). G4: 위험 일반, REQ→AC→AT→TASK 연결, 착수 차단 미확정 없음.

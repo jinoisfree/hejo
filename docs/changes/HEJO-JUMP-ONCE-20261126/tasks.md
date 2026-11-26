@@ -10,7 +10,7 @@
 | TASK-06 | 현재 명세 반영: 공개판 `docs/spec/current/hejo-performance.md`에 한 번 이동·미리 받기·표시 규칙을 적고 이 문서들을 "적용"으로 | 전체 | 없음(문서) | 기획설계 | 검증 완료 | 경미 · 1 | 실행 전 |
 
 - 병렬 갈래: 없음(파일 겹침: `ConversationView.swift`를 TASK-02·03·04가 모두 고치고, `HistoryCoordinator.swift`를 TASK-02·03이 고친다).
-- 사전 별도 검토: 계획 검증(교차 모델)으로 받는다. 1회차 BLOCKED 지적 3건 수용 → [plan-review.md](plan-review.md), spec·design·수락 시험 2판.
+- 사전 별도 검토: 계획 검증(교차 모델)으로 받는다. 1회차 BLOCKED 지적 3건 수용 → [plan-review.md](plan-review.md), spec·design·수락 시험 2판. 2회차 APPROVED(2판).
 - 범위 밖 후속: 새 앱 버전 빌드·배포는 별도 릴리스 작업이다. 그 전에는 설치된 앱 화면에 변화가 없다.
 
 ## 결정 기록
