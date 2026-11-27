@@ -91,3 +91,16 @@ REQ-CD-07의 "직접 눌렀는데 안 사라짐"은 하네스로 재현되지 �
 - 실제로 필요한 갱신은 공개 원격이다. 그 사이 `github/main`이 `018036c` → `5900956`으로 앞섰다(HEJO-JUMP-ONCE 반영: `950181b`~`708a6da`, 문서 `5900956`). JUMP-ONCE는 `TodoDrawerView`·`TodoDrawerModel`·`HistoryCoordinator`·`ConversationView`·`ConversationController`를 바꿨다. 이 파일들은 이 작업과 겹친다(design 7절에서 예상).
 - 조치: 공개 브랜치 `hejo-card-done-public-20261126`에 `github/main`(`5900956`)을 **merge**한다(rebase·force 금지). 충돌을 정리한 뒤 전체 시험을 다시 돌린다. 두 작업의 의도 판단이 필요한 충돌이면 멈추고 보고한다.
 - 판정: 기능 판정(3회 완료)은 그대로다. 푸시 대상 커밋만 merge 커밋으로 바뀌며, 그 커밋을 다시 검증한 뒤 푸시 승인을 받는다.
+
+## 5회 — merge 커밋 재검증 합격, 푸시 대상 확정
+
+- 대상: 공개 브랜치 merge 커밋 `ac232c8f77e8eb9c2a0e372e7e71e6c93a0ca6ff`. 부모는 `8b6f30b`(이 작업)와 `5900956`(`github/main`, fetch로 재확인한 현재 tip)이다. `github/main` ⊆ HEAD라서 fast-forward로 붙일 수 있다. 작업 트리는 깨끗하다.
+- 충돌 정리(직접 봄):
+  - `ConversationView`: `onComplete`(CARD-DONE)와 `onViewport`(JUMP-ONCE)를 둘 다 둔다.
+  - `TodoDrawerView`: JUMP-ONCE가 경고를 고정 줄(`showWarnings`)로 옮겼고, 그 줄에 `confirmationWarning ?? closeWarning`을 넣었다. 카드만 비교하는 스냅숏에서 `confirmationFailed`도 빼서, 경고만 바뀔 때 카드 뷰를 다시 만들지 않는다. 두 작업의 의도를 모두 지킨다.
+  - 나머지 파일은 자동으로 합쳐졌다.
+- 시험(로그 직접 확인):
+  - `merge-app-full.log`: 카드 시나리오 10개 PASS, 알림 21개 통과, 설정·다운로드 가드 통과.
+  - JUMP-ONCE 수락 시험 36개 통과(`merge-jump-acceptance.log`), 기록 회귀 84개 통과(`merge-jump-regression.log`).
+  - Python: 592 통과, 실패 2(착수와 같음).
+- 판정: **완료 유지**. 푸시 대상은 `ac232c8`이다.

@@ -116,3 +116,28 @@ REQ-CD-03의 ③과 ④는 공개판에 이미 있는 결과 판정 자리를 �
 `python run-app-comparison.py public`의 `bash app/scripts/test.sh`는 종료 0이다. 일반 앱·시험 빌드와 서명, AppKit 전체, 기존 마감·서랍 헤더, TASK-01 카드 10개, TASK-03 알림·직접 선택 21개, 프로필 및 대기 지터, 두 메타데이터 가드를 통과했다. 착수 앱 전체도 종료 0이며, 비교한 앱 단계에서 새 실패는 없다. 후보 로그는 `task03-app-candidate.log`다. 두 Python 실패 이름은 착수 목록과 같다.
 
 TASK-03 구현·자체 시험 완료로 넘긴다. 최종 교차 검토, TASK-02 문서 반영과 푸시 승인 단계가 남았다. 사용자 보고 결함은 AT-CD-18의 지정 조건에서 관측되지 않았다. 실제 운영 문·직원 전송, 설치 앱 교체, 원격 쓰기는 수행하지 않았다.
+
+## 4회 — 공개 기준 병합 및 재검증
+
+공개 worktree `.build/card-done/public/`의 `hejo-card-done-public-20261126`에서 `git fetch github` 후 비 FF 병합을 수행했다. 병합 커밋은 `ac232c8f77e8eb9c2a0e372e7e71e6c93a0ca6ff`이고 첫째 부모는 CARD-DONE `8b6f30b9555fd09d5e1d2b8e14723f157749c102`, 둘째 부모는 가져온 `github/main` `5900956f6115bf08e893935c3bc1272c297a4d64`다. 배정 개발 브랜치에는 커밋을 추가하지 않았다.
+
+- `ConversationView.swift` 충돌에서 ✓의 `onComplete`와 카드 표시 범위를 미리 받는 `onViewport`를 모두 연결했다. 카드 본문을 누르는 기존 한 번 이동 경로는 JUMP-ONCE 쪽을 유지했다.
+- `TodoDrawerView.swift` 충돌에서 “확인을 보내지 못했어요” 안내를 JUMP-ONCE의 아래쪽 고정 안내에 연결했다. 기존 카드 종결 경고 우선순위를 유지했으며, 경고만 바뀌면 카드 뷰를 다시 만들지 않는다.
+- `TodoDrawerModel.swift`, `HistoryCoordinator.swift`, `ConversationController.swift`는 자동 병합됐다. 제목 줄 갱신 표시와 집계 갱신, 카드 ✓·공용 되돌리기·동일 알림 요청 합치기가 함께 남아 있음을 두 부모와 대조했다. 문·안내판·허브 파일 변경은 없다.
+
+로그는 배정 worktree의 `.build/card-done/merge-*.log`다. 충돌 출력은 `merge-integration.log`, 부모 및 정적 대조는 `merge-static.log`와 `merge-jump-static.log`다. JUMP-ONCE의 AT-JO-10/18 비교용 기준 자료 네 건은 기존 공개 JUMP-ONCE 시험의 기준 파일을 복사해 동일한 파일임을 확인했다(`merge-jump-reference.log`).
+
+| 실행 | 종료 및 결과 | 로그 |
+| --- | --- | --- |
+| `python -m pytest gate/tests tests/acceptance -q` | 1, 592 통과·2 실패. 착수의 `test_at_hf_08[True]`, `test_at_hf_27_install_twice_and_check`와 같은 목록 | `merge-gate.log`, `merge-gate-compare.log` |
+| `python -m gate.tests.gateway_delivery` | 0, 격리 게이트웨이 종료 확인 | `merge-gateway.log` |
+| `python scripts/scan_private.py`, AT-CD-13 `rg`, 두 부모 대비 `git diff --check` 및 `github/main` 포함 확인 | 모두 0. 대기 자리·5초 상수·`deadline_close` 각각 한 곳, 허브·문·안내판 차이 없음 | `merge-scan.log`, `merge-static.log`, `merge-jump-static.log` |
+| `bash app/Tests/HistoryTransport.sh` 및 `--legacy` | 두 하네스 빌드 종료 0 | `merge-jump-build.log`, `merge-jump-legacy-build.log` |
+| `JUMP_ONCE_VERIFY_REFERENCE=1 python -m pytest app/Tests/HistoryAutoloadFixture.py -k jump -q -s` | 0, JUMP-ONCE 수락 시험 36개 통과. AT-JO-04의 여섯 입력, AT-JO-10 기준 위치, AT-JO-18 기준 집계를 함께 확인 | `merge-jump-acceptance.log` |
+| `python merge-app-run.py public` → `bash app/scripts/test.sh` | 0. CARD-DONE 10개 시나리오 `CARD_DONE_WIRE_PASS`, AT-CD-16~18 21개, AppKit·네트워크·프로필·대기 지터 전체와 설정·다운로드 가드 통과 | `merge-app-full.log` |
+
+앱 전체 시험에는 이전과 같은 로그인 홈과 짧은 임시 경로를 적용했다. 설치된 hejo가 실행 중이었으며 이번 실행에서 설정 및 다운로드 메타데이터가 보존됐다. 카드 및 알림 PNG는 각각 `merge-card-png/`, `merge-alert-png/`에 있다.
+
+기존 기록 하네스는 `python -m pytest app/Tests/HistoryAutoloadFixture.py gate/tests/history_transport_app.py -k 'not jump' -q`에서 **종료 0**, 84개 통과했다(`merge-jump-regression.log`). `JUMP_ONCE_VERIFY_REFERENCE=1 JUMP_ONCE_CAPTURE_PNG=1 … -k jump-status`는 **종료 0**, 1개 통과했다(`merge-jump-status-png.log`). 900×700 PNG 세 장은 공개 worktree의 `.build/jump-once/`에 있다. 마감 읽기 실패 안내가 목록 아래의 지정된 위치에 표시됨을 캡처에서 확인했다.
+
+최종 작업 트리는 깨끗하며 검증 대상은 위 병합 커밋이다. `git ls-remote github refs/heads/main`의 마지막 결과는 둘째 부모와 같다. 병합·자체 재검증을 마쳤으며 재검토와 푸시 승인 단계가 남았다.
