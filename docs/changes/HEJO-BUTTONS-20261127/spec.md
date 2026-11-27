@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 7판 · 상태: 계획 검증 대기(6판 승인 뒤 TASK-01에서 `notices` 행 크기 한계 발견 → 질문 목록 계약 변경, [verdict.md](verdict.md) 6회차) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 7판 · 상태: 승인(계획 검증 7회차 APPROVED, [plan-review.md](plan-review.md)) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
@@ -167,8 +167,9 @@
 - wire 서버 프레임 `click_ack{msg_id, button_id, answer_id, undo_seconds, undo_until}`, `retract_ack{answer_id}`. 오류 코드 `retract_expired`, `invalid_text` 추가.
 - wire `message`: 사장 답 글에 `undo_until`(선택, 취소 가능한 마지막 시각).
 - history 글 줄: `branch`(질문 id 또는 null). 질문 글: `answer{answer_id, label, role, result, text?, at, undo_until?, delivery}`(`delivery` = `sent`·`unknown`)(`result` = AC-16 결과 글자) 또는 null, `buttons`(모양 값·기본 4개 포함).
-- history `notices`(sidebar) 질문 행에는 **크기가 정해진 미리보기만** 둔다: `asksPreview[{msg_id, text, buttons, answer:null}]` = 안 끝난 질문 중 스레드 순서로 앞의 **최대 3개**, `asksWaiting`(안 끝난 질문 수), `asksAnswered`(답한 질문 수). `text`는 C0 제어 문자(탭 제외)를 지운 첫 줄 앞 80 글자 묶음이면서 `…`를 포함해 **JSON으로 인코딩한 뒤**(`encoded()`, 이스케이프 포함) 240바이트 이하(넘으면 글자 묶음 단위로 더 자르고 `…`). 이 작업에서 질문 행의 기존 `preview`에도 같은 방식(제어 문자 제거, JSON 인코딩 뒤 바이트)으로 `…` 포함 900바이트 상한을 더한다(글자 묶음 300개 규칙은 그대로, 결합 문자가 많은 경우만 더 짧아짐). 버튼은 질문의 버튼이며 문이 읽을 때 **최대 5개**로 강제한다(원래 버튼 고르기는 개수 제한이 없으므로, 5개를 넘으면 앞 4개 + 그 밖 선택지는 대화에서 고르게 둔다. 라벨은 30자, 제어 문자 제거). 그래서 한 행의 크기는 질문 수와 무관하게 위쪽이 정해진다.
+- history `notices`(sidebar) 질문 행에는 **크기가 정해진 미리보기만** 둔다: `asksPreview[{msg_id, text, buttons, answer:null}]` = 안 끝난 질문 중 스레드 순서로 앞의 **최대 3개**, `asksWaiting`(안 끝난 질문 수), `asksAnswered`(답한 질문 수). `text`는 C0 제어 문자(탭 제외)를 지운 첫 줄 앞 80 글자 묶음이면서 `…`를 포함해 **JSON으로 인코딩한 뒤**(`encoded()`, 이스케이프 포함) 240바이트 이하(넘으면 글자 묶음 단위로 더 자르고 `…`). 이 작업에서 질문 행의 기존 `preview`에도 같은 방식(제어 문자 제거, JSON 인코딩 뒤 바이트)으로 `…` 포함 900바이트 상한을 더한다(글자 묶음 300개 규칙은 그대로, 결합 문자가 많은 경우만 더 짧아짐). 버튼은 질문의 버튼이며 문이 읽을 때 **최대 5개**로 강제한다(원래 버튼 고르기는 개수 제한이 없으므로, 5개를 넘으면 선택지 앞 4개 + clarify의 "기타" 버튼을 남기고 나머지는 대화에서 고르게 둔다. 이 5개 상한은 `notices`의 `asksPreview`와 `asks` 행에만 적용하고, `messages` 이력·wire `message`의 버튼은 전체를 그대로 준다. 라벨은 30자, 제어 문자 제거). 그래서 한 행의 크기는 질문 수와 무관하게 위쪽이 정해진다.
 - 새 history 조회 `asks`: 질의 모양은 `messages`와 같다(`target{room, thread}` + 필수 `scope`, 방 권한은 `allowed`로 검사, `cursor?`, `limit?`). 규격 `kind` 목록과 `allOf` 규칙에 `asks`를 더한다. 한 스레드의 질문 전체를 스레드 순서로, 질문 하나 = 행 하나로 준다: `{id(= 질문 msg_id), msg_id, text, buttons, answer}`. 행의 `text`·`answer.text`(의견·일반 답)·버튼은 미리보기와 같은 규칙(제어 문자 제거, JSON 인코딩 뒤 `…` 포함 240바이트, 버튼 최대 5개)이다. 전문은 `messages`로 읽는다. 그래서 행 하나는 JSON 기준 6.5KB 이하이고 50행 페이지가 `PAGE_BYTES` 아래다. 기존 `HistorySession.rows`의 커서·스냅숏·`PAGE_BYTES` 규칙을 그대로 쓴다(limit 1~50, 기본 50). 6판의 한 행 `asks` 목록은 질문이 많으면 `PAGE_BYTES`(512 KiB)를 넘어 413이 났다(TASK-01 재현: 질문 774개 549,057바이트, limit=1에서도 413).
+- 크기 보장 전제: 직원 id(speaker, 행에서 speaker·group·title로 최대 3번 쓰임)는 운영자 명부 값으로 200자 이하라고 가정한다(기존 필드, 이번 작업이 만든 위험 아님). 이 가정에서 최악 `notices` 50행은 약 442KB(독립 검토 실측)다.
 - 크기 보장: `notices` 한 페이지(50행)를 모두 최대 미리보기(질문 3개 × 라벨 30자 버튼 5개 × 240바이트 글)로 채워도 `PAGE_BYTES` 아래여야 한다(AT-HB-14b).
 - 안내판 sha256 고정 시험(`test_slack_move_gate.py` 66)의 값을 새 값으로 바꾼다(규격 변경의 정해진 절차, 바꾼 이유를 시험 주석에).
 - `welcome.history.version`은 1 그대로(더해진 선택 필드만).

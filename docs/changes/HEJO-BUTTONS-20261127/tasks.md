@@ -4,7 +4,7 @@
 
 | TASK | 내용 | REQ/AC · 시험 | 선행 | worktree(로컬 경로는 `AGENTS.local.md`) | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 | 공개 문: `gate/reply_rules.py`(새), 기본 4개·모양 값, `click` 의견·`retract`·취소 알림, 갈래·`asks` 계산, 안내판 두 개, 문 시험 | REQ-HB-01~03 문 부분, 04·05 계산 · AT-HB-01~16 | DISCORD-FOLLOW 판정 완료 | 공개 `hejo-buttons-public-20261127` (시작 그때의 `github/main`) | 기준본 기록, 7판 재검증 대기 |
+| TASK-01 | 공개 문: `gate/reply_rules.py`(새), 기본 4개·모양 값, `click` 의견·`retract`·취소 알림, 갈래·`asks` 계산, 안내판 두 개, 문 시험 | REQ-HB-01~03 문 부분, 04·05 계산 · AT-HB-01~16 | DISCORD-FOLLOW 판정 완료 | 공개 `hejo-buttons-public-20261127` (시작 그때의 `github/main`) | 착수(7판 승인) |
 | TASK-02 | 공개 디스코드 문: 버튼 줄, `on_interaction`, 사장 확인, 모달, 결과 고침, 시험 | REQ-HB-08 · AT-HB-20~27 | TASK-01 | 같은 공개 worktree | 대기 |
 | TASK-03 | 공개 앱: `HejoButton`, 대화창 갈래·버튼·입력창 갈래, 가운데 창 질문 줄·파이·모아 보내기, 다른 자리 교체, `ReplyButtonPolicy` 출시 경로 삭제, 0.2.11/빌드 13, 스냅숏 | REQ-HB-01 AC-04·05, 02~07 앱 부분 · AT-HB-30~39 | TASK-01 | 같은 공개 worktree | 대기 |
 | TASK-04 | team-kit 호환 확인(코드 변경 없음): 기본 버튼 누름·의견(`comment:true`)을 받는 처리기들이 지금과 같은 결과를 내는지, 취소 알림(`_hermes_retract`, `[답 취소]` 글)이 처리기에서 해 없이 직원에게 일반 글로 가는지, Hermes 본체의 "작업 중 새 글" 기본 동작(읽기만)을 가짜 이벤트·코드 읽기로 확인 | spec 1절 [가정] · 보고서 | 없음 | 운영 저장소 읽기 + 그 worktree `.build/buttons/`(운영 저장소 HEAD에서 만든 확인용 worktree, 경로는 `AGENTS.local.md`) | 완료(조사, [verdict.md](verdict.md) 2회차) |
