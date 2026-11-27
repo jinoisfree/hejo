@@ -9,3 +9,12 @@
 | DF-R1-03 (차단) 일부 삭제의 기대값 단위(hejo msg_id)와 실제 디스코드 글 수가 다를 수 있다 | 수용 | 맞다. 한 hejo 글은 본문 여러 통과 첨부 통으로 디스코드 글 여러 개가 된다(`db5a446` `_send_message`, `_save_sent`). 반영: `removed_messages`의 단위를 **디스코드 글 id**로 정했다(spec AC-16). 스크립트는 글 묶음별 `dc` 목록을 낸다. AT-DF-18은 가짜가 받은 delete_message 목록을 글 묶음별 dc 목록과 정확히 비교한다(누락·초과 검출). AT-DF-11은 본문 2통 + 첨부 1통인 글을 지울 때 정확히 그 dc 3개만 지우는지 본다. 실측 seq 1608: 지울 hejo 글 26개 = 디스코드 글 26개(모두 한 통, 첨부 없음) |
 
 바뀐 파일: spec.md(2판: 1절 실측·`_load_sent` 위험·시스템 글, AC-11·13b·16·18·22, 5.3, 5.4 신설, 6절), tests/acceptance/HEJO-DISCORD-FOLLOW.md(2판: AT-DF-11·13b·15·16·18·18b·22), tests/acceptance/discord_follow_expect.py(엄격 입력, dc 단위, `since_seq`), handoff.md(0·2·8·9 TASK-03·11), 운영 저장소 `docs/changes/HEJO-DISCORD-FOLLOW-20261127/approved-snapshot.json`(새로 만듦, 비공개).
+
+## 2회차 (2026-11-27) — BLOCKED, planHash `cced42cf847870d1d8980372db42eee59ee728536700d086409c77d58e41665a` (spec 2판)
+
+| 지적 | 처리 | 이유와 반영 |
+|---|---|---|
+| DF-R2-01 (차단) 원래 message 레코드가 없는 msg_id에 삭제 레코드만 있어도 기대값 함수가 삭제로 인정한다(seq 1609 재현에서 글 묶음째 승인 뒤 새 삭제로 분류됨) | 수용 | 맞다. `deleted_at`이 `thread_of`(원래 글 존재)를 확인하지 않았다. 반영: spec 2절 "지워진 글"을 "원래 `message` 레코드가 있고 삭제 레코드도 있는 글"로 좁혔다. 삭제 레코드만 있는 id는 살아 있는 것으로 보고 그 글 묶음을 지우지 않는다(AC-13에도 명시). 스크립트도 원래 글이 없으면 삭제로 보지 않는다. 같은 재현(`ghost` 대응 줄 + seq 999999 삭제 레코드)을 다시 돌려 `remove_posts`·`remove_messages`·`since_seq` 어디에도 그 글 묶음이 없음을 확인했다. 시험은 AT-DF-13c(문 코드·스크립트 모두). 실제 사본(seq 1608)의 결과는 승인 기준 목록과 같다(56·16·26, 차이 0) |
+| DF-R2-02 (차단) AC-13b가 default·reply 밖의 글 종류를 모두 시스템 알림으로 보고 무시한다 | 수용 | 맞다. 알 수 없는 종류를 무시하면 지우면 안 될 글 묶음을 지울 수 있다. 반영: 글 종류를 셋으로 나눴다. 일반 글(`default`·`reply`), 무시해도 되는 시스템 알림 네 종류(`recipient_add`·`recipient_remove`·`channel_name_change`·`pins_add`), 그 밖의 모든 종류(알 수 없는 종류 포함)인 미분류. 미분류가 하나라도 있으면 글 묶음째 지우지 않고 지워진 문 글만 지운다(`kept_posts`). 시험은 AT-DF-13b (d)(목록 밖 종류·알 수 없는 정수 종류 → 남김)와 (e)(허용 네 종류 중 둘 → 지움) |
+
+바뀐 파일: spec.md(3판: 2절 지워진 글, AC-13, AC-13b), tests/acceptance/HEJO-DISCORD-FOLLOW.md(3판: AT-DF-13b (d)(e), AT-DF-13c), tests/acceptance/discord_follow_expect.py(원래 글 확인), handoff.md(0·2·8). 운영 저장소 `approved-snapshot.json`은 바꾸지 않았다(새 규칙으로 다시 계산해도 같음).

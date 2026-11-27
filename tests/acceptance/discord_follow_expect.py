@@ -7,8 +7,9 @@ Definitions follow spec.md section 2:
 - mapped messages of post P: sent.jsonl lines of the current tag with post == P,
   plus journal owner messages whose client_msg_id is discord:{tag}:{ch}:P:{id}.
 - deleted message: a message delete record (scope != thread) for that msg_id, or a
-  thread delete record (scope == thread) for its thread. Room deletion alone and
-  msg_ids missing from the journal do not count.
+  thread delete record (scope == thread) for its thread, and only when the journal
+  also has the original message row. Room deletion alone, msg_ids missing from the
+  journal, and delete records without a message row do not count (the post is kept).
 
 Units: remove_posts are Discord post ids. remove_messages maps each remaining post
 to the Discord message ids (sent.jsonl `dc`) the door must delete; every sent.jsonl
@@ -75,6 +76,9 @@ def expected(root, approved_seq=None):
         raise InputError('missing field') from None
 
     def deleted_at(msg_id):
+        # A delete record without the original message row is not proof of deletion (spec 2).
+        if msg_id not in thread_of:
+            return None
         seqs = [s for s in (delete_seq.get(msg_id), thread_seq.get(thread_of.get(msg_id))) if s is not None]
         return min(seqs) if seqs else None
 
