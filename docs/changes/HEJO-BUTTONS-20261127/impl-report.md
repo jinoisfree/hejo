@@ -74,3 +74,20 @@ Hermes 소스를 읽어 확인했다. `resolve_gateway_approval`의 0은 해결�
 | 게이트웨이 전달 통합 시험 | 종료 0 | `revision8-delivery.log` |
 | 변이 검사 | 시험 프로세스에서 두 처리 함수만 수정 전 버전으로 바꾸자 즉시·지연 고침과 삭제 후 알림·상태·방송 실패 시험 5개가 실패했다. 삭제 기록 실패 시험 1개는 통과했다. | `revision8-mutation.log` |
 | 기존 앱 회귀 시험 | 전체 스크립트의 기존 pytest 실패 뒤 별도로 `bash app/scripts/test.sh`를 실행해 종료 0을 확인했다. | `r8-app.log` |
+
+## TASK-02 디스코드 문 자체 시험
+
+공개 브랜치 `hejo-buttons-public-20261127`의 기준은 `1ecbc94d6050e7e7eea31f41e40a46e9bea2e6c2`다. `gate/discord.py`와 새 `tests/acceptance/test_discord_buttons.py`에 미커밋 변경이 있다. 현재 파일별 SHA-256은 공개 worktree의 `.build/buttons/task02-files.sha256`에 있다.
+
+문 이력에서 기다림 질문을 골라 마지막 본문 통에 버튼을 그리고, 답과 삭제가 기록되면 FOLLOW 경로로 그 질문을 다시 고친다. 새 수신기는 짝을 확인한 뒤 기존 누름·취소 처리기를 호출한다. 의견 모달 제출에서도 짝을 다시 확인한다. UI를 지원하지 않는 전송 환경은 기존 글 안내 경로를 사용한다.
+
+**부분 구현.** 디스코드에서 보낸 승인과 의견이 결과 줄에 모두 `hejo에서`로 나온다. `gate/adapter.py`의 `click`은 요청 출처를 받지 않고 두 경로에 같은 방식으로 답과 임의의 클라이언트 ID를 기록한다. `click_ack`를 받을 때는 답이 이미 기록·전달된 뒤다. 제안은 공용 누름의 내부 호출 인자로 출처를 받아 답의 비공개 메타데이터에 함께 기록하는 것이다. 이 변경을 하려면 인계서 9번 TASK-02에 `gate/adapter.py`를 포함해야 한다. 다음 검토에서는 문 재시작 뒤 출처 보존과 공개 앱 요청에서 출처를 지정할 수 없는지도 확인한다.
+
+| 검사 | 결과 | 공개 worktree의 로그 (`.build/buttons/`) |
+|---|---|---|
+| AT-HB-20~27 | 5 통과, 2 실패. 디스코드 승인·의견의 출처 표시가 다르다. 디스코드 취소는 답 삭제와 버튼 복귀까지 확인했다. | `task02-acceptance.log` |
+| 기존 디스코드·섹션·FOLLOW | 117 통과. 기존 디스코드 시험 파일의 바이트 변경 없음. | `task02-regression.log` |
+| 전체 문·수락 시험 | 703 통과, 3 실패. 착수 기준과 같은 추적 소스 검사 실패 1건과 새 출처 표시 실패 2건. | `task02-full-final.log`, `task02-comparison.log` |
+| 개인값 검사·게이트웨이 전달 | 격리 홈에서 각각 종료 0 | `task02-private.log`, `task02-delivery.log` |
+| 실제 SDK 오프라인 검사 | discord.py 2.7.1로 View·Modal 생성과 버튼 직렬화 통과. 실제 디스코드 서버 적용 검증은 TASK-06에 남아 있다. | `task02-sdk.log` |
+| 앱 회귀 | 앱 스크립트는 pytest 임시 경로가 사라져 종료 1. 새 임시 경로로 49행부터 끝까지 재실행해 21개 시험과 후속 검사를 통과했다(종료 0). | `task02-app.log`, `task02-app-tail.log` |

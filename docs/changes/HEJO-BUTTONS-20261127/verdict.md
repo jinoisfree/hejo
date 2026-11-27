@@ -212,3 +212,19 @@
 - **TASK-01 완료**(공개 문, AT-HB-01~16과 05b·10b·10c·11b·11c·12b·14b). 남은 한계 TK2-02(Hermes slash 해결기 반환값)는 범위 밖으로 기록돼 있다.
 - 다음: TASK-02(디스코드 문, 같은 공개 worktree).
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료(작업 전체), condition 교차 모델.
+
+## 10회차 (2026-11-28) — 부분 완료(TASK-02 미커밋, 출처 표시 2건 실패)
+
+- 대상: 공개 worktree 미커밋 변경 `gate/discord.py`(+268/−31)와 새 `tests/acceptance/test_discord_buttons.py`. 기준 `1ecbc94`. 구현 담당은 시험 2건 실패 때문에 커밋을 보류했다(올바른 판단).
+- 확인: `task02-comparison.log`에서 새 실패 2건은 모두 `test_discord_buttons`(AT-HB-21·22 디스코드 출처, AT-HB-23 모달 의견)이고, 나머지는 기준과 같다. 기존 디스코드·섹션·FOLLOW 117 통과, `test_discord.py` 바이트 변경 없음(AT-DK-22), scan·delivery 0, discord.py 2.7.1 오프라인 View·Modal 검사 통과. `discord.py` 903행은 `_meta.undo.source == 'discord'`를 읽지만, `adapter.click`이 그 값을 기록하지 않아 언제나 "hejo에서"가 나온다.
+- 원인 분류: 계획 범위 누락. 명세 4.6은 "문 `click`(디스코드 출처 표시)"라고 했지만, 출처를 어디에 기록하는지와 handoff TASK-02의 파일 범위(`adapter.py`)를 정하지 않았다.
+- 결정(4.6 보충, 계약 변경 아님): 출처는 문 내부 호출 인자로만 넘기고 답 글의 비공개 `_meta.undo.source`에 기록한다. wire 프레임에는 출처 필드가 없어 앱이 지정할 수 없다. handoff TASK-02 범위에 `gate/adapter.py`(이 인자 하나)를 넣었다.
+- 설계 적합성(4.2): 미커밋 diff는 판정을 보류한다(수정 뒤 커밋본으로 판정한다). 구현 담당 보고 기준으로 문 이력의 기다림 판정을 쓰고 FOLLOW 고침 경로를 재사용하므로 방향은 맞다.
+
+### 수정 계획
+1. `gate/adapter.py` `click(frame, conn, *, origin=None)`(이름은 구현 재량): 문 내부 호출만 쓰고 `_meta.undo.source`에 기록한다(`None`이면 기록하지 않음 = hejo). 다시 보내기·취소 경로는 그대로 둔다.
+2. `gate/discord.py`: 버튼·모달 처리에서 그 인자로 `discord`를 넘긴다.
+3. 시험: AT-HB-21·22·23 통과. 추가로 (가) 문 재시작 뒤에도 결과 줄이 "디스코드에서" (나) 앱 wire `click`에 `origin`/`source` 필드를 넣으면 규격 거부(`invalid_frame`)되고 출처가 기록되지 않음.
+4. 전체 시험(기준 비교), scan, delivery를 다시 돌리고 TASK-02를 `git commit --only`로 커밋한다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
