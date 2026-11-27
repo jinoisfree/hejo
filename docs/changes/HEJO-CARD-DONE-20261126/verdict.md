@@ -104,3 +104,9 @@ REQ-CD-07의 "직접 눌렀는데 안 사라짐"은 하네스로 재현되지 �
   - JUMP-ONCE 수락 시험 36개 통과(`merge-jump-acceptance.log`), 기록 회귀 84개 통과(`merge-jump-regression.log`).
   - Python: 592 통과, 실패 2(착수와 같음).
 - 판정: **완료 유지**. 푸시 대상은 `ac232c8`이다.
+
+## 6회 — 원격 반영 확인
+
+- 사장이 공개 worktree에서 `ac232c8` → `github` `main`을 직접 fast-forward로 푸시했다(`5900956..ac232c8`). 호스트 검사가 개발 `main` 기준이라 공개 이력 대상을 통과시키지 못했기 때문이다.
+- 확인: `git ls-remote github refs/heads/main` = `ac232c8f77e8eb9c2a0e372e7e71e6c93a0ca6ff`, `merge-base --is-ancestor ac232c8 github/main` 참.
+- 최종: **완료**(교차 모델). 설치 앱 반영은 별도 릴리스 작업이다.
