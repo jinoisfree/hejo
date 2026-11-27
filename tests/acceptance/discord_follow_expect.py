@@ -1,9 +1,8 @@
 """HEJO-DISCORD-FOLLOW AC-18 expected values, computed independently of gate/discord.py.
 
 Reads a copy of the shared hejo folder (journal/*.jsonl, discord/sent.jsonl,
-discord/channels.json) and prints, as JSON, the Discord posts the startup
-reconcile must delete and the door-sent message ids it must remove from posts
-that stay. Definitions follow spec.md section 2:
+discord/channels.json) and prints, as JSON, what the startup reconcile must delete.
+Definitions follow spec.md section 2:
 
 - mapped messages of post P: sent.jsonl lines of the current tag with post == P,
   plus journal owner messages whose client_msg_id is discord:{tag}:{ch}:P:{id}.
@@ -11,8 +10,16 @@ that stay. Definitions follow spec.md section 2:
   thread delete record (scope == thread) for its thread. Room deletion alone and
   msg_ids missing from the journal do not count.
 
-Usage: python3 discord_follow_expect.py <copied shared/hejo folder>
-Output never goes to logs; keep it in the private ops folder.
+Units: remove_posts are Discord post ids. remove_messages maps each remaining post
+to the Discord message ids (sent.jsonl `dc`) the door must delete; every sent.jsonl
+line of a deleted msg_id counts, text chunks and file messages alike.
+
+Any unreadable line or missing field is an input error: the script exits 2 and
+prints nothing, because a skipped line could hide a live message (spec AC-18).
+`since_seq` lists items whose deciding delete record is newer than a given seq.
+
+Usage: python3 -I discord_follow_expect.py <copied shared/hejo folder> [approved_seq]
+Output contains real ids; keep it in the private ops folder only.
 """
 import json
 import sys
@@ -20,47 +27,88 @@ from collections import defaultdict
 from pathlib import Path
 
 
-def expected(root):
-    root = Path(root)
-    rows = []
-    for path in sorted((root / 'journal').glob('*.jsonl')):
-        for line in path.read_text().splitlines():
-            if line.strip():
-                try:
-                    rows.append(json.loads(line))
-                except ValueError:
-                    pass
-    tag = json.loads((root / 'discord' / 'channels.json').read_text())['tag']
-    deleted_messages = {r['msg_id'] for r in rows if r.get('type') == 'delete' and r.get('scope') != 'thread'}
-    deleted_threads = {(r['room'], r['thread']) for r in rows if r.get('type') == 'delete' and r.get('scope') == 'thread'}
-    thread_of = {r['msg_id']: (r.get('room', r['employee']), r['thread']) for r in rows if r.get('type') == 'message'}
+class InputError(Exception):
+    pass
 
-    def deleted(msg_id):
-        return msg_id in deleted_messages or thread_of.get(msg_id) in deleted_threads
 
-    door, owner = defaultdict(set), defaultdict(set)
-    for line in (root / 'discord' / 'sent.jsonl').read_text().splitlines():
+def lines(path):
+    result = []
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.strip():
+            continue
         try:
             row = json.loads(line)
         except ValueError:
-            continue
-        if row.get('tag') == tag:
-            door[row['post']].add(row['msg_id'])
-    for r in rows:
-        parts = r.get('client_msg_id', '').split(':') if r.get('type') == 'message' else []
-        if len(parts) == 5 and parts[:2] == ['discord', tag]:
-            owner[parts[3]].add(r['msg_id'])
+            raise InputError(f'{path.name}:{number}') from None
+        if not isinstance(row, dict):
+            raise InputError(f'{path.name}:{number}')
+        result.append(row)
+    return result
+
+
+def expected(root, approved_seq=None):
+    root = Path(root)
+    rows = [row for path in sorted((root / 'journal').glob('*.jsonl')) for row in lines(path)]
+    tag = json.loads((root / 'discord' / 'channels.json').read_text())['tag']
+    try:
+        delete_seq = {}
+        thread_seq = {}
+        thread_of = {}
+        for r in rows:
+            if r['type'] == 'delete' and r.get('scope') == 'thread':
+                thread_seq.setdefault((r['room'], r['thread']), r['seq'])
+            elif r['type'] == 'delete':
+                delete_seq.setdefault(r['msg_id'], r['seq'])
+            elif r['type'] == 'message':
+                thread_of[r['msg_id']] = (r.get('room', r['employee']), r['thread'])
+        sent = [r for r in lines(root / 'discord' / 'sent.jsonl')]
+        door, door_dc, owner = defaultdict(set), defaultdict(list), defaultdict(set)
+        for r in sent:
+            if r['tag'] == tag:
+                door[r['post']].add(r['msg_id'])
+                door_dc[(r['post'], r['msg_id'])].append(r['dc'])
+        for r in rows:
+            parts = r.get('client_msg_id', '').split(':') if r['type'] == 'message' else []
+            if len(parts) == 5 and parts[:2] == ['discord', tag]:
+                owner[parts[3]].add(r['msg_id'])
+    except (KeyError, TypeError):
+        raise InputError('missing field') from None
+
+    def deleted_at(msg_id):
+        seqs = [s for s in (delete_seq.get(msg_id), thread_seq.get(thread_of.get(msg_id))) if s is not None]
+        return min(seqs) if seqs else None
+
     posts = set(door) | set(owner)
-    remove_posts = sorted(p for p in posts if all(deleted(m) for m in door[p] | owner[p]))
-    remove_messages = {p: sorted(m for m in door[p] if deleted(m))
-                       for p in sorted(posts) if p not in remove_posts and any(deleted(m) for m in door[p])}
-    return {'through_seq': max((r.get('seq', 0) for r in rows), default=0),
-            'remove_posts': remove_posts, 'remove_messages': remove_messages,
-            'counts': {'posts': len(posts), 'remove_posts': len(remove_posts),
-                       'partial_posts': len(remove_messages),
-                       'remove_message_ids': sum(len(v) for v in remove_messages.values())}}
+    remove_posts = sorted(p for p in posts if all(deleted_at(m) is not None for m in door[p] | owner[p]))
+    remove_messages = {}
+    for p in sorted(posts):
+        if p in remove_posts:
+            continue
+        ids = sorted(dc for m in door[p] if deleted_at(m) is not None for dc in door_dc[(p, m)])
+        if ids:
+            remove_messages[p] = ids
+    result = {'through_seq': max((r.get('seq', 0) for r in rows), default=0),
+              'remove_posts': remove_posts, 'remove_messages': remove_messages,
+              'counts': {'posts': len(posts), 'remove_posts': len(remove_posts),
+                         'partial_posts': len(remove_messages),
+                         'remove_message_ids': sum(len(v) for v in remove_messages.values()),
+                         'remove_hejo_messages': sum(1 for p in remove_messages for m in door[p]
+                                                     if deleted_at(m) is not None)}}
+    if approved_seq is not None:
+        # A post or message becomes a target after the approval only through a newer delete record.
+        result['since_seq'] = {
+            'posts': [p for p in remove_posts
+                      if max(deleted_at(m) for m in door[p] | owner[p]) > approved_seq],
+            'messages': {p: [dc for m in door[p] if (deleted_at(m) or 0) > approved_seq for dc in door_dc[(p, m)]]
+                         for p in remove_messages}}
+    return result
 
 
 if __name__ == '__main__':
-    json.dump(expected(sys.argv[1]), sys.stdout, ensure_ascii=False, indent=1)
+    try:
+        value = expected(sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else None)
+    except (InputError, OSError, ValueError) as exc:
+        print(f'input_error {exc}', file=sys.stderr)
+        sys.exit(2)
+    json.dump(value, sys.stdout, ensure_ascii=False, indent=1)
     print()
