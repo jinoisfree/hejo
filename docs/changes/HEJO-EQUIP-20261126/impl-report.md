@@ -26,3 +26,29 @@
 수집 직후의 확인 절차가 처음에는 plugin-store에 이번 경로만 변경된다고 잘못 가정해 종료 1이었다. 이번 파일 9개가 전부 수집됐고 다른 작업의 미러 2개가 추가로 모였음을 확인했다. 승인된 커밋 목록을 기준으로 후속 검사를 바로잡아 수집과 실행본 교체를 반복하지 않고 커밋했다. 다른 두 미러는 운영 작업 트리에 남겼다.
 
 최종 카탈로그 SHA-256은 `1be55036d01ca11e6e49f230b1f262e40cc3e8987d5185cb81411f613c532521`, 생성기 SHA-256은 `a7bd241c35254fa0aab4c0eda4509c9cf9d380b9030d4a04204c8cf03d5c974f`, 검사기 SHA-256은 `369d70c8c16826b927f10d81195403aaa27a27f22e8e54d046d29c9adbd2cd3f`다. 실행본 9개 최종 해시와 검증 근거는 `verified-application.json`에 있다. 실제 등록 증거 수준은 3이다. 1단계 독립 검토와 그 뒤 단계는 남아 있다.
+
+## TASK-02 · 2단계 착수 및 보류
+
+작업 트리 `hermes-hejo-jino-equip2-20261127`의 기준은 운영 저장소 `9e208f776110865caaf5f8db860b20545a850ded`다. 적용 전에 설계와 수락 시험의 권한 판정이 충돌해 제품 코드와 운영 이관은 보류했다.
+
+### 차단 근거
+
+- `spec-stage2.md:26`의 AC-07은 옛 `roles` 키가 있는 항목의 출입증을 비우도록 한다. `tests/acceptance/HEJO-EQUIP.md:19`의 AT-EQ-07 (다)는 `roles`와 `access`가 함께 있을 때 `access`를 사용하도록 한다.
+- 예를 들어 한 항목에 `roles: [personal]`과 `access: [work]`가 있으면, 명세대로는 `has_role(profile, 'work')`가 거짓이고 수락 시험대로는 참이다. 양쪽 모두 `airport-check`의 실패를 요구하지만, 검사 전이나 이후에 그 항목으로 도구 권한이 실제 열리는지가 달라진다.
+- 검토 요청은 혼합 항목의 런타임 기대값을 한 가지로 확정하는 것이다. 폐쇄 기본값을 유지한다면 AT-EQ-07 (다)에 출입증 0을 명시한다. 반대 선택이라면 AC-07의 폐쇄 조건을 옛 키만 있는 경우로 좁히고 혼합 항목의 예외를 명시한다. 결정 이후 등록 경계와 검사를 함께 구현한다.
+
+### 준비 결과
+
+- 명세의 `team_registry.py`·`owner/team.yaml`·`owner/policy.yaml` 세 기준 SHA-256은 실행본과 작업 트리에서 모두 일치했다. 운영 저장소 plugin-store 미커밋 변경은 0이었다.
+- `app_connect.py:418–426,448`은 기존 직원 dict에서 `apps`만 갱신하고 같은 명부 전체를 직렬화한다. 새 키 `access`는 그 경로에서 보존된다.
+- V-1의 1단계 카탈로그 회귀 시험을 작업 트리의 `hermes/plugin-store/team-kit/tests/test_pack_selection.py`에 옮겼다. 5개 시험이 통과했다. 운영 실행본과 운영 main에는 아직 반영하지 않았다.
+- AT-EQ-10 이관 전 탐침을 실제 활성 게이트웨이 환경과 실행본에서 새 프로세스로 실행했다. 직원 6개와 칸 질문 8개에 대해 7개 질의, 기본 담당, 앱 등록 결과를 9개 구획으로 기록했다. 개인별 응답 원문 대신 비교용 HMAC만 보관한다. 같은 명부와 실행본 해시가 유지되면 후속 실행에서 이 기준을 다시 쓸 수 있다.
+
+| 검증 | 실제 결과 | 증거 |
+|---|---|---|
+| 기준 해시 읽기 전용 대조 | 종료 0, 실행본과 작업 트리 3개 일치 | `.build/equip2/pinned-inputs.json` |
+| 활성 Python 환경 재확인 및 `registry-probe.py before` | 종료 0, AT-EQ-10 이관 전 기준 생성. 이관 후 대조는 미실행 | `.build/equip2/registry-before.json`, `registry-before.exit` |
+| 격리 `pytest tests/test_pack_selection.py` | 종료 0, 5개 통과 | `.build/equip2/stage1-v1.log`, `stage1-v1.exit` |
+| 작업 트리 `git diff --check` | 종료 0 | 변경 파일은 V-1 시험 1개 |
+
+운영 명부·지시서, 조립기, 등록 필터와 게이트웨이는 초기 상태다. 재시작·수집·운영 커밋은 미실행이다. AT-EQ-07 판정 정합화 뒤 V-1 변경과 이관 전 기준을 이어 쓴다.

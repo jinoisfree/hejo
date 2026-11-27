@@ -16,7 +16,7 @@
 
 | 시험 | AC | 입력 | 합격 기준 |
 |---|---|---|---|
-| AT-EQ-07 | AC-07 | 가짜 명부 (가) `access: [work]` (나) `roles: [work]`만 (다) 둘 다 | (가) `has_role(x,'work')` 참 (나) 출입증 0, 경고 1회, airport-check 실패 (다) `access`만 쓰고 airport-check 실패 |
+| AT-EQ-07 | AC-07 | 가짜 명부 (가) `access: [work]` (나) `roles: [work]`만 (다) 둘 다 | (가) `has_role(x,'work')` 참 (나) 출입증 0, 경고 1회, airport-check 실패 (다) 출입증 0(옛 키가 남은 항목은 `access`가 있어도 닫힘), 경고 1회, airport-check 실패 |
 | AT-EQ-08 | AC-08 | 가짜 지시서 `routing.default_responder` = 명부 직원 / 없음 / 명부에 없는 id | 첫째는 그 직원이 기본 담당. 나머지는 기존 대체 순서(default → 첫 직원) |
 | AT-EQ-09 | AC-09 | 1절 2·3의 파일 목록 검색 | 명부 `roles`를 직접 읽는 줄 0(남은 줄은 근거 목록) |
 | AT-EQ-10 | AC-10 | 이관 전후 실행본 새 프로세스 탐침(직원 × 칸 이름 × 함수 7개 + `default_responder` + `app_registry`) | 결과 JSON 동일 |

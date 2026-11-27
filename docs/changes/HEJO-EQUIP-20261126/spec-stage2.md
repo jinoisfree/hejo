@@ -1,6 +1,6 @@
 # HEJO-EQUIP 2단계 명세: 명부의 직책을 출입증으로
 
-- 상태: 1판 · 2026-11-27 · 근거 [design.md 2판](design.md) 6절 2단계, [ADR-0001](../../decisions/ADR-0001-staff-access-pass.md), 사용자 위임([tasks.md](tasks.md))
+- 상태: 1.1판(AC-07 혼합 항목 판정 정합화) · 2026-11-27 · 근거 [design.md 2판](design.md) 6절 2단계, [ADR-0001](../../decisions/ADR-0001-staff-access-pass.md), 사용자 위임([tasks.md](tasks.md))
 - 작업 유형: 동작 보존 리팩토링(저장 형식 변경) · 위험도: 고위험(권한 판정의 입력, 사장 칸 이관) · 운영 모드: 교차 모델
 - 기준: 운영 저장소 `9e208f776110865caaf5f8db860b20545a850ded`, 실행본 `team_registry.py` `42b7cef63ac0afe3ca622be4d6202fac6286c296ad35d982713095593a8dee60`, `owner/team.yaml` `09a0ba0f1bc500e19e7e8a26f8c72bffb6b14ab40a61470c52eacc8f882d1a21`, `owner/policy.yaml` `9f2d4faac2d8f9b16eb406cf56144a470836d1e13b8bc6dcb455a8f9e23e1909`
 
@@ -23,7 +23,7 @@
 
 ## 2. 요구와 수락 기준
 ### REQ-EQ-02 명부는 출입증만 담고, 모든 읽기는 한 곳을 거친다
-- AC-07 `team_registry`는 직원별 `access`를 읽는다. 옛 `roles` 키가 있는 항목은 출입증이 없는 것으로 본다(닫힘 실패). 경고를 한 번 남기고, `airport-check`가 실패한다.
+- AC-07 `team_registry`는 직원별 `access`를 읽는다. 옛 `roles` 키가 있는 항목은 출입증이 없는 것으로 본다(닫힘 실패). `access`가 함께 있어도 같다(혼합 항목도 출입증 0. 1회 정합화, TASK-02 보류 보고 반영). 경고를 한 번 남기고, `airport-check`가 실패한다.
 - AC-08 기본 담당은 지시서 `routing.default_responder`에서 읽는다. 기존 질문 `has_role(x,'responder')`·`first_with('responder')` 같은 답은 이 값으로 같게 낸다. 값이 없거나 명부에 없는 id면 기존 `default_responder`의 대체 순서(default → 첫 직원)를 그대로 따른다.
 - AC-09 1절 2·3의 직접 읽기·쓰기 곳이 모두 `team_registry`(읽기)나 `access`(쓰기)를 쓴다. 검색 `grep -rn "roles" <명부를 읽는 코드>`의 남은 줄은 근거와 함께 impl-report에 목록으로 남긴다(칸 이름 상수 `ROLES` 이름 정리는 4단계로 미룸).
 - AC-10(동작 보존, 핵심) 모든 직원 × 모든 칸 이름(+responder)에 대해 `has_role`·`first_with`·`agents_with`·`roles_of`·`home_of_role`·`home_has_role`·`role_hint`, `owner_contract.default_responder`, `app_registry`의 직원별 결과가 이관 전후 같다. 실행본 기준 새 프로세스 탐침으로 비교한다.

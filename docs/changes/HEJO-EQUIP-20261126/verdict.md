@@ -12,3 +12,10 @@
 5. 지적
    - V-1(비차단): AT-EQ-01 새 시험(`tests/test_pack_selection.py`의 `test_generated_catalog_uses_every_declaration_and_ignores_stale_output`)이 작업 트리 커밋에만 있고 실행본·운영 저장소에는 없다. 처분: 2단계 TASK-02의 첫 단계로 실행본에 반영한다(handoff-stage2 9번).
 6. 미검증 범위: 없음(1단계 범위).
+
+---
+
+## 2단계 TASK-02 착수 보류 처리 (2026-11-27)
+- 구현 담당 지적: spec-stage2 AC-07(옛 키 있으면 출입증 0)과 AT-EQ-07 (다)(혼합이면 `access` 사용)가 충돌한다. 확인 결과 맞다. 원인은 수락 시험 오류다(계획 담당 작성).
+- 처분: 닫힘 쪽으로 정합화했다. `roles` 키가 남은 항목은 `access`가 있어도 출입증 0이고, 경고와 airport-check 실패를 낸다(spec 1.1판, 시험 명세 수정). 권한 판정 입력은 모호하면 닫는 쪽이 원칙(공통 4절 고위험)이다.
+- 구현 담당의 준비 결과(기준 해시 3개 일치, AT-EQ-10 이관 전 탐침, V-1 시험 작업 트리 반영, `app_connect`의 `access` 보존 확인)는 그대로 이어 쓴다.
