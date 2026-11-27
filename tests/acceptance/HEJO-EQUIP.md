@@ -11,3 +11,16 @@
 | AT-EQ-04 | AC-04 | 7개 `pack.yaml` | 각 `tools` = 기준 목록표의 같은 팩 `tools`(순서 포함) |
 | AT-EQ-05 | AC-05 | (가) 그대로 (나) `pack.yaml` 하나에서 도구 하나 삭제한 사본 (다) 목록표를 손으로 고친 사본 | (가) 검사 통과 (나)(다) 검사 실패 |
 | AT-EQ-06 | AC-06 | 적용 전후 6개 직원 등록 덤프, team-kit 전체 시험 기준·후보 | 덤프 동일. 후보에만 있는 실패 노드 0 |
+
+## 2단계
+
+| 시험 | AC | 입력 | 합격 기준 |
+|---|---|---|---|
+| AT-EQ-07 | AC-07 | 가짜 명부 (가) `access: [work]` (나) `roles: [work]`만 (다) 둘 다 | (가) `has_role(x,'work')` 참 (나) 출입증 0, 경고 1회, airport-check 실패 (다) `access`만 쓰고 airport-check 실패 |
+| AT-EQ-08 | AC-08 | 가짜 지시서 `routing.default_responder` = 명부 직원 / 없음 / 명부에 없는 id | 첫째는 그 직원이 기본 담당. 나머지는 기존 대체 순서(default → 첫 직원) |
+| AT-EQ-09 | AC-09 | 1절 2·3의 파일 목록 검색 | 명부 `roles`를 직접 읽는 줄 0(남은 줄은 근거 목록) |
+| AT-EQ-10 | AC-10 | 이관 전후 실행본 새 프로세스 탐침(직원 × 칸 이름 × 함수 7개 + `default_responder` + `app_registry`) | 결과 JSON 동일 |
+| AT-EQ-11 | AC-11 | 등록 덤프 6개, 조립기 3개 `--check` | 덤프 동일, 조립 차이 0 |
+| AT-EQ-12 | AC-12 | 기준·후보 team-kit·team-delegation 전체 | 후보에만 있는 실패 노드 0, AT-EQ-07 새 시험 포함 |
+| AT-EQ-13 | AC-13 | `make-starter --target hermes-hejo-p --check` | 종료 0, 생성 틀의 명부에 `roles` 없음 |
+| AT-EQ-14 | AC-14 | 운영 명부·지시서 이관 전후(파싱 비교, 내용 출력 없음), 재시작 전후 로그 | `roles` 0개, `access` 값 = 기존 roles − responder, 기본 담당 id 동일, 연결 수 동일, 기준 밖 새 오류 0 |
