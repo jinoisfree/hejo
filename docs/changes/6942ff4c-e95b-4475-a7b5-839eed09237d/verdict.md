@@ -53,3 +53,10 @@
 4. **현재 명세 반영:** `docs/spec/current/staff-access.md`에 대화별 도구 범위 원본 한 줄과 도구 검색·실행 검사 규칙 두 줄을 넣었다.
 5. **정리:** 롤백 보관본 임시 폴더를 지웠다.
 6. **남은 것:** 푸시 승인. 지적 V-3(`project_consult` 안내 목록 미축소)은 기술 부채로 남는다.
+
+### 재판정 보충: 원래 스레드 관측 (2026-11-27)
+- 재판정 2절은 13:36 새 스레드 세션을 근거로 들었다. 원래 12:18 스레드에도 13:32:47 "다시해" 턴이 있었고, 이 턴도 같은 합격 조건을 충족한다.
+  - 경로: `tool_describe(personal_work_bundle, calendar_direct_lookup)` + `skill_view` → `tool_describe(calendar_direct_mutation)` + `tool_call(calendar_direct_lookup)` → `tool_call(calendar_direct_mutation)`.
+  - 결과: create, ok, `mutation_calls` 1, approved.
+  - 응답 시간 32.5초, 모델 호출 4회.
+- 판정(완료)은 바뀌지 않는다. 근거 세션을 이 턴으로 바로잡는다.
