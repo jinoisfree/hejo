@@ -1,6 +1,6 @@
 # HEJO-DISCORD-FOLLOW 수락 시험
 
-- 3판(spec 3판과 짝, 계획 검증 1회차 DF-R1-01~03, 2회차 DF-R2-01·02 반영) · 상태: 명세 확정 / 코드: 기대값 스크립트 `tests/acceptance/discord_follow_expect.py`만 작성(나머지는 구현 담당이 `tests/acceptance/test_discord_follow.py`로 옮김, 기대값 소유는 기획설계) / 실행: 기대값 스크립트만 서버 사본으로 실행(seq 1608, 글 묶음 56 · 남는 16개 글 묶음의 디스코드 글 26, 깨진 줄 넣은 사본은 종료 2) / 독립 검토: 계획 검증 3회차 APPROVED
+- 4판(spec 4판과 짝, 계획 검증 1회차 DF-R1-01~03, 2회차 DF-R2-01·02, 구현 보고 DF-IMPL-01 반영) · 상태: 명세 확정 / 코드: 기대값 스크립트 `tests/acceptance/discord_follow_expect.py`만 작성(나머지는 구현 담당이 `tests/acceptance/test_discord_follow.py`로 옮김, 기대값 소유는 기획설계) / 실행: 기대값 스크립트만 서버 사본으로 실행(seq 1608, 글 묶음 56 · 남는 16개 글 묶음의 디스코드 글 26, 깨진 줄 넣은 사본은 종료 2) / 독립 검토: 계획 검증 3회차 APPROVED
 - 하네스: `tests/acceptance/test_discord.py`의 가짜 `Native`·`Guild`·`Channel`·`Hook`과 `pair`·`activate`·`settled` 도우미를 쓴다. 구현 담당이 가짜에 글 묶음(이름·`archived`·`auto_archive_duration`·`edit`·`delete`), 웹후크 `edit_message`·`delete_message`·`fetch_message`, "없음"·권한 없음·속도 제한 실패 주입을 더한다. 가짜의 모든 바꾸는 호출은 순서대로 기록한다.
 - 가짜 명부(`alpha`)·가짜 서버 id만 쓴다. 실제 id·본문을 시험 파일에 넣지 않는다.
 - 기준본(`db5a446`)에서는 새 동작이 없으므로 AT-DF-01~20은 실패가 정상이다. 단 **AT-DF-03과 기존 `test_discord.py`·`test_discord_sections.py`는 기준본에서도 통과**해야 한다(착수 때 `.build/discord-follow/baseline.log`).
@@ -13,9 +13,9 @@
 | AT-DF-01 | AC-01·07 | Q(본문 `🔴 A`) 보냄 → 고침(본문 `✅ A`, 버튼 []) → `state closed` | 정착 뒤 호출 순서: edit_message(Q의 dc, 내용 `✅ A`, `선택:` 줄 없음) → 글 묶음 이름 `✅ A` → `archived=True`. 각 1번. send 0번 추가. `sent.jsonl` 줄 수 그대로 |
 | AT-DF-02 | AC-02 | (a) E(`첫`) 보냄 → 같은 스레드 E(`둘째`) 보냄 → 둘째 고침 (b) 사장이 디스코드에서 연 글 묶음(사장 글 기록) → 직원 답 E 보냄 → E 고침 | (a)(b) 모두 edit_message 1번, 이름 바꾸기 0번 |
 | AT-DF-03 | AC-03 | E 기록 → 정착 시간 안에 고침 2번 → 정착 | send 1번(마지막 본문), edit_message 0번. **기준본에서도 통과** |
-| AT-DF-04 | AC-04 | (a) 3000자 E 보냄(본문 통 2개) → 100자로 고침 (b) 100자 E 보냄 → 4500자로 고침(통 3개) (c) 첨부 1개 있는 E 보냄 → 본문만 고침 (d) 같은 본문으로 고침 | (a) 첫 통 edit 1, 둘째 통 delete_message 1 (b) 첫 통 edit 1, 같은 글 묶음에 send 2(`thread`=P), `sent.jsonl` 2줄 늘어남 (c) 본문 통 edit 1, 첨부 통 호출 0 (d) 바꾸는 호출 0 |
+| AT-DF-04 | AC-04 | (a) 3000자 E 보냄(본문 통 2개) → 100자로 고침 (b) 100자 E 보냄 → 4500자로 고침(통 3개) (c) 첨부 1개 있는 E 보냄 → 본문만 고침 (d) 같은 본문으로 고침 (e) `A×2000+B×1000`(통 2) 보냄 → `A×2000`으로 고침 → 문을 다시 만듦(재시작) → `A×2000+C×1000`으로 고침 (f) (e)와 같되 둘째 고침 대신 문이 꺼진 동안 가짜 디스코드에서 둘째 통을 지움 → 재시작 → `A×2000+C×1000`으로 고침 | (a) 첫 통 edit 1, 둘째 통 delete_message 1 (b) 첫 통 edit 1, 같은 글 묶음에 send 2(`thread`=P), `sent.jsonl` 2줄 늘어남 (c) 본문 통 edit 1, 첨부 통 호출 0 (d) 바꾸는 호출 0 (e)(f) 마지막 고침에서 둘 다 같은 호출: 첫 통 edit 0(내용 같음), 같은 글 묶음에 send 1(`C×1000`), `sent.jsonl` 1줄 늘어남, 실패 로그 0 |
 | AT-DF-05 | AC-05·20 | 가짜 이름 바꾸기가 속도 제한(대기 600초 가짜 시계)으로 막힌 동안 같은 스레드에 E 새 글, 다른 방에 E 새 글 → 그 뒤 제목 글을 두 번 더 고침 → 대기 끝 | 두 새 글 send가 대기 끝 전에 일어남. 대기 끝 뒤 이름 바꾸기는 마지막 제목으로 1번만 |
-| AT-DF-06 | AC-06 | 고칠 디스코드 글이 (a) "없음" (b) 권한 없음 | 각각 `discord_update_failed kind=<이름>` 1줄, id·본문 없음, send 0번, 다음 스레드 발신 정상 |
+| AT-DF-06 | AC-06 | (a) 한 통짜리 보낸 글이 가짜 디스코드에서 지워짐(읽기 "없음") → 고침 (b) 고치기 호출이 권한 없음 (c) 읽을 때는 있었는데 고치기 호출이 "없음" | (a) `discord_update_failed kind=NotFound` 1줄, edit 0·send 0 (b)(c) 각각 `discord_update_failed kind=<이름>` 1줄, 그 통을 대신하는 send 0. 모두 id·본문 없음, 다음 스레드 발신 정상 |
 | AT-DF-07 | AC-07·08 | (a) Q 보냄 → O(답) → E(뒤 직원 글) 보냄 (b) Q 보냄만 (c) (a) 글 묶음이 이미 보관됨 | (a) `archived=True` 1번 (b) 보관 호출 0 (c) 보관 호출 0 |
 | AT-DF-08 | AC-08 | Q 보냄 → 가짜가 글 묶음을 자동 보관(archived=True) → `state asked` 기록 | 보관 풀기 호출 0 |
 | AT-DF-09 | AC-09 | (a) 새 방 동기화 (b) 기존 방 채널 `default_auto_archive_duration`=4320 (c) 이미 1440 | (a)(b) 채널 edit(`default_auto_archive_duration=1440`) 1번씩 (c) 0번. 분류·순서 호출은 기존 시험과 같음 |
