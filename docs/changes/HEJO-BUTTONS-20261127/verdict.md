@@ -46,3 +46,28 @@
 3. TASK-01 착수 조건(FOLLOW 공개 반영)은 그대로다.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.
+
+## 2회차 (2026-11-28) — 미완료(조사 확장 완료, 설계 재결정 대기)
+
+- 대상: TASK-04 조사 확장. 같은 확인용 worktree, 기준 `ba3aa47f`. 증거 `.build/buttons/consumers.md`·`consumers-check.py`·`consumers.log`(76줄, 끝 `PASS`). 제품 변경·커밋 없음(`git status --short` 출력 없음, 계획 담당 직접 확인).
+
+### 직접 확인한 것
+| 확인 | 결과 |
+|---|---|
+| 표 범위 | 사전 처리기 10곳 + `read_thread` 사용처 5곳, 행마다 승인·확인·의견·`std:comment`·취소, 처리 전·후 delete 결과가 있다. 1회차 지시 범위와 같다 |
+| 로그 대조 | `deleted-before`: org_review·starter_plugins 결정 0. `visible`/`deleted-after`: org 결정 1·processed `['2']`, starter `public` 유지 → 처리 뒤 delete는 되감지 않는다. `link retract → skip`. `quoted-opinion retract: decision calls [('1','1'),('2','1')]` |
+| 인용 재해석 재현(`consumers-check.py` 161-167, `link_decisions.py` `handle`) | 시험은 취소 글의 인용 라벨을 `'모두 연결'`로 바꿔 넣었다. 버튼 없는 사장 글로 들어가자 `handle`의 자유 글 경로가 묶음 결정을 다시 실행했다. **취소 알림 본문에 원래 답 글자를 인용하면 새 명령이 될 수 있다**는 것이 확인됐다 |
+| 즉시 실행 처리기 | app_results·proposal_decisions·link_decisions·conflict_decisions·report_review는 누름을 바로 실행하고 따로 장부에 남긴다. 답 delete로 되돌아가지 않는다(사장 결정 "이미 한 일은 되돌리지 못함"과 같은 성질) |
+| 영향 없음 | vault_backup_approval·opinion_reply·video_job은 hejo에서 모두 통과. learning_report·paseo_autofix·proposal parent·native_tools 조회는 결정 장부가 없다 |
+
+### 설계 적합성(4.2)
+- 코드 변경 없음. 조사 도구는 추적 제외 `.build/`에만 있다.
+
+### 판정
+- 이번 배정(조사 확장)은 완료다. 작업 전체는 미완료다. 원인 분류는 1회차와 같은 설계 가정 오류다.
+- 조사로 정해진 사실:
+  1. 취소 알림 본문에 답 글자를 인용하면 안 된다(재해석).
+  2. 폴러(org_review·starter_plugins)는 처리 전에 delete되면 취소가 온전히 된다. 처리 뒤면 남는다.
+  3. 즉시 실행 처리기 5곳은 알림을 skip하거나 안내 답을 보내며, 결정은 남는다.
+- 취소 알림을 직원 쪽 자동 처리기에서 어떻게 다룰지는 team-kit 변경 여부에 달려 있다. 이는 범위 확대이므로 사장 결정이 필요하다(remember 제약). 결정을 받은 뒤 spec 5판을 쓰고 계획을 다시 검증받는다.
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.
