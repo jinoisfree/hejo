@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 5판 · 상태: 계획 검증 대기(4판 승인 뒤 TASK-04 조사로 취소 알림 계약 재결정, [verdict.md](verdict.md) 1·2회차) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 6판 · 상태: 계획 검증 대기(5판 계획 검증 5회차 BLOCKED 반영, [plan-review.md](plan-review.md)) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
@@ -190,8 +190,9 @@
 - `retract{answer_id}`: 그 id가 사장 답 글이고, 지워지지 않았고, 지금 ≤ `_meta.undo.until`이면:
   1. `delete` 레코드(사장 글 지우기는 이 경로로만 열린다. `delete_message`의 직원 글 제한은 그대로).
   2. 질문의 `reply_state`가 이 답 뒤에 `answered`가 됐으면 `state{reply_state:"asked"}`.
-  3. 취소 알림 이벤트: 같은 직원·스레드로 `MessageEvent.text` = **고정 문구** `"[답 취소] 사장이 방금 이 질문에 보낸 답을 취소했어요. 그 답으로 시작한 일은 멈추고, 이미 한 일이 있으면 무엇을 했는지 알려 주세요."`. 원래 답의 라벨·의견 글을 본문에 인용하지 않는다(TASK-04: 인용된 글자가 자동 처리기에서 새 명령으로 해석됨, verdict 2회차). `raw_message = {"_hermes_retract": {message_id: 질문 id, answer_id, label}}`. 이 알림은 기록장에 사장 글로 남기지 않는다(질문의 새 답으로 판정되지 않게).
+  3. 취소 알림 이벤트: 같은 직원·스레드로 `MessageEvent.text` = **고정 문구** `"[답 취소] 사장이 방금 이 질문에 보낸 답을 취소했어요. 그 답으로 시작한 일은 멈춰 주세요. 이미 처리된 일은 되돌리지 말고, 무엇이 처리됐는지 사장에게 알려 주세요."`. 원래 답의 라벨·의견 글을 본문에 인용하지 않는다(TASK-04: 인용된 글자가 자동 처리기에서 새 명령으로 해석됨, verdict 2회차). `raw_message = {"_hermes_retract": {message_id: 질문 id, answer_id, label}}`. 이 알림은 기록장에 사장 글로 남기지 않는다(질문의 새 답으로 판정되지 않게).
      - 직원 쪽 계약(team-kit, 4.9): `_hermes_retract`가 있는 이벤트는 모든 `pre_gateway_dispatch` 처리기가 건드리지 않고 통과시켜 직원 대화(LLM 턴)로만 간다. 진행 중 턴은 Hermes 기본(interrupt, 하위 작업·압축 중이면 queue) 그대로다(TASK-04 보고, 본체 읽기).
+     - 원래 답을 사전 처리기가 가져간 스레드(proposal·app_results·link·conflict·report_review·starter·org)에서는 직원 대화가 원래 답을 본 적이 없이 알림만 받는다. 이 경우를 받아들인다(사장 결정 범위). 문구가 "되돌리지 말고 알려 달라"로 제한하므로 롤백 도구를 부르지 않게 한다.
      - 기록장 폴러(org_review·starter_plugins)는 알림을 보지 않는다. 폴링 전에 취소하면 답이 기록장에서 사라져 결정이 생기지 않고(온전한 취소), 폴링 뒤면 결정이 남는다. 즉시 실행 처리기(app_results·proposal_decisions·link_decisions·conflict_decisions·report_review)의 결정도 남는다. 이는 사장 결정("이미 한 일은 되돌리지 못함")의 범위다.
   4. 원래 버튼 예외: Hermes 해결은 되돌릴 수 없고 직원 글의 버튼은 이미 지워졌으므로, 1·3만 하고 질문은 기다림으로 돌아가지 않는다(화면은 지금처럼 직원 글에 고쳐 붙은 결정 문구만 보인다).
 - 같은 질문 동시 누름·취소는 질문 id별 잠금 안에서 처리한다(AC-15).
@@ -230,9 +231,10 @@
 ### 4.9 직원 쪽 공통 검사(team-kit)
 
 - TASK-04 조사(`verdict.md` 2회차): 사장 답의 직원 쪽 소비 경로는 LLM 턴, `pre_gateway_dispatch` 사전 처리기(10곳, 바로 실행하거나 skip), 기록장 폴러다. 처리기 중 link_decisions·conflict_decisions는 취소 알림을 skip하고 안내 답을 보내며, 인용 글을 명령으로 해석했다.
-- 변경: 운영 저장소 `plugin-store`에서 `_hermes_retract`를 알아보는 공통 함수 하나를 둔다(team-kit 공용 라이브러리). `pre_gateway_dispatch` 등록처(team-kit `__init__.py`·`hermes_execution/__init__.py`·`hermes_governance`의 등록 훅, team-delegation 등 `plugin-store` 전체 검색 결과)의 처리 함수 맨 앞에서 그 함수가 참이면 `None`을 돌려준다. 그 밖의 동작은 바꾸지 않는다.
+- 변경: team-kit 공용 라이브러리에 `_hermes_retract`(`raw_message`의 키)를 알아보는 함수 하나를 둔다. **처리 함수 목록**은 운영 저장소 `hermes/` 전체에서 `grep -rn "pre_gateway_dispatch" hermes --include=*.py --include=*.yaml`(시험 폴더 제외)로 찾은 등록 줄을, 실제 경로(realpath) 기준으로 중복을 뺀 **실제 함수** 단위로 적는다. 5판 시점 확인분: team-kit `__init__.py`의 `dispatcher.capture`·org_review·starter_plugins·report_review(`reviews.dispatch`)·`handler.dispatch`·opinion, `hermes_governance` app_results·proposal_decisions(`register()` 안 지역 `hook`이 부르는 공유 `dispatch`), `hermes_execution` link_decisions·conflict_decisions·video_job, team-delegation(선언·등록 확인), 프로필 플러그인 instagram-dm `_human_turn_notes`·`_approval_in_dm_thread`(hejo를 직접 다루고 사장 글을 rewrite함).
+- **통과**의 뜻: 그 처리 함수의 첫 줄에서 `None`을 돌려주고 부수효과(상태 저장·결정 호출·안내 답·메모리에 이벤트 담기·rewrite)가 0이다. 모든 처리 함수가 이렇게 하므로 등록 순서와 무관하다. 지역 `hook`으로 여러 번 등록되는 경우 검사는 공유 함수 맨 앞에 한 번 둔다. 그 밖의 동작은 바꾸지 않는다.
 - 폴러·즉시 실행 결정의 되돌리기는 하지 않는다(사장 결정: 큰 수정 대신 작은 수정).
-- 반영: 운영 저장소 규칙(`./airport-check`, `./sync`)을 따르며, 서버 반영은 TASK-06의 같은 재시작 1회 안에서 한다(재시작 추가 없음).
+- 반영 방향: 운영 저장소의 `hermes/`는 실행 원본 `~/.hermes`를 `./sync`로 **모은 사본**이다(운영 `AGENTS.md` "설정을 고칠 때"). 그래서 TASK-07은 확인용 worktree에서 후보를 만들고 시험·`./airport-check`까지만 한다. 실행 원본 교체는 TASK-06에서 선례(HEJO-REF-PHOTO handoff-task05 (1)~(8)) 절차로 한다: 실행본 파일별 sha256 = TASK-07 기준 → 후보 파일 교체(임시 파일 + 이름 바꾸기) → `hermes-plugin-store --check`(실행 원본 `bin`) → 문 설치와 같은 재시작 1회 → 운영 저장소 main에서 `./sync` → `./airport-check` → `git commit --only <바뀐 미러 경로 + 운영 문서>`.
 
 ### 4.8 대안
 
@@ -246,13 +248,15 @@
 ## 5. 운영 적용
 
 ### 5.1 대상
-- 서버 문 공용 릴리스(현재 HEJO-DISCORD-FOLLOW 적용 결과)를 이 작업 운영 줄 커밋으로 교체. 앱 0.2.11은 사장이 게시·설치(지금 방식).
+- 서버 문 공용 릴리스(현재 HEJO-DISCORD-FOLLOW 적용 결과)를 이 작업 운영 줄 커밋으로 교체.
+- 실행 원본 `~/.hermes`의 team-kit·instagram-dm(그리고 목록에 든 그 밖의 처리 파일)을 TASK-07 후보 파일로 교체(4.9 반영 방향).
+- 앱 0.2.11은 사장이 게시·설치(지금 방식).
 
 ### 5.2 재시작
-- 문 설치·재시작 1회(HEJO-DISCORD-FOLLOW TASK-03과 같은 사전 확인: 유휴, 직전 시작 뒤 300초 초과, 링크 대상 확인).
+- 문 설치 + 직원 쪽 실행본 교체를 묶어 재시작 1회. 사전 확인은 HEJO-DISCORD-FOLLOW TASK-03(유휴, 직전 시작 뒤 300초 초과, 링크 대상)과 HEJO-REF-PHOTO handoff-task05 (1)·31행(실행본 해시 = TASK-07 기준, 이 작업 밖 실행본 변경 0, `config.yaml`·plist 수정 시각이 현재 시작보다 앞섬)을 모두 따른다.
 
 ### 5.3 롤백
-- 이전 릴리스로 링크 → `hejo-install` → 재시작 1회(추가 허가). 문이 답을 붙잡지 않으므로(4.4, 누를 때 바로 전달) 롤백 전에 비울 "미처리 답"이 없다. 재시작 순간에 들어온 누름의 결과는 셋 중 하나다: 기록 없음(앱 이력에 답 없음, 다시 누르면 됨), 기록·전달 끝남, 기록만 있고 전달 표시 없음(AC-14b "확인 못 했어요" + [다시 보내기]). 롤백한 옛 문은 `delivery` 필드·`redeliver`를 모르므로, 롤백 뒤 남은 `unknown` 답은 0.2.11 앱이 `delivery` 없음 = 표시 없음으로 그린다(위험 수용, 롤백 전 문 로그의 `undelivered` 개수를 ops-targets에 적는다). 옛 문은 새 선택 필드·`_meta.undo`를 무시한다. 롤백 뒤 `retract`·숨은 `std:comment`·기본 id 누름은 옛 문이 `invalid_frame`/`button_expired`로 거부하며, 앱은 그 답을 "답함"으로 둔 채 "지금은 취소할 수 없어요" 풍선을 보이고(AC-16b), 의견 글은 입력 줄에 남긴다. 디스코드 글의 버튼은 옛 문에서 누르면 "상호작용 실패"가 된다(기록 없음, 해 없음).
+- 문: 이전 릴리스로 링크 → `hejo-install`. 직원 쪽: 교체 전 보관한 실행본 파일로 되돌림(파일별 sha256 = 적용 전, 새 파일 삭제). 둘을 묶어 재시작 1회(추가 허가). 롤백 연습은 재시작 없이 0700 임시 사본에서 먼저 한다(선례 (2)). 매일 04:30 `./sync --commit`은 실행 원본을 모으므로 롤백 뒤에는 되돌린 상태가 모인다. 문이 답을 붙잡지 않으므로(4.4, 누를 때 바로 전달) 롤백 전에 비울 "미처리 답"이 없다. 재시작 순간에 들어온 누름의 결과는 셋 중 하나다: 기록 없음(앱 이력에 답 없음, 다시 누르면 됨), 기록·전달 끝남, 기록만 있고 전달 표시 없음(AC-14b "확인 못 했어요" + [다시 보내기]). 롤백한 옛 문은 `delivery` 필드·`redeliver`를 모르므로, 롤백 뒤 남은 `unknown` 답은 0.2.11 앱이 `delivery` 없음 = 표시 없음으로 그린다(위험 수용, 롤백 전 문 로그의 `undelivered` 개수를 ops-targets에 적는다). 옛 문은 새 선택 필드·`_meta.undo`를 무시한다. 롤백 뒤 `retract`·숨은 `std:comment`·기본 id 누름은 옛 문이 `invalid_frame`/`button_expired`로 거부하며, 앱은 그 답을 "답함"으로 둔 채 "지금은 취소할 수 없어요" 풍선을 보이고(AC-16b), 의견 글은 입력 줄에 남긴다. 디스코드 글의 버튼은 옛 문에서 누르면 "상호작용 실패"가 된다(기록 없음, 해 없음).
 - 앱 0.2.11은 옛 문(0.2.10 문)과 붙으면 모양 값·기본 버튼이 없으므로 AC-05로 그리며, 기본 버튼이 오지 않은 질문은 버튼 없이 보인다(입력창으로 답). [위험 수용: 앱만 먼저 설치되는 짧은 기간]
 
 ## 6. 증거 수준(공통 5절)

@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 수락 시험 명세
 
-5판 · 2026-11-28(TASK-04 조사 반영: 취소 알림 고정 문구·직원 쪽 공통 검사 AT-HB-42 / 4판: 3회차 HB-R3-01~03 / 3판: 2회차 HB-R2-01~03 / 2판: 1회차 HB-R1-01·04, 취소 방식: 먼저 보내고 되돌리기) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
+6판 · 2026-11-28(5회차 HB-R5-01~07 반영: 직원 쪽 반영 방향·처리 함수 범위·AT-HB-42 강화 / 5판: TASK-04 조사 반영: 취소 알림 고정 문구·직원 쪽 공통 검사 AT-HB-42 / 4판: 3회차 HB-R3-01~03 / 3판: 2회차 HB-R2-01~03 / 2판: 1회차 HB-R1-01·04, 취소 방식: 먼저 보내고 되돌리기) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
 
 상태: 명세 완료 · 코드 미작성 · 미실행 · 계획 검증 4회차 APPROVED.
 
@@ -50,7 +50,7 @@
 
 | ID | AC | 입력 | 기대 |
 |---|---|---|---|
-| AT-HB-42 | spec 4.4 3·4.9 | `plugin-store` 전체의 `pre_gateway_dispatch` 등록 처리 함수마다 (가) 취소 알림 이벤트(고정 문구 + `_hermes_retract`) (나) 같은 고정 문구지만 `_hermes_retract` 없음 (다) 기존 승인·확인·의견 누름. TASK-04 표와 같은 스레드 조건(활성 번호형 연결 묶음, 충돌 질문, 보고 스레드 등) | (가) 모든 처리 함수가 `None`, 결정·장부·안내 답 호출 0(link_decisions `decide` 호출 0 포함). (나)(다) 변경 전 결과(TASK-04 `consumers.log`)와 같다. 등록처 목록은 `grep` 결과와 처리 함수 목록이 1:1. 기존 team-kit 시험·`./airport-check` 통과 |
+| AT-HB-42 | spec 4.4 3·4.9 | 4.9 목록의 **실제 처리 함수마다**, 그 함수가 원래 소비·처리하는 스레드 조건(활성 번호형 연결 묶음, 충돌 질문, 보고 스레드, 등록 제안, 앱 쓰기 영수증, 학습 보고, instagram-dm 사장 글 등)에서 (가) `_hermes_retract` + 그 함수가 원래 소비하는 `_hermes_button` 승인 누름(라벨·`message_id` 일치)을 함께 가진 이벤트, 본문은 고정 문구 (나) 같은 고정 문구지만 `_hermes_retract` 없음 (다) 기존 승인·확인·의견 누름 | (가) 모든 처리 함수가 `None`이고 부수효과 0: 결정·`decide`·실행기 호출 0, 상태 파일 바이트 변화 0, 안내 답 0, rewrite 0. `dispatcher.capture`는 뒤이은 `admitted` 호출 뒤에도 `record_request` 0. (나)(다) **변경 전 코드에서 같은 입력으로 먼저 돌린 결과**(`.build/buttons/consumers-fixed-before.log`)와 같다. 처리 함수 목록 = `hooks.txt`(4.9 `grep` + realpath 중복 제거)이고, 시험이 목록의 각 함수를 이름으로 하나씩 부른다(목록에 있는데 시험이 없으면 실패). 기존 team-kit·instagram-dm 시험과 `./airport-check` 통과 |
 
 ## 앱 (`app/Tests/ButtonsTests.swift`(새) + `scripts/test.sh` 가짜 문)
 
@@ -73,5 +73,5 @@
 
 | ID | AC | 절차 | 기대 |
 |---|---|---|---|
-| AT-HB-40 | AC-36·37 | 운영 worktree에서 AT-HB-01~16·20~27 → 릴리스·설치·재시작 1회 → 문 로그·`hello`/`welcome`·이력 `messages`·`notices`를 0.2.10 앱 규격 표본과 새 규격으로 각각 요청 | 시험 통과, 오류 줄 0, 디스코드 연결 유지, 두 규격 응답 모두 정상. 실패 시 spec 5.3 롤백 |
+| AT-HB-40 | AC-36·37 | 운영 worktree에서 AT-HB-01~16·20~27 → 릴리스·설치·재시작 1회 → 문 로그·`hello`/`welcome`·이력 `messages`·`notices`를 0.2.10 앱 규격 표본과 새 규격으로 각각 요청 | 시험 통과, 오류 줄 0, 디스코드 연결 유지, 두 규격 응답 모두 정상. 실패 시 spec 5.3 롤백 직원 쪽: 교체 뒤 실행본 파일별 sha256 = TASK-07 후보, 재시작 뒤 문 로그·Hermes 시작 로그에 처리기 등록 오류 0, 롤백 연습(재시작 없음) 결과 sha256 = 적용 전 |
 | AT-HB-41 | AC-38 | 사장 관측(새 앱 0.2.11 + 디스코드) | 승인 → 5초 안 취소 → 다시 승인, 모아서 2개, 디스코드 승인·의견. 직원이 각 답을 맞는 질문의 답으로 받음(직원 회신이 그 질문 갈래에 보임) |
