@@ -212,3 +212,99 @@
 | 커밋과 해시 재검증 | `final-audit.json` |
 
 운영 검증은 수준 3이다. 재시작은 적용 1회·롤백 0회였다. AT-EQ-23은 자연 대화 관측 대기다. 운영 커밋은 로컬에 있으며 푸시는 별도 승인 절차로 남았다.
+
+## TASK-05 · 사장 대화 도구 범위와 도구 검색 병행
+
+1. 받은 설계: [handoff-stage5.md](handoff-stage5.md), [spec-stage5.md](spec-stage5.md) 1판(계획 검증 3회차 통과 `3c4ea93`), 운영 저장소 기준 `f2284fe1629c8bc19dc704b4af4439c270b7693b`, 고위험, 증거 수준 AC-27~33 = 2, AC-34 = 3, AC-35 = 4(관측). 연합개발(교차 모델).
+2. 구현자 판단 상태: **구현 완료**(AC-27~34). AC-35는 사장 대화가 있어야 하므로 **관측 대기**다. 완료 판정은 검증 역할이 한다.
+3. 변경 후 구조: 도구 범위 계산은 `team-kit/lib/hermes_governance/tool_scope.py`의 `resolve` 한 곳이다. 요청 쪽 `restrict`는 범위 안 보이는 도구와 열쇠 3개를 남기고, 본체 `assemble_tool_defs`로 안내 목록을 범위 안 창고 도구만으로 다시 만든다. 실행 쪽은 `approval._tool_execution_guard_inner`가 같은 `resolve`로 `execution_problem`을 부르며, `tool_call`이 꺼낸 진짜 이름도 이 검사를 다시 거친다(본체 재진입).
+4. 더한 것 / 뺀 것
+   - 더함: `tool_scope.py`(범위 종류 5개: 의사 담당 `paseo`, 읽기 전용 개인, 카드, 위키, 집행 담당), 안내문 한 곳(`SCOPE_NOTICE`), 시험 2개 파일과 골든 1개.
+   - 지움: `owner_context`의 집행 담당 허용 목록·위키 웹 제외·의사 담당 `paseo` 제외·카드 제외 계산, `personal_roles.readonly_request`의 허용 계산·필터, `approval.py`의 중복 허용 목록(집행 담당)과 위키 웹 검사, `_wiki_direct_llm_request` 함수와 `Services` 필드·실행 쪽 연결.
+   - 함께 고침: `owner_context`의 `offered tools` 로그, `project_consult.filter_request`(열쇠 보존), `tool_tiers`(열쇠 형식 변환을 `tool_scope.request_format`로 공유), 운영 문서 두 개.
+5. 설계와 달라진 점(모두 같은 범위 안, 승인 불필요로 판단 — 검증 역할이 확인)
+   - 위키 경로의 함수 `_wiki_direct_llm_request`를 없애고 요청 라우터에 합쳤다. 안내문 두 개는 그대로 붙인다.
+   - 집행 담당 실행 검사가 예전에는 `calendar_direct_mutation`·`apple_notes_direct_mutation`과 연결 앱 도구를 늘 허용했으나, 이제는 요청 필터와 같은 범위다. 계정 범위 설정이 없는 홈에서만 달라지며 그 홈에서는 기준 요청에도 없던 도구다(AC-30의 허용 범위). 운영 직원 6명은 모두 범위 설정이 있어 달라지지 않는다(AT-EQ-34).
+   - 승인 다리 시험 두 파일(`test_single_button_contract`·`test_tiers_approval_bridge`)의 공통 가짜 환경은 범위 설정이 없어 새 검사가 앞서 막았다. 이 시험은 승인 다리가 대상이라 그 가짜 환경에서만 범위 검사를 비운다(범위 검사는 `test_tool_scope`가 맡는다). **검증 역할이 이 대역이 적절한지 봐 주길 바란다.**
+   - 실행 쪽 검사 위치는 spec이 허용한 `_tool_execution_guard_inner`의 맨 앞(구글 실행 확인 뒤)이다.
+   - 운영 저장소 HEAD는 계획 기준 뒤 시험 전용 커밋 `38ca4843`로 이동했다. 실행본 소스에는 차이가 없음을 확인하고 진행했다(`git diff f2284fe1 HEAD -- hermes/plugin-store hermes/bin` 비어 있음).
+6. 6절 형태: 쓰지 않았다. 구·신 경로의 공존이나 제거 조건이 필요한 임시 코드는 없다.
+7. 변경 성격: 의미 변경(도구 검색이 켜진 홈의 범위 복구, `tool_call` 구멍 차단). 도구 검색 `off`는 동작 보존(AT-EQ-30, 아래).
+8. 시험
+   - `test_tool_scope.py` 12개: 본체 `model_tools`·핵심 미들웨어 체인을 그대로 쓰고 플러그인 도구만 가짜로 등록한다. AT-EQ-27(열쇠 1개씩, 안내 목록 범위, 가짜 범위 밖 도구 제외, 보이는 범위 밖 도구 제거), AT-EQ-28(범위 안은 처리기 도달, 범위 밖은 `tool_call`·직접 호출 모두 처리기 0회와 이름이 든 오류), AT-EQ-29(위키 웹, 의사 담당 `paseo`, 카드 제외 도구, 읽기 전용 개인 범위 밖), AT-EQ-31(범위 계산 예외는 실행 거부와 경고 1줄, 목록 재생성 예외는 열쇠만 남기고 경고 1줄, 값·인자 출력 없음), AT-EQ-32(표시 층 켜진 홈의 열쇠 1개씩, 드문 도구 표에는 범위 안 이름만, 표의 범위 밖 도구 호출 거부), AT-EQ-33(로그의 보이는 수·창고 수, `personal_work_rollback`이 범위에 없을 때만 WARNING).
+   - `test_tool_scope_off.py` 10개(시나리오 10개): 도구 검색 `off` 가짜 홈에서 고정 입력(집행 담당 hejo·slack·예약, 읽기 전용 개인 대화·예약, 일반 개인, 카드, 위키 hejo·slack, 의사 담당)의 요청 결과와 실행 검사가 막은 호출 집합을 기준 커밋(`f2284fe1`)에서 만든 골든(`fixtures/tool-scope-off-golden.json`)과 비교한다. 도구 이름·순서·스키마 해시와 안내문 해시가 같고(안내문은 5절 문장만 옛 문장으로 되돌려 비교, 변경된 시나리오는 집행 담당 4개), 새로 막힌 호출은 모두 기준 요청에 없던 도구뿐이다.
+   - mutation check(`mutation.log`): 실행 검사 제거, 열쇠 삭제, 원래 안내 목록 유지, 범위 계산 실패 시 열림, 의사 담당 `paseo` 항상 허용, 위키 웹 허용 6가지 모두 `test_tool_scope`가 실패했고 원복 뒤 12개 통과.
+   - 바꾼 기존 시험(범위 계산이 옮겨 가서): `test_owner_chat_hejo`(위키 라우팅 시험을 새 라우터 기준으로, 위키 실행 시험의 가짜 환경에 범위 필드 추가), `test_personal_scopes`(`readonly_request` 직접 호출 → 요청 라우터 호출), `test_single_button_contract`(위 5절), `test_project_workflow`(열쇠 보존 단언 추가).
+9. 실행한 검증
+   - team-kit 전체: 기준 실패 76(75 실패 + 오류 1) / 후보 76, **후보에만 있는 실패 0**. 통과 5966 / 5966. team-delegation 전체: 기준 334(70 실패 + 오류 264) / 후보 334, 후보에만 있는 실패 0. 통과 3514 → 3536(새 시험 22개). 같은 환경 오류 1은 `test_doc_fill`(기준에도 있음). 로그 `base-kit.log`·`cand-kit.log`·`base-delegation.log`·`cand-delegation.log`, 비교 `suite-comparison.txt`.
+   - 제외한 노드: 고객 응대 직원 플러그인의 인스타그램 DM 시험(운영 저장소 `hermes/profiles/*/plugins/instagram-dm/tests`). 실제 홈·hejo 방에 글을 올리므로 돌리지 않았다.
+   - `airport-check --snapshot`(후보) 종료 0, `make-starter --target hermes-hejo-p --check` 종료 0(공개 427개 파일, 지적 0), 적용 뒤 기본 `./airport-check` 종료 0(경계 80건, 기준선 변경 없음).
+   - 사전 탐침(교체 전, 후보 코드로 읽기 전용 집 연결): 같은 직원 5명×문 2개에서 본체 `auto`의 현재 결과는 기준 `off`와 달랐고(집행 담당·읽기 전용 개인은 열쇠 0개, 의사 담당은 `paseo` 노출), 후보 결과는 모두 같았다. `probes/base-auto`·`probes/cand-auto`.
+   - 운영 적용(수준 3, 아래 10절의 AT-EQ-34). 재시작 1회, 롤백 0회.
+   - 처리 시간: 요청 미들웨어 체인 1회가 집행 담당 약 67ms(기준 63ms), 읽기 전용 개인 약 120ms(기준 90ms), 의사 담당 약 6ms(기준 1ms). 모델 호출에 견주어 작아 캐시를 만들지 않았다(`probes/timing*`).
+   - 정적 분석: 프로젝트 설정의 정적 분석 명령은 hejo 앱용이며 이 운영 저장소의 해당 검사는 `./airport-check`다. 새 지적 0.
+   - 하위 에이전트: 쓰지 않았다(직접 구현).
+
+10. AT-EQ-34 운영 확인(수준 3, `.build/equip5/at-eq-34-result.json`)
+| 항목 | 결과 |
+|---|---|
+| 착수 확인 | 실행본 6개·지시서 sha256이 spec 머리말과 같음(`pre-check.txt`). 운영 저장소 실행본 소스 변경 0, 유휴, 직전 시작 300초 초과, BLACKCOW-PACK-MOVE P1 미착수(P1 작업 트리·상태 모두 없음) |
+| (가) 기준값 | 교체 전 실행본으로 직원 6명×문 2개(hejo·slack, 도구 목록이 있는 문 전부) `off` 이름 집합 저장 `baseline-off.json`. 교체 전 `auto` 탐침 `before-auto.json`(열쇠 삭제 상태 재현) |
+| (나) 같은 집합 | 12곳 모두 (보이는 ∪ 범위 안 창고 ∪ 드문 도구 표) − 열쇠 = (가) − 열쇠. 직원별 크기 49·64·27(위키 hejo)·41(위키 slack)·29·28·74 |
+| (다) 열쇠 | 도구 검색이 켜진 12곳 모두 열쇠 3개가 이름마다 정확히 1개 |
+| (라) 연결·오류 | hejo 6·Slack 6·photon 1 그대로, 기준 밖 새 오류 0, 재시도 외 Discord 표지 0, 등록 덤프 6개가 교체 전과 같음 |
+| 롤백 준비 | 교체 전 파일 12개를 0700 폴더에 sha256과 함께 보관(`backup-location.json`, 새 파일 4개는 롤백 때 삭제). **작업 판정 뒤 지운다.** |
+
+11. 미검증 범위와 남은 위험
+   - **AT-EQ-35 관측 대기**: 사장 자연 대화가 있어야 한다. 사장이 12:18 스레드에 "다시 해"라고 보내면, 집행 담당 직원 홈의 `agent.log`·`state.db`를 읽기만 해서 (가) `tool_search`/`tool_call`로 쓰기 도구 호출 (나) 생성 완료 결과(일정 식별자, 쓰기 1회 이상) (다) 사장의 일치 확인을 봐야 한다. 일정 제목·참석자·링크는 증거에 쓰지 않는다. 기대 로그 문장은 `offered tools (visible N, warehouse M)`이다. 검색·미리보기만 성공하면 불합격이다.
+   - 본체 `tool_search` 결과가 범위 밖 도구 이름을 보여줄 수 있다(spec 3.1 3). 실행에서 막히고 안내문이 범위를 알려 준다.
+   - 창고 카탈로그는 미들웨어 안에서 `get_tool_definitions(..., skip_tool_search_assembly=True)`로 다시 읽는다(본체 수정 없음). 사용하는 본체 함수 중 `_get_platform_tools`·`_resolve_active_context_length`는 밑줄 이름이라 본체가 바뀌면 AC-31에 따라 열쇠만 남는 형태로 물러난다(경고 1줄). 게이트웨이의 문별 도구 덮어쓰기(`toolsets_for_source`)는 웹훅 문뿐이며 hejo·Slack은 쓰지 않음을 확인했다.
+   - 요청에서 도구를 빼는 다른 필터 4개(아침 보고·예약 상태·마감 감시·개인 보고 도구)는 처리기가 실행 종류(`kind`)를 스스로 검사해 막는다(기존 검사). `tool_call` 전체 경로 시험은 만들지 않고 기존 단위 시험(아래 표)으로 갈음했다. 검증 역할이 갈음이 충분한지 판단해 달라.
+
+AT-EQ-29 목록(요청의 `tools`를 줄이는 `llm_request` 등록 전부, 파일:줄은 후보 기준)
+
+| # | 등록 | 요청에서 하는 일 | 판정 | 실행 쪽 막기 |
+|---|---|---|---|---|
+| 1 | `hermes_execution/__init__.py:2760` `_tiered_personal_request` → `hermes_governance/owner_context.py` `_personal_direct_llm_request` | 집행 담당 허용 목록(남기기), 읽기 전용 개인 허용 목록(남기기), 카드 제외, 위키 웹 제외, 의사 담당 `paseo` 제외(빼기) | 통합: 모두 `tool_scope.resolve`(`tool_scope.py`) | `approval.py:216` `_tool_execution_guard_inner`가 같은 `resolve`. 시험 `test_tool_scope.py` |
+| 2 | 같은 호출 안 `personal_roles.py:162` `readonly_request` | 허용 계산 제거(안내문·`gmail_direct` 설명만 남음) | 통합 | 위와 같음 |
+| 3 | 같은 함수 뒤 `tool_tiers.py` `request`(`hermes_execution/__init__.py:575`) | 표시 전용: 드문 도구를 표로 | 유지(열쇠 형식 변환은 `tool_scope.request_format` 공유) | 범위 필터 뒤에 실행. AT-EQ-32 |
+| 4 | `team-kit/__init__.py:1021` 아침 보고 `morning_report.py:188` | 채팅이 아니면 `morning_report` 제거 | 유지 | `morning_report.py:179` `handle`이 `kind != chat`을 거부. `test_morning_report.py::test_background_hidden_and_blocked` |
+| 5 | `team-kit/__init__.py:1053` 예약 상태 `cron_status.py:119` | 채팅이 아니면 `cron_status` 제거 | 유지 | `cron_status.py:106` `handle`이 거부. `test_cron_status.py::test_background_hidden_and_refused` |
+| 6 | `team-kit/__init__.py:1075` 마감 감시 `deadline_watch.py:502` | 채팅·예약 작업이 아니면 `deadline_watch` 제거 | 유지 | `deadline_watch.py:515` `handle`의 `deadline_runner_refused` 등. `test_deadline_watch.py::test_scope_and_channel_guard`·`test_unrelated_jobs_keep_original_tool_scope` |
+| 7 | `team-kit/__init__.py:1119` 보고 도구 `review_tools.py:93` | 다른 직원 보고 도구와 채팅 밖 도구 제거 | 유지 | `review_tools.py:45` `handle`이 직원·종류 검사. `test_review_tools.py::test_execution_checks_owner_profile_background_and_arguments`·`test_background_schema_filter` |
+| 8 | `team-kit/__init__.py:1150` 공동 업무 조회 `project_consult.py:87` | 남기기 목록이 열쇠까지 지움 → **열쇠를 남기게 고침** | 유지(고침) | `project_consult.guard`(`project_consult.py:60`, 사전 도구 훅). `test_project_workflow.py::test_worker_checks_capability_and_filters_schemas_and_paths`(열쇠 단언 추가) |
+| 9 | `team-kit/__init__.py:1215` `prompt_probe.record` | 요청을 바꾸지 않음(크기 기록) | 해당 없음 | — |
+| 10 | `team-kit/__init__.py:1401` `_policy_offer` | 정책이 늘 거부하는 도구 제거(무인 실행) | 유지 | `_policy_pre_tool_call`(`team-kit/__init__.py:464`, 사전 도구 훅). `test_tool_policy.py::test_unattended_runs_are_not_offered_tools_the_policy_always_refuses`, `test_enforce_mode_blocks_denied_and_asks_in_chat` |
+| 11 | `team-kit/__init__.py:1473` `_skill_read_request` | 요청을 바꾸지 않음(스킬 읽기 기록) | 해당 없음 | — |
+| 12 | `team-kit/__init__.py:1475` `_diagnosis_request` → `diagnosis_runtime.py:113` | 읽기 도구와 열쇠만 남김(검토 실행은 열쇠도 제외) | 유지(열쇠를 이미 남김) | `diagnosis_runtime.guard`(`:146`, 사전 도구 훅). `test_diagnosis_runtime.py::test_bridge_write_and_mixed_batch_denied` |
+| 13 | `team-kit/__init__.py:1490` `_work_request` → `work_runtime.py:780`, `location_context.py:299` | 도구를 빼지 않음(`team_work` 스키마·정렬·위치 블록만) | 해당 없음 | — |
+
+`team-delegation`에는 따로 `llm_request` 등록이 없다(같은 파일의 심볼릭 링크). 목록에 빠진 등록 0(`grep -rn llm_request` 결과 대조).
+
+AT-EQ-30 비교표(도구 검색 `off`, 기준 `f2284fe1` 대 후보)
+
+| 시나리오 | 도구 이름·순서·스키마 | 안내문 | 새로 막힌 호출 |
+|---|---|---|---|
+| 집행 담당 hejo·slack·예약 | 같음 | 5절 문장만 다름(되돌리면 같음) | 기준 요청에 없던 도구뿐 |
+| 읽기 전용 개인 대화·예약 | 같음 | 같음 | 기준 요청에 없던 도구뿐 |
+| 일반 개인 대화 | 같음 | 5절 문장만 다름 | 같음 |
+| 카드 | 같음 | 같음 | 같음 |
+| 위키 hejo·slack | 같음 | 같음 | 같음 |
+| 의사 담당 | 같음 | 같음 | 같음 |
+
+12. 범위 밖에서 발견한 기술 부채
+   - `hermes_execution/__init__.py`·`team-delegation/__init__.py`가 같은 파일을 가리키며 `Services` 필드 목록이 3곳(데이터클래스·묶음 함수·거버넌스 `__init__`)에 흩어져 있어 한 함수를 지울 때 3곳을 고쳐야 한다.
+   - 요청에서 읽는 `tool_search` 안내 목록 형식과 창고 도구 정의 읽기가 본체 내부 함수에 기대고 있어, 본체가 공개 함수를 내면 바꾸는 편이 낫다.
+   - team-kit 전체 시험의 기존 실패 75개와 team-delegation의 기존 실패 70개·오류 264개(본 변경과 무관, 기준과 같음).
+
+13. 검토 대상 코드 상태: 운영 저장소 `main`의 로컬 커밋 `274a2fbce2d259048e95cc91d85e8f4bf5065cd9`(부모 `38ca484343ea7ccce2d3acde5bf76026bb5cdf16`). `git commit --only`가 실행본 미러 16개와 운영 문서 3개만 기록했다(파일 19개). 구현 작업 트리 `../.worktrees/hermes-hejo-jino-equip5-20261127`(detached, 시작 `f2284fe1`)의 `.build/equip5/`에 증거가 있다. 푸시는 하지 않았다.
+
+| 항목 | 증거 (`.build/equip5/` 아래) |
+|---|---|
+| 착수 해시 | `pre-check.txt` |
+| 전체 시험 비교 | `base-kit.log`, `cand-kit.log`, `base-delegation.log`, `cand-delegation.log`, `suite-comparison.txt` |
+| AT-EQ-27~33 시험과 mutation | `cand-scope.log`, `cand-off.log`, `mutation.log`, `baseline-off-golden.json` |
+| 후보 검사 | `airport-candidate.log`, `starter-candidate.log` |
+| 사전 탐침(기준 vs 후보) | `probes/base-off`, `probes/base-auto`, `probes/cand-auto`, `compare.py` |
+| 운영 적용 | `operations.jsonl`, `rollout-result.json`, `backup-location.json`, `baseline-off.json`, `before-auto.json`, `at-eq-34-result.json`, `airport-before-restart.log`, `after-registration.json`, `after-log-check.json` |
+| 수집·커밋 | `sync.log`, `airport-after.log`, `ops-commit.log`, `commit-paths.txt` |
