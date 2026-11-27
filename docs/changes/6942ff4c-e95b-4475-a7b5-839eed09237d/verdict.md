@@ -37,3 +37,19 @@
      - (다) 사장이 원래 요청과 일시·제목이 같은 일정을 확인했다.
    - 증거에는 제목·참석자·링크를 쓰지 않는다. 통과하면 완료로 바꾸고, 현재 명세 `docs/spec/current/staff-access.md`에 도구 범위 한 곳·실행 차단 계약을 반영한 뒤 푸시 승인으로 간다.
 9. **현재 명세 반영 요청:** 완료 판정 뒤에 한다(REQ-EQ-06·07).
+
+---
+
+## 재판정: AT-EQ-35 관측 (2026-11-27)
+
+1. **판정:** 완료. 검증 조건은 교차 모델이며, 앞 판정 2·3·5절은 그대로 쓴다.
+2. **관측(읽기 전용, 수준 4):** 사장의 자연 대화(집행 담당 직원 hejo DM 새 스레드, 13:36 세션)를 확인했다. 원래 12:18 스레드가 아니라 새 스레드지만, 자연 대화이고 같은 요청이므로 같은 관측으로 본다.
+   - (가) 그 턴에서 `tool_describe` 뒤 `tool_call(calendar_direct_mutation)`을 불렀다.
+   - (나) 결과가 생성 완료다: `action` create, `ok` true, `mutation_calls` 1, `approved` true, 결과 `after`에 `eventIdentifier`·`calendarItemIdentifier` 있음, `undo_key` 있음. 같은 세션의 `gmail_direct`는 `tool_call`로 읽기만 했다(`mutation_calls` 0).
+   - (다) 사장 확인: "정상작동한다"(2026-11-27).
+   - 로그: `offered tools (visible 18, warehouse 57)` INFO, WARNING 없음. `tool scope could not` 경고 0건.
+   - 제목·참석자·링크는 기록하지 않았다.
+3. 이 관측으로 4단계 AT-EQ-23도 닫는다(4단계 판정 "부분 완료"를 완료로 바꾼다).
+4. **현재 명세 반영:** `docs/spec/current/staff-access.md`에 대화별 도구 범위 원본 한 줄과 도구 검색·실행 검사 규칙 두 줄을 넣었다.
+5. **정리:** 롤백 보관본 임시 폴더를 지웠다.
+6. **남은 것:** 푸시 승인. 지적 V-3(`project_consult` 안내 목록 미축소)은 기술 부채로 남는다.
