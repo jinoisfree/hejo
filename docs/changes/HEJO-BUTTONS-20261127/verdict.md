@@ -85,3 +85,27 @@
 - 조치: 계획 담당이 6판을 독립 검토에 넘겼고, 결과는 APPROVED(plan-review 6회차)다. 권고 6건은 표기·절차만 고쳤다. 이제 TASK-07 선행 조건(계획 재검증 통과)이 충족됐다.
 - 설계 적합성(4.2): 코드 변경 없음.
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.
+
+## 5회차 (2026-11-28) — 부분(TASK-07 후보 통과, 커밋만 남음) · 작업 전체 미완료
+
+- 대상: TASK-07. 운영 저장소 확인용 worktree(경로 `AGENTS.local.md`), 기준 `ba3aa47f`, 브랜치 `hejo-buttons-kit-20261128`, 미커밋 15개 파일(+188줄). 증거는 그 worktree `.build/buttons/`.
+
+### 직접 확인한 것
+| 확인 | 결과 |
+|---|---|
+| `git status`·`git diff --stat` | 보고와 같은 15개 파일. 공통 함수 `delivery.is_retract_event` 하나를 두고, 11개 처리 함수(project_dispatch `capture`, org_review·starter_plugins `skip_report_thread`, report_review·vault_backup_approval·opinion_reply·app_results·proposal_decisions·link_decisions·conflict_decisions·video_job `dispatch`)와 instagram-dm 2개 함수 맨 앞에서 `None`을 돌려준다. 다른 줄은 바뀌지 않았다 |
+| `hooks.txt` | spec 4.9 `grep` 결과와 realpath로 정리한 실제 함수 13개. team-delegation `__init__.py`는 `hermes_execution`을 가리키는 링크이고, yaml은 선언이라 함수가 아니다. spec 목록과 같다 |
+| `test_retract_dispatch.py` | 11개 함수 × (알림만 / 알림+버튼 / 승인 버튼+취소 표시)를 시험한다. 기대값: 결정 경계 함수 호출 0(spy), 원천(`source`) 조회 전에 반환, 임시 홈 파일 0. `capture` 뒤 `admitted`에서 `record_request` 0. AST로 모든 등록처를 모아 시험 목록과 1:1로 비교한다(빠뜨리면 실패). instagram-dm 2개는 `test_draft_review.py`에서 `_facility_owns` 호출 0과 명령 0으로 확인한다. AT-HB-42 (가)와 목록 조건을 충족한다 |
+| `comparison.log` | 표시 없는 대조 입력에서 13개 처리기 결과가 `consumers-fixed-before.log`와 같다. 전후 파일 해시 15개 확인. AT-HB-42 (나)(다) 충족 |
+| team-kit 전체 시험 | 기준 7 실패·5497 통과, 후보 같은 7 실패·5532 통과. 새 실패 0, 고쳐진 실패 0. 7개는 모두 `test_all_profile_prompt_budget.py`(실제 프로필 설정을 읽는 예산 시험)이고, 임시 홈 격리 때문에 기준본에서도 똑같이 실패한다. 회귀 아님 |
+| instagram-dm 687 통과, AT-HB-42 35 통과, `./airport-check` 두 방식 종료 0, `git apply --reverse --check`·`git diff --check` 0 | 보고와 같다 |
+| `threads.log` | 실제 문 기록장 스레드 수 전후 275 → 275, 새 스레드 0(HB-R6-04) |
+| 후보 산출물 | `candidate/task07.patch`, `sha256.json`(15개 파일) 있음 |
+
+### 설계 적합성(4.2)
+- spec 4.9와 맞다. 공통 함수는 team-kit 공용 라이브러리 한 곳에 있다. instagram-dm은 기존 `_delivery()` 경로로 같은 함수를 쓴다(두 번째 원본 없음). 각 처리 함수 맨 앞에서 반환하므로 "통과 = 첫 줄 `None`, 부수효과 0" 정의대로다. 새 칸·새 저장 없음. 실행 원본·운영 main은 손대지 않았다(4.9 반영 방향 준수).
+
+### 판단
+- 구현 담당은 handoff TASK-07 (4)의 "기존 시험 통과 뒤 커밋"을 엄격하게 읽고 커밋을 보류했다. 실패 7건은 기준본과 같은 환경성 실패이고 이 작업과 무관하므로 커밋해도 된다(규칙 30: 기준본과 같은 실패는 회귀가 아님). 커밋 메시지나 보고에 그 7건과 `comparison.log`를 적는다.
+- 착수 조건 변화: 계획 담당이 확인한 결과 `github/main` = `6fdb0e0`이고 FOLLOW 공개 `3fcf5d3`을 포함한다(`merge-base --is-ancestor` 0). FOLLOW verdict는 판정 완료다(AC-23 사장 관측만 대기, 부분 완료 사유 아님). 공개 TASK-01을 시작할 수 있다.
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료(작업 전체), condition 교차 모델.
