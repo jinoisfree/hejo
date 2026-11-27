@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 2판 · 상태: 계획 검증 1회차 BLOCKED 반영, 재검증 대기 · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 3판 · 상태: 계획 검증 2회차 BLOCKED 반영, 재검증 대기 · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
@@ -75,9 +75,10 @@
 - AC-11(정상): 누르면 문이 즉시 사장 답을 기록하고 **바로 직원에게 전달**하며, 누른 클라이언트에 `click_ack{msg_id, button_id, answer_id, undo_seconds:5, undo_until}`을 보낸다. 모든 앱이 그 질문을 "답함"으로 본다.
 - AC-12(취소): 취소 시간 안에 `retract{answer_id}`가 오면 문은 (1) 그 답에 `delete` 레코드를 쓰고, (2) 클릭 처리기가 질문을 `answered`로 바꿔 두었으면 `state{reply_state:"asked"}`로 되돌리고, (3) 같은 직원·스레드에 취소 알림 이벤트 하나를 보낸다(4.4). 질문은 다시 기다림이 된다(원래 버튼은 4.4 예외). 응답 `retract_ack{answer_id}`.
 - AC-13(늦은 취소): 취소 시간이 지난 `retract`, 같은 `answer_id`의 두 번째 `retract`, 사장 답이 아닌 id는 `retract_expired`이고 기록·알림이 없다.
-- AC-14(재시작): 취소 시간 판정은 기록장의 `_meta.undo.until`로 하므로, 누른 직후 문이 재시작돼도 시간 안이면 취소된다. 답의 재전달은 없다(이미 누를 때 전달됨).
+- AC-14(재시작): 취소 시간 판정은 기록장의 `_meta.undo.until`로 하므로, 누른 직후 문이 재시작돼도 시간 안이면 취소된다. 재시작 때 문이 스스로 다시 전달하는 일은 없다(최대 한 번 전달).
+- AC-14b(전달 확인 못 함): 문은 전달을 마치면 그 답 글에 `state{_meta.delivered}`를 쓴다. 기록 뒤 전달 표시 전에 문이 멈췄으면(전달됐는지 모름), 시작 뒤 그 답은 이력 `answer.delivery = "unknown"`으로 나온다(정상 = `"sent"`). 앱은 결과 알약 옆에 회색 "직원에게 갔는지 확인 못 했어요"와 [다시 보내기]를 보인다. [다시 보내기] = `redeliver{answer_id}` → 문이 같은 답을 한 번 전달하고 전달 표시를 쓴다(이미 `sent`면 `already_sent`, 지워진 답이면 `retract_expired`). 사장이 누르지 않으면 아무것도 보내지 않는다. 취소는 시간 안이면 그대로 된다(취소 알림은 "갔을 수도 있는 답" 기준으로 보낸다).
 - AC-15(동시): 같은 질문을 두 클라이언트가 거의 동시에 누르면 먼저 기록된 하나만 답이 되고 나중 것은 `button_expired`(이미 답함). 단, 결과 묶음 되돌리기처럼 `repeat:true` 버튼은 답한 뒤에도 누를 수 있다. 취소된 질문은 다시 누를 수 있다.
-- AC-16b(취소 실패): `retract`에 `retract_expired`·`invalid_frame`·연결 끊김이 오면 앱은 답한 상태(결과 알약)로 두고 "지금은 취소할 수 없어요" 풍선을 보인다. 모아서 보내기의 일부 실패도 줄마다 같다.
+- AC-16b(취소 응답을 못 받음·실패): `retract`에 `retract_expired`·`invalid_frame`이 오면 앱은 답한 상태로 두고 "지금은 취소할 수 없어요" 풍선을 보인다. 응답 전에 연결이 끊기면 실패로 확정하지 않는다. 그 줄은 "확인 중"(파이 멈춤, 회색)으로 두고, 다시 연결된 뒤 문 이력의 그 질문 상태로 맞춘다. (가) 요청이 문에 닿기 전 끊김: 이력에 답이 남아 있음 → 답함 + "취소되지 않았어요" 풍선, `undo_until`이 아직 남았으면 파이를 남은 시간으로 다시 보여 다시 누를 수 있다. (나) 문이 처리한 뒤 응답만 잃음: 이력에 답이 없음(지워짐) → 기다림 + "취소했어요" 풍선. 앱은 자동으로 `retract`를 다시 보내지 않는다. 누름(`click`) 뒤 `click_ack`를 잃은 경우도 다시 연결 뒤 이력의 `answer`(`answer_id`·`undo_until`)로 같은 줄을 맞춘다. 모아서 보내기도 줄마다 같다.
 - AC-16(앱): 누른 동그라미/알약이 초록(메모 묶음은 파랑)으로 채워졌다가 5초 동안 파이처럼 줄어든다. 그 사이 다시 누르면 `retract`를 보내고 원래 버튼으로 돌아간다. 5초 뒤 결과 알약이 된다. 글자: 승인 "승인함", 거절 "거절함", 확인 "확인함", 의견 "의견 보냄", 그 밖은 라벨 그대로. 색: 승인함 초록, 메모 묶음 파랑, 나머지 회색. 결과 알약 글자는 문이 정한다(이력 `answer.result`). 따로 "되돌리기" 줄은 없다.
 
 **REQ-HB-04 대화창은 질문마다 작은 갈래로 보인다.**
@@ -161,9 +162,10 @@
 규격 변경(모두 선택 필드, 옛 클라이언트 호환):
 - wire `button`: `role`(enum approve·reject·comment·confirm·undo·other), `icon`(문자열 ≤40), `primary`(bool), `accent`(enum blue·green), `repeat`(bool). 기본 버튼 id 패턴 `std:(approve|reject|comment|confirm)`.
 - wire 클라이언트 `click`: `text`(문자열 1~4000) 추가. 새 클라이언트 프레임 `retract{answer_id}`.
+- wire 클라이언트 프레임 `redeliver{answer_id}`, 서버 오류 코드 `already_sent`.
 - wire 서버 프레임 `click_ack{msg_id, button_id, answer_id, undo_seconds, undo_until}`, `retract_ack{answer_id}`. 오류 코드 `retract_expired`, `invalid_text` 추가.
 - wire `message`: 사장 답 글에 `undo_until`(선택, 취소 가능한 마지막 시각).
-- history 글 줄: `branch`(질문 id 또는 null). 질문 글: `answer{answer_id, label, role, result, text?, at, undo_until?}`(`result` = AC-16 결과 글자) 또는 null, `buttons`(모양 값·기본 4개 포함).
+- history 글 줄: `branch`(질문 id 또는 null). 질문 글: `answer{answer_id, label, role, result, text?, at, undo_until?, delivery}`(`delivery` = `sent`·`unknown`)(`result` = AC-16 결과 글자) 또는 null, `buttons`(모양 값·기본 4개 포함).
 - history `notices`(sidebar) 질문 행: `asks[{msg_id, text(첫 줄 80자), buttons, answer}]`(안 끝난 질문 + 답한 질문, 스레드 안 순서).
 - 안내판 sha256 고정 시험(`test_slack_move_gate.py` 66)의 값을 새 값으로 바꾼다(규격 변경의 정해진 절차, 바꾼 이유를 시험 주석에).
 - `welcome.history.version`은 1 그대로(더해진 선택 필드만).
@@ -183,6 +185,7 @@
 - `click` 검사 순서: 글 있음 → 질문의 버튼(기록된 버튼, 기본 id, 또는 모든 질문의 숨은 `std:comment`) → 의견 role이면 `text` 필요, 아니면 `text` 거부 → 이미 살아 있는 답이 있고 `repeat` 아님이면 `button_expired`. 이 검사와 기록은 질문 id별 잠금 안에서 한다(AC-15).
 - 기록: 사장 `message{text: 라벨 또는 text, answer_to, …}`, `_meta.undo{until, button_id, kind, label}`. 원래 버튼(승인 요청·고르기·슬래시)도 같은 사장 답 글을 남긴다(지금은 직원 글 고침만 남김 — 이번에 답 글이 하나 더 생긴다).
 - 전달: 기록 직후 지금의 클릭 처리 순서 그대로(답 버튼: 클릭 처리기 → `receive(answer_to, raw._hermes_button)`; 원래 버튼: 해결기 → 직원 글 고침). `receive`가 기록장에 사장 글을 또 쓰지 않게 이미 쓴 답 글 id를 쓴다(직원에게 가는 `MessageEvent`는 지금과 같은 모양). 의견은 `MessageEvent.text = 사장이 쓴 글`, `raw._hermes_button = {label:"의견", message_id, message_text, comment:true}`(team-kit이 누른 질문 맥락 줄을 붙이는 기존 경로를 그대로 탄다). 원래 버튼 해결 실패는 지금처럼 `button_expired`를 그 클라이언트에 알리고 답 글을 지운다(`delete`).
+- 전달 표시: 전달을 마치면(답 버튼은 `receive`의 Hermes 넘김 뒤, 원래 버튼은 해결기 뒤) `state{msg_id: 답 id, _meta.delivered: 시각}`. 시작 때 다시 전달하지 않는다(AC-14b). `redeliver{answer_id}`는 전달 표시가 없고 지워지지 않은 사장 답에만 한 번 전달한다(질문 id별 잠금 안). 원래 버튼 답의 `redeliver`는 해결기를 다시 부르고, 재시작으로 Hermes 쪽 요청이 사라져 실패하면 `button_expired`를 돌려주고 답을 `delivery:"unknown"`으로 둔다.
 - `retract{answer_id}`: 그 id가 사장 답 글이고, 지워지지 않았고, 지금 ≤ `_meta.undo.until`이면:
   1. `delete` 레코드(사장 글 지우기는 이 경로로만 열린다. `delete_message`의 직원 글 제한은 그대로).
   2. 질문의 `reply_state`가 이 답 뒤에 `answered`가 됐으면 `state{reply_state:"asked"}`.
@@ -238,7 +241,7 @@
 - 문 설치·재시작 1회(HEJO-DISCORD-FOLLOW TASK-03과 같은 사전 확인: 유휴, 직전 시작 뒤 300초 초과, 링크 대상 확인).
 
 ### 5.3 롤백
-- 이전 릴리스로 링크 → `hejo-install` → 재시작 1회(추가 허가). 문이 답을 붙잡지 않으므로(4.4, 누를 때 바로 전달) 롤백 전에 비울 "미처리 답"이 없다. 재시작 순간에 들어온 누름은 지금 재시작과 같이 연결이 끊겨 앱이 다시 보내지 않은 것으로 남는다(기록 없음 또는 기록·전달 끝남 둘 중 하나, 기록만 있고 전달 안 된 상태는 기록과 전달이 한 처리 안에서 이어지는 지금 `receive` 경로와 같은 수준). 옛 문은 새 선택 필드·`_meta.undo`를 무시한다. 롤백 뒤 `retract`·숨은 `std:comment`·기본 id 누름은 옛 문이 `invalid_frame`/`button_expired`로 거부하며, 앱은 그 답을 "답함"으로 둔 채 "지금은 취소할 수 없어요" 풍선을 보이고(AC-16b), 의견 글은 입력 줄에 남긴다. 디스코드 글의 버튼은 옛 문에서 누르면 "상호작용 실패"가 된다(기록 없음, 해 없음).
+- 이전 릴리스로 링크 → `hejo-install` → 재시작 1회(추가 허가). 문이 답을 붙잡지 않으므로(4.4, 누를 때 바로 전달) 롤백 전에 비울 "미처리 답"이 없다. 재시작 순간에 들어온 누름의 결과는 셋 중 하나다: 기록 없음(앱 이력에 답 없음, 다시 누르면 됨), 기록·전달 끝남, 기록만 있고 전달 표시 없음(AC-14b "확인 못 했어요" + [다시 보내기]). 롤백한 옛 문은 `delivery` 필드·`redeliver`를 모르므로, 롤백 뒤 남은 `unknown` 답은 0.2.11 앱이 `delivery` 없음 = 표시 없음으로 그린다(위험 수용, 롤백 전 문 로그의 `undelivered` 개수를 ops-targets에 적는다). 옛 문은 새 선택 필드·`_meta.undo`를 무시한다. 롤백 뒤 `retract`·숨은 `std:comment`·기본 id 누름은 옛 문이 `invalid_frame`/`button_expired`로 거부하며, 앱은 그 답을 "답함"으로 둔 채 "지금은 취소할 수 없어요" 풍선을 보이고(AC-16b), 의견 글은 입력 줄에 남긴다. 디스코드 글의 버튼은 옛 문에서 누르면 "상호작용 실패"가 된다(기록 없음, 해 없음).
 - 앱 0.2.11은 옛 문(0.2.10 문)과 붙으면 모양 값·기본 버튼이 없으므로 AC-05로 그리며, 기본 버튼이 오지 않은 질문은 버튼 없이 보인다(입력창으로 답). [위험 수용: 앱만 먼저 설치되는 짧은 기간]
 
 ## 6. 증거 수준(공통 5절)
