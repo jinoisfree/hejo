@@ -24,3 +24,14 @@
 | AT-EQ-12 | AC-12 | 기준·후보 team-kit·team-delegation 전체 | 후보에만 있는 실패 노드 0, AT-EQ-07 새 시험 포함 |
 | AT-EQ-13 | AC-13 | `make-starter --target hermes-hejo-p --check` | 종료 0, 생성 틀의 명부에 `roles` 없음 |
 | AT-EQ-14 | AC-14 | 운영 명부·지시서 이관 전후(파싱 비교, 내용 출력 없음), 재시작 전후 로그 | `roles` 0개, `access` 값 = 기존 roles − responder, 기본 담당 id 동일, 연결 수 동일, 기준 밖 새 오류 0 |
+
+## 3단계
+
+| 시험 | AC | 입력 | 합격 기준 |
+|---|---|---|---|
+| AT-EQ-15 | AC-15 | 선언 파일 6개 + `pack.yaml` `core_toolsets` | 칸별 합이 spec-stage3 1절 표와 같음(집합) |
+| AT-EQ-16 | AC-16 | 가짜 홈: 출입증 [work], slack 목록에 플러그인 2개 + 기본 도구 일부·여분 1개 | 기본 도구 = 선언 합, 플러그인 자리·순서 보존, 여분 제거, hejo 복사 일치. 선언 없는 칸 이름이면 오류 |
+| AT-EQ-17 | AC-17 | 실행본 `hermes-config-assemble --check`(6명) | 차이 0. 아니면 쓰기 0, 차이 표 보고 후 멈춤 |
+| AT-EQ-18 | AC-18 | (가) 그대로 (나) 선언 사본에서 도구 1개 삭제 (다) 직원 설정 사본에서 기본 도구 1개 추가 | (가) PASS (나)(다) FAIL |
+| AT-EQ-19 | AC-19 | 적용 전후 photon·cron·cli 목록, `tools.tool_search`, 전체 시험, 설치 시험 14개 | 값 동일, 후보 전용 실패 0, 설치 시험 통과(또는 원인 보고) |
+| AT-EQ-20 | AC-20 | `make-starter --target hermes-hejo-p --check` | 종료 0 |

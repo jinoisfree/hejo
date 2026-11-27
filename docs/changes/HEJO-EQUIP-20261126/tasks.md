@@ -4,8 +4,8 @@
 |---|---|---|---|---|
 | 0 | 두 근간 문서·AGENTS 원칙·ADR-0001 반영 | design 2판 | 경미 | 완료(계획 담당 직접): 운영 저장소 `39c2a393`, hejo `6adf608` |
 | 1 / TASK-01 | 목록표를 모든 칸 선언에서 생성, 7개 `pack.yaml` 보완, `airport-check` 검사, 실행본 적용(재시작 없음) | [spec.md](spec.md), [handoff.md](handoff.md) | 일반 · 2·3 | 완료(verdict, 운영 `0a2f933d`) |
-| 2 / TASK-02 | 명부 `roles` → 출입증 `access`(동작 보존) | [spec-stage2.md](spec-stage2.md), [handoff-stage2.md](handoff-stage2.md) | 고위험 · 2·3 | 인계 |
-| 3 | 출입증 → 직원 설정 조립(`core_toolsets`, 도구 검색 지시서) | design 6절 | 고위험 | 2단계 뒤 계획 |
+| 2 / TASK-02 | 명부 `roles` → 출입증 `access`(동작 보존) | [spec-stage2.md](spec-stage2.md), [handoff-stage2.md](handoff-stage2.md) | 고위험 · 2·3 | 완료(운영 `04958c04`) |
+| 3 / TASK-03 | 출입증 → 직원 기본 도구 조립(`core_toolsets`, 차이 0) | [spec-stage3.md](spec-stage3.md), [handoff-stage3.md](handoff-stage3.md) | 고위험 · 2·3 | 인계 |
 | 4… | 칸별 직책 질문 전환 | design 6절 | 칸별 | 3단계 뒤 |
 
 ## 겹침

@@ -52,3 +52,44 @@
 | 작업 트리 `git diff --check` | 종료 0 | 변경 파일은 V-1 시험 1개 |
 
 운영 명부·지시서, 조립기, 등록 필터와 게이트웨이는 초기 상태다. 재시작·수집·운영 커밋은 미실행이다. AT-EQ-07 판정 정합화 뒤 V-1 변경과 이관 전 기준을 이어 쓴다.
+
+## TASK-02 · AC-07 정합화 뒤 구현 및 운영 적용
+
+명세 1.1판에 따라 이관했다. 운영 저장소 기준은 `9e208f776110865caaf5f8db860b20545a850ded`, 적용·수집 커밋은 `04958c04a3eb0cf7c05465dff809a673e557a3ac`다. 구현 작업 트리의 `.build/equip2/`에 아래 증거를 남겼다.
+
+- 명부의 출입증은 `access`로 읽는다. 옛 `roles` 키가 있으면 혼합 항목까지 출입증이 비고, 파일별 경고가 한 번만 남는다. `airport-check`는 이런 항목의 수를 보고하고 실패한다.
+- 기본 담당의 원본은 지시서의 `routing.default_responder`다. 비어 있거나 유효한 직원이 아니면 `default` → 명부 첫 직원 순으로 대체한다. 기존 직책 조회와 앱 권한 조회의 반환 계약을 유지했다.
+- 명부를 읽는 예약·파일 제안·앱·되돌리기 경로와 SOUL·스킬 조립은 `team_registry`를 경유한다. 공개 설치 틀에서 모집 템플릿의 분류 이름은 유지하고, 새 명부에는 `access`, 지시서에는 기본 담당을 쓴다.
+- 실행본 42개와 명부·지시서를 0700 폴더에 보관하고, 임시 파일과 이름 바꾸기로 교체했다. 명부·지시서의 다른 값, 키 순서와 주석을 비교했다. 출입증 순서와 적용 전 기본 담당을 보존했다. 게이트웨이는 승인 범위에서 1회 재시작했다.
+- 기본 `./sync` 뒤 실행본 44개와 미러의 해시가 일치했다. 소스·시험·설치 틀·근간 문구와 운영 기록까지 55개 경로가 `git commit --only`에 들어갔다. 범위 밖 미러와 별도 작업 문서는 작업 트리에 남겼다.
+
+### AC-09 · 남은 명부 관련 `roles` 검색 결과
+
+| 파일 | 남은 사용 근거 |
+|---|---|
+| `hermes_facility/team_registry.py` 88, 130–139, 176–192행 | 130행은 옛 저장 키의 존재 여부 검사다. 나머지는 정규화한 조회 결과와 기존 공개 함수 계약이다. |
+| `hermes_router/owner_contract.py` | 명부 역할 키 조회가 없다. 기본 담당 선택을 `team_registry`로 위임한다. |
+| `hermes_schedule/catalog.py` 49행 | `roster_at()`으로 받은 정규화 결과에서 예약 담당을 고른다. |
+| `hermes_team_services/file_drop_suggest.py` 29–31, 249, 274, 280, 347, 354행, `file_drop_review.py` 85행 | `roster_at()`으로 받은 출입증을 파일 제안용으로 좁힌다. 검토기는 그 제안용 결과를 재사용한다. |
+| `hermes_team_services/work_metrics.py` 69행 | 모델 호출 관측 결과의 분류 키다. 명부 조회가 없다. |
+| `hermes_governance/app_undo.py` 34–38행 | 기존 플러그인 설정과 `roster_at()`의 조회 결과를 이용한다. |
+| `hermes_facility/app_registry.py` 23–34, 56, 79, 88–89행 | 기존 앱 권한 추론과 도움말에 정규화 결과를 사용한다. 명시 앱 목록은 `team_registry.read_team()`을 통해 얻는다. |
+| `hermes-skill-assemble` 108행, `hermes-soul-assemble` 79, 89–97행 | 정규화한 값으로 매뉴얼과 SOUL의 기존 치환 계약을 유지한다. 나머지 `roles/` 표기는 서가 경로다. |
+| `starter-templates/install_support.py` 380, 480행, `installation.json` 4행 | 최상위 `roles`는 모집 템플릿을 분류하는 키다. 직원 명부를 쓰는 필드는 `access`다. |
+
+### 검증
+
+| 기준 | 실행 결과 | 증거 |
+|---|---|---|
+| 착수·이관 구조 | 고정 SHA-256 3개 일치, 플러그인 실행본의 작업 밖 차이 0, 유휴·300초·수정 시각 통과. 명부 6개와 기본 담당 1개의 이관, 주석 및 순서 보존 확인 | `preflight.log`, `owner-structure.log`, `applied-file-manifest.json` |
+| AT-EQ-07~09 | 핵심 pytest 87개 통과. 실제 `airport-check --snapshot`에서 새 항목은 종료 0, 옛 항목과 혼합 항목은 각각 종료 1이며 `roster-access`만 실패 | `kit-target.log`, `airport-roster-{access,old,mixed}.log` |
+| AT-EQ-10 | 활성 실행 환경의 새 프로세스에서 이관 전·후 JSON 바이트 동일. 직원 6개, 역할 질문 8개, 결과 9구획 | `registry-{before,after}.json`, `registry-after.log` |
+| AT-EQ-11 | 조립기 3종 `--check` 적용 전후 모두 종료 0. 재시작 전후 직원 6개의 등록 덤프 JSON 동일 | `assembly-{before,after}.json`, `{before,after}-registration.json` |
+| AT-EQ-12 | team-kit은 기준 5,332 통과·76 실패·1 오류에서 후보 5,339 통과·74 실패·1 오류로 바뀌었다. team-delegation은 양쪽 모두 2,891 통과·69 실패·264 오류다. 두 묶음의 pytest 종료 코드는 모두 1, 후보에만 있는 실패·오류 노드는 0개이며 비교 종료 0 | `{kit,delegation}-{before-comparable,after}.xml`, `full-node-delta-comparable.log` |
+| AT-EQ-13 | 임시 배포 사본에 대해 `./make-starter --target hermes-hejo-p --check` 종료 0, 419개 파일·유출 탐지 0. 격리한 설치·조립·내보내기 pytest 101개 통과. 신규 설치 시험에서 `access` 및 사장 지시서의 기본 담당을 확인 | `starter-check.log`, `root-assembly-install.log` |
+| AT-EQ-14 | 재시작 1회, 연결 수 hejo 6·Slack 6·photon 1 동일. 기준 밖 오류 0, Discord 실패 0. hejo 링크·릴리스·설치 영수증과 설정 파일·서비스 정의의 수정 시각은 전후 동일 | `rollout.log`, `after-log-check.json`, `rollout-result.json` |
+| 수집·커밋 | 기본 `./sync`, 기본 `./airport-check`, 범위 한정 `git diff --check` 및 `git commit --only` 모두 종료 0 | `sync.log`, `airport-check.log`, `ops-commit.log`, `collection-result.json` |
+
+명세에는 시험 이관 대상이 58개로 집계됐으나, 명부·설치 틀을 실제로 쓰는 fixture와 관련 회귀 시험을 확인해 시험 영역에서 40개 파일을 변경했다. 공용 fixture를 사용하는 파일과 정규화한 결과만 다루는 파일은 집계에 넣지 않았다. V-1에서 추가한 팩 카탈로그 회귀 시험도 40개에 포함된다.
+
+별도 확장 시험인 `tests/test_public_installation.py` 포함 실행에서 14개가 임시 홈에 Hermes Python을 준비하지 못해 종료 1이었다. AT-EQ-13의 공개판 검사와 준비된 임시 홈의 신규 설치 시험은 통과했다. 운영 커밋은 로컬에 있으며 푸시는 별도 절차로 남아 있다.
