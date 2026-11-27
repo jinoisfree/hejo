@@ -7,10 +7,12 @@
 | 2 / TASK-02 | 명부 `roles` → 출입증 `access`(동작 보존) | [spec-stage2.md](spec-stage2.md), [handoff-stage2.md](handoff-stage2.md) | 고위험 · 2·3 | 완료(운영 `04958c04`) |
 | 3 / TASK-03 | 출입증 → 직원 기본 도구 조립(`core_toolsets`, 차이 0) | [spec-stage3.md](spec-stage3.md), [handoff-stage3.md](handoff-stage3.md) | 고위험 · 2·3 | 완료(운영 `9cea8e32`) |
 | 4 / TASK-04 | 도구 검색 auto(사장 결정) + 직책 이름 정리(이름만, 사장 결정) | [spec-stage4.md](spec-stage4.md), [handoff-stage4.md](handoff-stage4.md) | 고위험 · 2·3·4 | 완료(운영 `45d987f3`, 기준선 사장 커밋 `08002d59`·`527d350b`). AT-EQ-23 관측 대기 |
+| 5 / TASK-05 | 사장 대화 도구 범위와 도구 검색 병행(4단계 설계 누락 수정: 허용 목록이 열쇠 3개를 지워 캘린더 도구 소실, `tool_call` 구멍 차단) | [spec-stage5.md](spec-stage5.md), [handoff-stage5.md](handoff-stage5.md) | 고위험 · 2·3·4 | 인계(2026-11-27) |
 
 ## 겹침
 - 운영 저장소 팩 이관 작업(판정 보류): 같은 `catalog.json`·`pack_selection.py`를 쓴다. 1단계 착수·적용 때 실행본 해시가 spec 기준과 다르면 멈추고 보고한다. 1단계가 끝나면 그 작업은 새 팩의 `pack.yaml`만 두고 생성기를 돌리면 된다(목록표 손 편집 금지).
 - HEJO-REF-PHOTO(실물 관측 대기): 파일 겹침 없음(cctv `pack.yaml`은 이미 목록표와 같음).
+- BLACKCOW-PACK-MOVE(운영 저장소): 5단계가 team-kit `__init__.py` 등록 줄을 고치면 그 작업 P1과 겹친다. 5단계 착수 때 P1 미착수를 확인하고, P1은 5단계 반영 뒤 기준을 갱신한다.
 
 ## 병렬 갈래
 없음(갈래 3개 미만: 생성기 → 선언 보완 → 검사 → 적용이 순서로 이어짐).

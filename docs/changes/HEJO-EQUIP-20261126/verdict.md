@@ -62,3 +62,14 @@
 5. 기준선: 사장 커밋 `08002d59`(--rebaseline이 snapshot 전용 32개를 함께 지움)는 `527d350b`(이전 기준선 − 옛 지문 12 + 새 지문 12, 113개)로 정정됐다. 정정본은 계획 담당 검증본과 바이트가 같다.
 6. 현재 명세 반영: `docs/spec/current/staff-access.md` 작성, ADR-0001 결과 갱신, design.md 상태 "적용".
 7. 남은 것: AT-EQ-23 관측(도구 검색이 문턱을 넘는 직원의 실제 대화에서 `Tool Search (tier` 줄과 오류 없는 `tool_search`/`tool_call`), 푸시 승인.
+
+---
+
+## 4단계 AT-EQ-23 관측 결과 (2026-11-27)
+- 결과: **실패(관측)**. 원인 분류: 설계·계약 오류(4단계 설계 누락, 계획 담당).
+- 근거:
+  - 12:18 집행 담당 직원 hejo DM 일정 생성 요청에서 `offered tools (18)` WARNING이 찍혔다. 캘린더·개인업무 도구가 0개였다(11/26에는 75개).
+  - 같은 턴에 `tool_search activated (tier 1): 27 visible, 57 deferred`가 찍혔다.
+  - `owner_context` 허용 목록 필터가 열쇠 3개를 지운다.
+  - 사장 대화 필터를 거치지 않는 다른 직원은 11:24 `tool_call` 성공(본체 경로 정상).
+- 4단계 판정 "완료"를 "부분 완료(사장 대화 도구 범위 회귀)"로 정정한다. 처분: 5단계 TASK-05([spec-stage5.md](spec-stage5.md)). AT-EQ-23은 AT-EQ-35 관측으로 닫는다.
