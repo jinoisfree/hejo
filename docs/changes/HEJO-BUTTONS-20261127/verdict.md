@@ -190,3 +190,25 @@
 4. 끝나면 TASK-01 완료 판정 뒤 TASK-02(디스코드)로 간다.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
+
+## 9회차 (2026-11-28) — TASK-01 완료 · 작업 전체 미완료(TASK-02·03·05·06 남음)
+
+- 대상: 공개 worktree 커밋 `1ecbc94`(부모 `5e3b57e`), 6개 파일(+176/−13). 계획 담당이 diff 전체를 직접 읽었다.
+
+### 직접 확인한 것
+| 확인 | 결과 |
+|---|---|
+| TK2-01 | 즉시 고침 경로: `hejo_buttons` 키가 없고 원래 버튼 글이면 `frame["buttons"]=[]`. 미뤄 쓰기·분할 경로: 마지막 조각 기준으로 `hejo_buttons=[]`. `journal.message`는 `buttons==[]` 고침이면 `_meta.buttons` 매핑도 숨긴다(재생·복구 일치). 판별은 `reply_rules.has_native_buttons` 한 곳에서 한다(history·history_queries 공용). 4.4와 맞다 |
+| TK2-03 | `delete` 기록 실패이고 기록장에 실제로 지워지지 않았을 때만 `journal_write_failed`. 기록은 됐고 방송만 실패하면 로그로 남기고 계속한다. 상태 되돌리기·알림 실패는 로그(종류만). 끝에 `retract_ack` 하나만 보낸다. 4.4 2b와 맞다 |
+| 시험 | 수락 41 통과(`revision8-buttons.log`). 전체 698 통과 + 기준본과 같은 1 실패, 새 실패 0(`revision8-comparison.log`). scan 0, delivery 0, 앱 시험 0 |
+| 변이 검사 | 6개 중 5개가 실패를 잡았다. 살아남은 1개(`delete` 실패 경우)는 수정 전에도 `journal_write_failed`를 보내던 경로라 변이와 차이가 없는 게 맞다 |
+| 부작용 점검 | `_meta.buttons` 숨김은 `buttons==[]` 고침 전체에 적용된다(답 버튼 포함). 답 버튼 전달은 매핑을 쓰지 않고, 다시 보내기 경로는 원 레코드를 훑으므로 영향 없음 |
+| 공개 worktree | `git status --short` 출력 없음. `github/main`에 미포함(작업 브랜치, 푸시 대상 아님 — 공개 반영은 TASK-02·03 뒤 일괄) |
+
+### 설계 적합성(4.2)
+- 명세 7판 정정본(4.3·4.4·2b)과 맞다. 새 칸·저장 없음. 원래 버튼 판별 규칙이 세 곳에 흩어져 있던 것을 `reply_rules` 한 곳으로 모은 것은 0절(규칙 원본 = 문 한 곳)과 맞다.
+
+### 판정
+- **TASK-01 완료**(공개 문, AT-HB-01~16과 05b·10b·10c·11b·11c·12b·14b). 남은 한계 TK2-02(Hermes slash 해결기 반환값)는 범위 밖으로 기록돼 있다.
+- 다음: TASK-02(디스코드 문, 같은 공개 worktree).
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료(작업 전체), condition 교차 모델.
