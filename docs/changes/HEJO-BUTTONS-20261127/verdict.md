@@ -119,3 +119,43 @@
 - 원인 분류: 설계·계약 오류(요구 불변). 화면 요구(AC-20·21: 질문 줄, 남은 수, 답한 질문 접기)는 그대로 두고 자료 계약만 바꾼다. 사용자 결정 범위 밖의 세부라 사용자 재확인은 필요 없다.
 - 수정(spec 7판 4.2·4.5·AC-20, 수락 시험 AT-HB-14·14b·35): `notices` 행은 크기가 정해진 미리보기(`asksPreview` 최대 3, `asksWaiting`, `asksAnswered`, 글 240바이트 이하)만 둔다. 전체 질문은 새 조회 `asks{key, cursor, limit}`가 기존 rows 페이지 규칙으로 질문 하나 = 행 하나로 준다. 앱은 "질문 N개 더"·답한 질문 펼치기·모아서 보내기 때 그 조회를 쓴다. 승인 뒤 계약 변경이므로 계획 재검증을 받는다.
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.
+
+## 7회차 (2026-11-28) — 부분 완료(TASK-01 구현, 차단 1·권고 5 수정 필요)
+
+- 대상: 공개 worktree 브랜치 `hejo-buttons-public-20261127`, 커밋 `c68a9c1a2a3eadf4ebaade42ec9d2fb332667ae1`(기준 `6fdb0e0`), 13개 파일(+1314/−100). 구현 보고 [impl-report.md](impl-report.md).
+- 검증 조건: 교차 모델. 계획 담당이 코드를 직접 읽었다(`reply_rules.py`, `adapter.py` click·_deliver_answer·change_answer·receive). 별도 독립 코드 검토자(하위 에이전트)가 diff·명세·임시 사본 시험으로 결함을 찾았고, 계획 담당이 그중 TK1-01·03·04를 코드로 다시 확인했다.
+
+### 직접 확인한 것
+| 확인 | 결과 |
+|---|---|
+| 시험 | 수락 19개 통과(`acceptance-final.log`). 전체 `scripts/test.sh`는 기준 657 → 후보 676 통과이고, 같은 1건(`test_at_htr_02_tracked_sources`, 기준본에서도 실패)만 실패한다. 새 실패 0(`comparison-task01.log`). scan 0, delivery 0. 앱 시험은 basetemp를 바꿔 다시 돌려 통과 |
+| 기존 시험 기대값 변경 3건 | `test_boundaries`·`test_delivery_parity`·`test_gate_extensions`의 프레임 순서가 AT-HB-08·12의 새 순서(기록 → 전달 → 표시 → ack)로 바뀌었다. AT 번호 주석이 있고, 회귀를 가리지 않는다. wire 해시 갱신에도 AT-HB-15 주석이 있다 |
+| 잠금·최대 한 번 전달·취소 판정·옛 답·크기 상한·`asks` 모양 | 명세와 맞다(독립 검토와 계획 담당이 같은 결론) |
+
+### 결함
+| ID | 심각도 | 내용 | 확인 |
+|---|---|---|---|
+| TK1-01 | 차단 | 갈래 없는 일반 사장 글이 앞 질문 전부의 `answer`가 되어, **원래 버튼(Hermes 승인 요청 등)을 더 누를 수 없다**(`adapter.py` `click`의 `projected["answer"] and not repeat`). Hermes 승인 대기가 시간 초과까지 묶인다. 원인은 명세 4.3·4.4의 모호함(계약 결함)이다 | 계획 담당이 코드로 확인. 독립 검토가 임시 시험으로 재현 |
+| TK1-02 | 권고→수정 | `receive`가 falsy를 돌려주면(처리 중 방 구성원 변경, 스레드 삭제 등) `click`이 `click_ack`도 요청 id가 달린 오류도 보내지 않는다. `retract`는 `delete` 뒤 `retract_ack`가 빠져 앱이 "확인 중"에 머문다 | 코드(`_deliver_answer`, `change_answer` 끝) |
+| TK1-03 | 권고→수정 | 방에서 답 글을 `recipients:[직원]`로 **먼저** 기록한 뒤 `receive`가 `room_context`를 계산한다. 그래서 놓친 방 글 맥락이 0이 된다(`rooms.py` 97-99는 recipients가 있는 마지막 글 이후만 본다). 회귀다 | 계획 담당 확인 |
+| TK1-04 | 권고→수정 | `notices` 종 조건에서 `posts[-1]['role'] != 'owner'`를 지워, 사장이 목표 답을 한 직후 남은 질문의 종이 다시 켜진다 | 계획 담당 확인(diff 194-195) |
+| TK1-05 | 권고→수정 | 기본 4개 버튼이 `message` 프레임을 만들 때만 붙는다. 나중에 질문이 되는 글(스트리밍 `edit`로 승인 요청 문구 완성, 뒤에 오는 `state{asked}`)은 실시간 프레임에 기본 버튼이 없다(AC-03 실시간 불일치) | 독립 검토 |
+| TK1-06 | 권고→수정 | AT-HB-13·06·08·12·14b 시험이 행의 요구를 다 확인하지 않는다(Q1 `answer.label`·Q2 `text` 미확인, "다른 방"을 방 구성원이 아니라 기능 검사로 시험, 취소 뒤 레코드 수·같은 버튼 재누름 미확인, 원래 버튼 취소 뒤 버튼 없음 미확인, 라벨 제어 문자 제거 미확인) | 독립 검토 |
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세와 같다. 규칙은 `gate/reply_rules.py` 한 곳에 있고, 기록장 레코드 종류는 그대로이며, 새 저장은 없다. 기존 `_native_click_lock`은 질문별 잠금으로 대체됐다(4.4 의도와 같음).
+- TK1-01은 구현이 명세를 따랐는데 명세 자체가 원래 버튼을 고려하지 않은 것이다. 명세 4.3·4.4·AC-15를 정정했다: 목표 답이 일반 답보다 우선하고, 해결 전 원래 버튼 질문은 일반 글을 답으로 보지 않는다. AT-HB-11c를 더했다.
+
+### 원인 분류
+- TK1-01: 설계·계약 오류(정정함). TK1-02~05: 구현 결함. TK1-06: 시험 약함.
+
+### 수정 계획(같은 공개 worktree, TASK-01 이어서)
+1. TK1-01: 명세 4.3 (1)~(3)(목표 답 우선, 해결 전 원래 버튼 질문은 일반 글을 답으로 보지 않음, 취소 뒤 다른 살아 있는 답이 있으면 그 답)을 `history_queries`(질문 `answer`·waiting·`asksPreview`/`asksWaiting`)와 `click` 막음에 적용한다. 원래 버튼 해결이 실패하면 직원 글 버튼도 지운다(4.4). AT-HB-11c (가)~(사)를 구현한다.
+2. TK1-02: `_deliver_answer`·`change_answer`의 모든 실패 경로에서 요청 `id`가 달린 오류(`button_expired`/`journal_write_failed` 등)를 보낸다. 취소는 `delete`를 쓴 뒤 알림 전달이 실패해도 `retract_ack`를 보낸다(취소 자체는 됐으므로). 실패 사례 시험을 더한다.
+3. TK1-03: 방 답은 `room_context`를 기록 **전에** 계산해 `receive`에 넘긴다(예전 경로와 같은 맥락). 방 질문과 누름 사이에 다른 직원 글이 있는 시험을 더한다.
+4. TK1-04: 종 조건을 예전처럼 "마지막 글이 사장 글이면 다시 울리지 않음"으로 되돌리되, 질문 행은 남긴다(AT-HB-14). 시험을 더한다.
+5. TK1-05: 질문 판정이 바뀌는 `edit`·`state` 프레임에도 기본 버튼(모양 값 포함)을 같이 실어 보낸다(투영 한 곳에서 계산). 시험을 더한다.
+6. TK1-06: AT-HB-13·06·08·12·14b 시험을 행 기대값대로 보강한다.
+7. 전체 `scripts/test.sh`(기준본과 비교), scan, delivery를 다시 돌리고 `git commit --only`.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
