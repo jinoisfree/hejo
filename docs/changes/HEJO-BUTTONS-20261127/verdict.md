@@ -1,0 +1,48 @@
+# HEJO-BUTTONS 판정
+
+## 1회차 (2026-11-28) — 미완료
+
+- 대상: TASK-04(team-kit 호환 확인, 코드 변경 없음)만 실행됨. 운영 저장소 확인용 worktree(경로 `AGENTS.local.md`), 기준 `ba3aa47fe501efdb1faaa964b5834e652e237a57`, 증거 그 worktree `.build/buttons/`(`base.txt`·`teamkit-check.py`·`teamkit-check.log`·`report.md`). TASK-01~03·05·06은 착수 전.
+- 검증 조건: 교차 모델(계획·검증 Claude, 구현 Codex). 고위험.
+
+### 직접 확인한 것
+| 확인 | 결과 |
+|---|---|
+| 착수 조건 | `github/main` = `db5a446`, FOLLOW 공개 `3fcf5d3` 미포함(구현 보고의 `merge-base` 종료 1과 같음). 운영 설치는 FOLLOW 운영 릴리스를 가리킨다는 보고. 따라서 TASK-01 착수 불가가 맞고, TASK-04만 한 것이 handoff 9번과 맞다 |
+| 확인용 worktree | `git status --short` 출력 없음, HEAD `ba3aa47f`. 제품 변경·커밋 없음 |
+| `teamkit-check.log` | 일반 스레드 8개 입력은 모두 통과(hook 없음). 새 누름(`std:approve`·`std:confirm`·의견·`std:comment`)에는 질문 맥락이 붙고 본문이 유지된다 → spec 1절 가정 중 "기본 버튼·의견 누름 호환"은 일반 스레드에서 성립. 등록 보고 스레드 8개는 옛 답·대조 글 포함 **모두** `skip`(starter_plugins_thread) |
+| 코드 읽기 `starter_plugins.py` `skip_report_thread`·`collect` | 보고 스레드는 사장 글을 LLM에 보내지 않고 막는다. 그 대신 `collect()`가 기록장(`read_thread`)을 폴링해 사장 글을 처리하고 `processed`에 seq를 남긴다. 취소 알림 이벤트는 기록장에 없으니 폴러가 볼 수 없다. 폴러가 이미 처리한 답을 뒤에 지워도 `decision`은 그대로 남는다 |
+| 더 넓은 범위(`__init__.py` 1142-1188·1507, `hermes_execution/__init__.py` 2780-2788, `app_results.py` 31, `proposal_decisions.py` 404) | `pre_gateway_dispatch` 소비자가 더 있다: org_review, starter_plugins, reviews, handler, opinion, app_results, proposal_decisions, link_decisions, conflict_decisions, video_job. 기록장 폴러도 더 있다: learning_report, paseo_autofix, org_review, proposal_decisions, native_tools. 구현 담당은 첫 불일치에서 멈췄으므로 이들은 미판정이다 |
+| 본체 busy 기본값(보고 인용 `run_config_loaders.py`·`run_busy.py`) | 기본은 interrupt다. 하위 작업·압축 중이면 queue로 강등된다. 사전 처리기가 소비한 글은 busy 처리에 닿지 않는다. 계획 담당은 본체를 다시 읽지 않았다(보고 인용 수준) |
+
+### 설계 적합성(4.2)
+- 코드 변경이 없어 적합성 판정 대상이 없다. 확인용 스크립트·보고는 추적 제외 `.build/`에 있다(규칙 준수).
+
+### 원인 분류: 설계 가정 오류(요구 불변)
+- spec 1절·4.4가 가정한 것: "답은 `MessageEvent`로 직원(LLM)에게 가고, 취소 알림도 같은 길로 가면 된다."
+- 실제 직원 쪽의 소비 경로는 셋이다.
+  - (1) LLM 턴.
+  - (2) `pre_gateway_dispatch` 사전 처리기. 누름을 바로 실행하고 LLM에 보내지 않는다(skip).
+  - (3) 기록장 폴러. 스레드 글을 나중에 읽어 처리한다.
+- (2)(3)에서는 취소 알림이 닿지 않는다. (2)에서는 원래 답이 LLM에 가지 않았는데 알림만 LLM에 갈 수도 있다. (3)에서는 이미 처리한 답을 지워도 결정이 남는다.
+- 사장 결정("모두 먼저 보내기", 이미 한 일은 되돌리지 못하고 알림으로만 알린다)은 바뀌지 않는다. 바뀌는 것은 **알림을 어디로 어떻게 보내느냐**라는 계약 세부다.
+- 경로별 사실이 모이기 전에는 설계를 정하지 않는다(추측 설계 금지).
+
+### 수정 계획
+1. TASK-04를 이어서 한다(조사 확장, 코드 변경 없음, 같은 확인용 worktree).
+   - 위 사전 처리기 10곳과 기록장 폴러 5곳마다, 같은 가짜 이벤트·임시 홈 방식으로 표 한 줄씩 만든다. 각 줄에 적을 것:
+     - (a) 기본 승인·확인·의견·`std:comment` 누름을 소비하는가(skip/통과), 소비하면 바로 실행하는가.
+     - (b) 취소 알림 이벤트가 그곳에서 어떻게 되는가.
+     - (c) 폴러라면 처리 전 취소(기록 `delete`)와 처리 뒤 취소에서 각각 무엇이 남는가.
+     - (d) 그 소비자가 다루는 스레드·버튼 묶음.
+   - 결과는 `.build/buttons/consumers.md`와 로그에 남긴다.
+   - 불일치가 나와도 멈추지 않고 표를 끝까지 채운다.
+   - 이번 조사 지시에 한해 handoff 9번 TASK-04의 "첫 차이에서 멈춤"을 대신한다.
+2. 계획 담당은 표를 받아 취소 알림 계약을 다시 정해 spec 5판을 쓰고 계획 검증을 다시 받는다. 후보:
+   - 원래 답이 간 경로로만 알림을 보낸다.
+   - 사전 처리기·폴러가 처리했으면 문 쪽 알림 대신 그 소비자가 `delete`를 읽어 대응한다(team-kit 변경, 범위 확대).
+   - 위 둘이 모두 안 되면 그 스레드 종류에서는 취소를 내보이지 않는다.
+   - 범위가 team-kit 변경으로 넓어지면 사장에게 알린다.
+3. TASK-01 착수 조건(FOLLOW 공개 반영)은 그대로다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.

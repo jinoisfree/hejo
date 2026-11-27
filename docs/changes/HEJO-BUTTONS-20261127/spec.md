@@ -42,7 +42,7 @@
 - 가운데 창(`TodoDrawerView/Model.swift`): 폭 290, 질문 카드 = 스레드 하나(높이 52), 카드에 버튼 없음. 올리면 초록 ✓ 띠 → 5초 뒤 `sendText("확인")`(질문 연결 없음, HEJO-CARD-DONE), 아래에 "확인 보냄 · 되돌리기" 줄.
 - 디스코드 문(`gate/discord.py` `_send_message` 568-572): 답 버튼을 `선택: 승인 / 거절` 글 줄로 붙임. `on_interaction`·`discord.ui`·`custom_id` 없음. 웹후크는 봇이 만든 것(`webhook()` 524-531, 애플리케이션 소유) → 누르는 버튼을 달 수 있다(Discord 공식 문서). Hermes 디스코드 어댑터는 자기 글에만 `discord.ui.View`를 쓰고 전역 `on_interaction`이 없다. custom_id는 `clarify:…`, `model_*`, 무작위 id.
 - 디스코드 사장 확인: 짝 `pair{guild_id, user_id, tag}`(금고 `discord.json`, 문만 읽음)와 글쓴이를 비교(`discord.py` 264).
-- 직원 쪽: 클릭 답은 지금처럼 "라벨 글 + `_hermes_button`"으로 받는다. 기본 버튼이 누름이 되어도 처리기들은 `text == 라벨` 또는 `_hermes_button` 일치로 같은 결과를 낸다(`app_results.py` 85-165, `vault_backup_approval.py` 261-266 등). 바꿀 코드 없음 [가정: TASK-04에서 확인].
+- 직원 쪽: 클릭 답은 지금처럼 "라벨 글 + `_hermes_button`"으로 받는다. 기본 버튼이 누름이 되어도 처리기들은 `text == 라벨` 또는 `_hermes_button` 일치로 같은 결과를 낸다(`app_results.py` 85-165, `vault_backup_approval.py` 261-266 등). 바꿀 코드 없음 [가정: TASK-04에서 확인]. → **TASK-04 1회차 반증(2026-11-28)**: 직원 쪽 소비 경로는 LLM 턴·`pre_gateway_dispatch` 사전 처리기·기록장 폴러 셋이고, 등록 보고 스레드(starter_plugins)는 사장 글을 모두 skip하고 기록장 폴링으로 처리해 취소 알림이 닿지 않는다. 경로별 조사 뒤 4.4 취소 알림 계약을 다시 정한다([verdict.md](verdict.md)).
 
 ## 2. 용어
 
