@@ -1,6 +1,6 @@
 # HEJO-DISCORD-FOLLOW 명세·설계
 
-- 3판 · 상태: 초안(계획 검증 1회차 DF-R1-01~03, 2회차 DF-R2-01·02 반영, 재검증 대기) · 2026-11-27 · 변경 이력: [plan-review.md](plan-review.md)
+- 3판 · 상태: 승인(계획 검증 3회차 APPROVED, 1회차 DF-R1-01~03·2회차 DF-R2-01·02 반영) · 2026-11-27 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446`(HEJO-RESULT-DONE 반영), 운영 문 줄 `hejo-result-done-ops-20261127` `c2b292d`(서버에서 실행 중인 공용 릴리스 `c2b292d3adb0-result-done`과 같은 커밋). 전체 해시는 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 선택 세 가지)
 - 위험도: **고위험**(공통 4절 "데이터 삭제·비가역"). 사장의 디스코드 서버에서 글과 글 묶음을 지운다. 지운 디스코드 글은 되살릴 수 없다. 원본인 기록장은 바뀌지 않는다. 운영 문을 교체한다(재시작 1회, 롤백 재시작 1회).

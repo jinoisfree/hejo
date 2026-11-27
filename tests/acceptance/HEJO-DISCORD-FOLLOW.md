@@ -1,6 +1,6 @@
 # HEJO-DISCORD-FOLLOW 수락 시험
 
-- 3판(spec 3판과 짝, 계획 검증 1회차 DF-R1-01~03, 2회차 DF-R2-01·02 반영) · 상태: 명세 확정 / 코드: 기대값 스크립트 `tests/acceptance/discord_follow_expect.py`만 작성(나머지는 구현 담당이 `tests/acceptance/test_discord_follow.py`로 옮김, 기대값 소유는 기획설계) / 실행: 기대값 스크립트만 서버 사본으로 실행(seq 1608, 글 묶음 56 · 남는 16개 글 묶음의 디스코드 글 26, 깨진 줄 넣은 사본은 종료 2) / 독립 검토: 계획 검증 재검증 대기
+- 3판(spec 3판과 짝, 계획 검증 1회차 DF-R1-01~03, 2회차 DF-R2-01·02 반영) · 상태: 명세 확정 / 코드: 기대값 스크립트 `tests/acceptance/discord_follow_expect.py`만 작성(나머지는 구현 담당이 `tests/acceptance/test_discord_follow.py`로 옮김, 기대값 소유는 기획설계) / 실행: 기대값 스크립트만 서버 사본으로 실행(seq 1608, 글 묶음 56 · 남는 16개 글 묶음의 디스코드 글 26, 깨진 줄 넣은 사본은 종료 2) / 독립 검토: 계획 검증 3회차 APPROVED
 - 하네스: `tests/acceptance/test_discord.py`의 가짜 `Native`·`Guild`·`Channel`·`Hook`과 `pair`·`activate`·`settled` 도우미를 쓴다. 구현 담당이 가짜에 글 묶음(이름·`archived`·`auto_archive_duration`·`edit`·`delete`), 웹후크 `edit_message`·`delete_message`·`fetch_message`, "없음"·권한 없음·속도 제한 실패 주입을 더한다. 가짜의 모든 바꾸는 호출은 순서대로 기록한다.
 - 가짜 명부(`alpha`)·가짜 서버 id만 쓴다. 실제 id·본문을 시험 파일에 넣지 않는다.
 - 기준본(`db5a446`)에서는 새 동작이 없으므로 AT-DF-01~20은 실패가 정상이다. 단 **AT-DF-03과 기존 `test_discord.py`·`test_discord_sections.py`는 기준본에서도 통과**해야 한다(착수 때 `.build/discord-follow/baseline.log`).

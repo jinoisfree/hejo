@@ -18,3 +18,7 @@
 | DF-R2-02 (차단) AC-13b가 default·reply 밖의 글 종류를 모두 시스템 알림으로 보고 무시한다 | 수용 | 맞다. 알 수 없는 종류를 무시하면 지우면 안 될 글 묶음을 지울 수 있다. 반영: 글 종류를 셋으로 나눴다. 일반 글(`default`·`reply`), 무시해도 되는 시스템 알림 네 종류(`recipient_add`·`recipient_remove`·`channel_name_change`·`pins_add`), 그 밖의 모든 종류(알 수 없는 종류 포함)인 미분류. 미분류가 하나라도 있으면 글 묶음째 지우지 않고 지워진 문 글만 지운다(`kept_posts`). 시험은 AT-DF-13b (d)(목록 밖 종류·알 수 없는 정수 종류 → 남김)와 (e)(허용 네 종류 중 둘 → 지움) |
 
 바뀐 파일: spec.md(3판: 2절 지워진 글, AC-13, AC-13b), tests/acceptance/HEJO-DISCORD-FOLLOW.md(3판: AT-DF-13b (d)(e), AT-DF-13c), tests/acceptance/discord_follow_expect.py(원래 글 확인), handoff.md(0·2·8). 운영 저장소 `approved-snapshot.json`은 바꾸지 않았다(새 규칙으로 다시 계산해도 같음).
+
+## 3회차 (2026-11-27) — APPROVED, planHash `ebbcfd537f69ed6f8de8a765fff791c90f7d1136c79a00c8402325fc5d13bb73` (spec 3판)
+
+지적 없음. 계획(spec 3판, 수락 시험 3판, handoff)을 그대로 유지하고 구현을 시작한다. 이 통과를 계약7 사전 별도 검토(교차 모델)로 인정한다(10-planning 계약7 첫 계획 사전 검토).
