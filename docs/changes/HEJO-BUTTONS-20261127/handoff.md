@@ -24,4 +24,4 @@
 
 [인계 전 점검]
 - 기준 커밋 호환: 2026-11-27 `github/main` = `db5a446`, FOLLOW 공개 `3fcf5d3`(미반영), 서버 문 = `c2b292d` 계열. 착수 때 tip이 FOLLOW 반영본이 아니면 멈추고 보고한다.
-- G1: spec 3절, 사용자 결정 brainstorm. G2: spec 0·1·4절. G3: 수락 시험 명세, 계획 검증 대기. G4: 위험도·롤백(spec 5.3)·REQ→AC→시험→TASK(tasks.md).
+- G1: spec 3절, 사용자 결정 brainstorm. G2: spec 0·1·4절. G3: 수락 시험 명세, 계획 검증 4회차 APPROVED. G4: 위험도·롤백(spec 5.3)·REQ→AC→시험→TASK(tasks.md).

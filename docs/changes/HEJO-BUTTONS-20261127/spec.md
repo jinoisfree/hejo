@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 4판 · 상태: 계획 검증 3회차 BLOCKED 반영, 재검증 대기 · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 4판 · 상태: 승인(계획 검증 4회차 APPROVED) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
