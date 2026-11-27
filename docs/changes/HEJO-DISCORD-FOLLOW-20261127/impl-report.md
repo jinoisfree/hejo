@@ -46,3 +46,17 @@
 **구현 판단 상태는 운영 적용 보류다.** 실제 정리와 수정은 실행됐으며 롤백으로 삭제가 복원되지는 않는다. 현재 운영 문은 이전 `c2b292d3adb0-result-done`이다. 승인된 적용 재시작 1회와 롤백 재시작 1회를 모두 사용했다. AT-DF-23 사용자 관측은 미실행이다. 다음 검토에서는 제목 변경의 단발 429 처리와 실시간·시작 맞추기의 동일 글 묶음 직렬화, 비가역 처리 건수, 다중 줄 경고의 기준 판정을 우선 확인한다. 재적용의 새 조건과 재시작 권한은 운영 문과 승인 목록을 다시 대조한 뒤 확정한다.
 
 운영 증거는 운영 저장소 로컬 커밋 `7cdc1f7e6e494d1e24555ce3ce01e566c6d47d0a`에 기록했다. 관측 스크립트의 실행 원본을 로컬 증거로 보존하고 수정본에서 게이트웨이 경고의 이어지는 줄을 묶어 처리한다. 실제 두 재시작의 로그를 재생해 알려진 경고로 분류하고, 별도로 넣은 무관한 ERROR 하나는 검출했다(`v4-observer-recheck.log`). 실행 서버에 변경을 추가로 적용하지 않았다.
+
+## 재적용 (2026-11-27~28, KST)
+
+[재적용 인계](handoff-reapply.md)에 따라 운영 후보 `9acf0567694a4bbfebb5b248fb937975624d7acd`의 기존 릴리스를 재적용했다. 증거 수준 3이다. 아래 로그는 운영 문 worktree의 `.build/discord-follow/reapply/`에 남겼다. 운영 저장소의 작업 문서와 증거 커밋은 `ba3aa47fe501efdb1faaa964b5834e652e237a57`이다.
+
+| 확인 | 실제 결과 |
+|---|---|
+| 사전 확인 | `preflight.py` 종료 0. 유휴 상태·기존 링크·직전 시작 뒤 300초 초과 확인. 기존 후보 RELEASE 및 패키지 파일 50개 SHA-256 일치. `preflight.log`, `release-parity.log` |
+| AT-DF-18 | `run-snapshot.sh` 종료 0. 서버 사본 seq 1611의 후보와 독립 계산 목록이 고정 승인 seq 1608과 일치. 56개 묶음·16개 묶음의 글 26개, 추가·누락 각 0, `kept_posts=0`, `failed=0`. `at-df-18.log`. 실제 id와 파일별 지문은 운영 저장소 `reapply/`에 보존 |
+| 설치·재시작 | 후보 `hejo-install --home <루트 홈>` 종료 0, `hermes --profile default gateway restart` 종료 0. 적용 재시작 1회, 롤백 0회. PID 2997 → 63583. `install.log`, `restart.log` |
+| AT-DF-22 | `removed_posts=56 removed_messages=26 kept_posts=0 edited=3 renamed=0 archived=0 failed=0`. hejo 6·Slack 6·iMessage 1·Discord 1로 전후 동일. 기준 밖 ERROR·CRITICAL과 그룹화된 기준 밖 로그 각각 0. 후보 링크·RELEASE 및 문 리스너 확인. `operations.jsonl` |
+| 지속 관측 | 2026-11-27 23:52:18부터 2026-11-28 00:02:22까지 604초. `discord_*_failed` 0건, 새 ERROR·CRITICAL 0건. 같은 PID와 Discord 연결, 후보 RELEASE를 마지막에 확인. `run.log` 종료 0 |
+
+기준과 실제 로그를 레코드 단위로 대조했다. 수정 관측 규칙 `apply-v4.py` 사본과 실제 실행에 쓴 `run-reapply.py` 사본은 운영 저장소의 `reapply/`에 보존했다. 이번에 승인 목록에 추가된 삭제 대상은 0개다. 정리 수치는 이전 적용에서 이미 없어 처리된 대상도 포함하며, 재적용 중의 새 삭제 건수와 구분한다. AT-DF-23 휴대폰 관측과 계획 담당의 검토가 남았다.
