@@ -159,3 +159,34 @@
 7. 전체 `scripts/test.sh`(기준본과 비교), scan, delivery를 다시 돌리고 `git commit --only`.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
+
+## 8회차 (2026-11-28) — 부분 완료(TASK-01 수정 통과, 명세 보강 2건 구현 남음)
+
+- 대상: 공개 worktree 커밋 `5e3b57e`(부모 `c68a9c1`), 9개 파일(+409/−77). 구현 보고 impl-report 8회차 덧붙임.
+- 검증 조건: 교차 모델. 독립 코드 재검토자(하위 에이전트)가 diff와 Hermes 해결기 원본을 읽었고, `git archive` 임시 사본에서 수락·관련 시험 59개를 다시 돌려 통과했다(사본에 `.git`이 없어 생긴 AT-DK-22·27 실패는 구현 담당 로그에서 통과, 회귀 아님). 구현 담당 증거: 수락 33 통과, 전체 690 통과 + 기준과 같은 1 실패, 앱 시험 종료 0, 변이 검사에서 AT-HB-11c 3건이 실패를 잡음.
+
+### TK1 해소 확인
+| ID | 결과 |
+|---|---|
+| TK1-01 | 해소. `answer_positions`: 목표 답 우선, 해결 전 원래 버튼 예외, 취소 뒤 남은 일반 답, `click` 막음도 같은 답. 해결기 False → 답 삭제 + 버튼 `[]`, 예외 → 버튼 유지. Hermes 해결기 원본에서 False가 "요청 없음"일 때만임을 확인(approval·clarify) |
+| TK1-02 | 해소. 실패 경로마다 요청 ref가 달린 오류를 보냄 |
+| TK1-03 | 해소. 방 맥락을 답 기록 전에 계산, 다시 보내기는 `before=answer.seq` |
+| TK1-04 | 해소. 종 조건 복원 + 시험 |
+| TK1-05 | 해소. 실시간·재생 `edit`/`state`에 기본 버튼(규격·해시 갱신 포함) |
+| TK1-06 | 해소. AT-HB-13·06·08·12·14b 보강 |
+
+### 새로 나온 것(TK2)과 처리
+- **TK2-01(명세 공백)**: Hermes가 승인 시간 초과 때 카드를 `hejo_buttons` 없이(`finalize=False`) 고쳐서 원래 버튼이 남는다. TK1-01 규칙 때문에 그 질문이 계속 기다림으로 남는다. → 명세 4.4 보강: `hejo_buttons` 키가 없는 고침이면 원래 버튼을 지운다(미뤄 쓰는 경로 포함). 4.3 (2)에 예외가 끝나는 경우 셋을 적었다. 고르기·슬래시처럼 Hermes가 고치지 않는 카드는 사장이 누를 때까지 기다림으로 남는 것을 받아들인다(누르면 만료 정리). 독립 재확인에서 900초 시간 한도안은 Hermes clarify 기본 3600초와 어긋나 기각됐다. 최종 재확인 APPROVED.
+- **TK2-03(명세 공백)**: 취소 뒤 알림 실패 때 같은 ref에 오류와 `retract_ack`가 함께 가서 앱이 오판할 수 있다. → 4.4 2b: `delete`가 기록되면 `retract_ack` 하나만 보내고 뒤 실패는 로그. `delete` 실패면 `journal_write_failed` 하나. AC-16b에 `journal_write_failed`를 추가했다.
+- **TK2-02(기존부터 있던 한계, 범위 밖)**: slash 해결기는 명령 결과가 문자열이 아니면 None을 돌려준다. 그래서 실행됐는데도 "만료"로 보인다. 이번 수정 전부터 같았고, Hermes 본체 반환값 문제라 이 작업에서 고치지 않는다(기록만).
+
+### 설계 적합성(4.2)
+- 명세 7판 정정본과 맞다. 새 칸·저장 없음. 질문별 잠금, 기록 → 전달 → 표시 순서 유지.
+
+### 수정 계획(같은 공개 worktree)
+1. 4.4 TK2-01: 원래 버튼 질문 글에 `hejo_buttons` 키 없는 고침(즉시·미뤄 쓰기 모두)이 오면 원래 버튼과 `_meta` 매핑을 지운다. AT-HB-12b (가)(다).
+2. 4.4 2b TK2-03: `change_answer`에서 `delete` 기록 뒤에는 `retract_ack` 하나만 보내고, 상태 되돌리기·알림 실패는 로그(종류만). AT-HB-12b (나), AT-HB-33b는 TASK-03.
+3. 수락·전체 시험(기준 비교), scan, delivery 다시 실행 → `git commit --only`.
+4. 끝나면 TASK-01 완료 판정 뒤 TASK-02(디스코드)로 간다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
