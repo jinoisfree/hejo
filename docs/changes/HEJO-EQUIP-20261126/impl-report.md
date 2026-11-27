@@ -93,3 +93,28 @@
 명세에는 시험 이관 대상이 58개로 집계됐으나, 명부·설치 틀을 실제로 쓰는 fixture와 관련 회귀 시험을 확인해 시험 영역에서 40개 파일을 변경했다. 공용 fixture를 사용하는 파일과 정규화한 결과만 다루는 파일은 집계에 넣지 않았다. V-1에서 추가한 팩 카탈로그 회귀 시험도 40개에 포함된다.
 
 별도 확장 시험인 `tests/test_public_installation.py` 포함 실행에서 14개가 임시 홈에 Hermes Python을 준비하지 못해 종료 1이었다. AT-EQ-13의 공개판 검사와 준비된 임시 홈의 신규 설치 시험은 통과했다. 운영 커밋은 로컬에 있으며 푸시는 별도 절차로 남아 있다.
+
+## TASK-03 · 출입증에서 기본 도구 조립
+
+명세 1판의 기준 운영 커밋은 `04958c04a3eb0cf7c05465dff809a673e557a3ac`다. 운영 적용 커밋은 `9cea8e323a016d9088b06f547bbe0ada660a3b3d`다. 구현 작업 트리 `.build/equip3/`에 명령별 로그와 적용 파일 해시를 남겼다.
+
+- personal·work·doctor·wiki·customers·standby의 `roles/<칸>/guide.yaml` 6개와 SNS 팩의 빈 `core_toolsets`를 선언했다. 팩 목록표는 기존 생성기로 다시 만들었다. `toolsets.TOOLSETS`에서 명세의 기본 도구가 모두 확인됐고 기존 플러그인 도구셋은 기본 도구 키에 없었다.
+- `hermes-config-assemble`은 명부 조회에서 출입증을 얻고 칸 선언의 합을 만든다. 유지할 Slack 항목과 플러그인 항목은 기존 상대 순서에서 보존하고, 새 기본 도구를 끝에 붙인다. 미선언 칸이면 쓰기 전 실패한다. 기존 Slack → hejo 복사 함수는 기존 설치·앱 연결 조립과 새 조립기가 공유한다.
+- 공개 설치기는 신규 직원 설정에 같은 조립기를 사용하며 선언 파일도 관리 코드와 함께 설치한다. 기존 코드 업데이트 경로와 근간의 직원 설정 조립 문구를 확인했다.
+- 실행본 검사에서 6명·차이 0을 확인한 뒤 기존 파일을 0700 폴더에 보관하고 실행본 12개를 설치했다. 교체 후 검사도 6명·차이 0이었다. 설정 파일 6개의 SHA-256·수정 시각·inode가 같아 photon·cron·cli와 도구 검색을 포함한 설정 변경은 0이다. 게이트웨이 PID·시작 시각은 그대로였고 재시작은 0회다.
+- 처음 사전 확인에서 설정 파일이 없는 프로필 디렉터리를 수에 포함해 적용 전에 멈췄다. 실제 설정 파일이 있는 6개만 대조하도록 운영 증거 스크립트를 바로잡았다. 첫 시도에서 운영 파일을 교체한 적은 없다. `operation-initial-preflight.log`에 남겼다.
+
+### 검증
+
+| 기준 | 결과 | 증거 |
+|---|---|---|
+| 착수 | `config_assembly.py`와 `airport-check` 고정 SHA-256 일치 | `pinned-inputs.json` |
+| AT-EQ-15·16 | 선언 표, 플러그인 상대 순서, 미선언 칸 오류, Slack → hejo, 기존 조립 회귀 시험 포함 19개 통과, 종료 0 | `kit-final-target.log` |
+| AT-EQ-17 | 실제 홈의 적용 전·후 `hermes-config-assemble --check` 각각 종료 0, 검사 6명·차이 0 | `operating-check-before.log`, `operating-check-after.log` |
+| AT-EQ-18 | 가짜 홈의 실제 `airport-check` 정상 상태 종료 0. 선언에서 도구를 뺀 사본과 설정에 도구를 더한 사본은 각각 종료 1이며 조립 검사만 실패 | `airport-clean.log`, `airport-declaration-edited.log`, `airport-config-edited.log` |
+| AT-EQ-19 | 운영 설정 파일 6개 바이트·수정 시각·inode 동일. team-kit은 기준 5,339 통과·74 실패·1 오류, 후보 5,342 통과·74 실패·1 오류. 양쪽 pytest 종료 1, 실패·오류 노드 75개 동일, 비교 종료 0 | `rollout-result.json`, `kit-{before,after}.xml`, `node-comparison.log` |
+| AT-EQ-19, 2단계 V-2 | 준비한 임시 런타임에서 `tests/test_public_installation.py` 20개와 `tests/test_starter_runtime.py` 26개, 총 46개 통과, 종료 0. 2단계에서 실패했던 14개를 포함한다. | `public-install.log`, `public-install.xml` |
+| AT-EQ-20 | 임시 배포 사본에 대해 `make-starter --target hermes-hejo-p --check` 종료 0, 426개 파일·발견 0 | `starter-check.log` |
+| 운영 수집 | 기본 `./sync`와 `./airport-check`, `git commit --only` 종료 0. 범위 18경로를 기록하고 실행본 미러 12개를 후보 해시와 대조했다. | `sync.log`, `airport-check.log`, `ops-commit.log`, `manifest.json`, `rollout-result.json` |
+
+선언·조립·검사는 임시 홈 대역 수준 2, 실제 운영 환경의 동작 보존은 수준 3이다. 범위 밖 기존 미러와 작업 문서는 운영 작업 트리에 남았다. 푸시는 별도 승인 대기다.

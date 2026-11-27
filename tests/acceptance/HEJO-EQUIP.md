@@ -35,3 +35,13 @@
 | AT-EQ-18 | AC-18 | (가) 그대로 (나) 선언 사본에서 도구 1개 삭제 (다) 직원 설정 사본에서 기본 도구 1개 추가 | (가) PASS (나)(다) FAIL |
 | AT-EQ-19 | AC-19 | 적용 전후 photon·cron·cli 목록, `tools.tool_search`, 전체 시험, 설치 시험 14개 | 값 동일, 후보 전용 실패 0, 설치 시험 통과(또는 원인 보고) |
 | AT-EQ-20 | AC-20 | `make-starter --target hermes-hejo-p --check` | 종료 0 |
+
+## 4단계
+
+| 시험 | AC | 입력 | 합격 기준 |
+|---|---|---|---|
+| AT-EQ-21 | AC-21 | 가짜 홈 지시서 (가) `auto` (나) 값 없음 (다) 직원 설정만 손으로 `off`로 바꾼 사본 | (가) 직원 설정 6개에 `auto` (나) 직원 설정 불변 (다) `--check`와 airport-check 실패 |
+| AT-EQ-22 | AC-22 | 운영 적용 전후 직원 설정 6개 파싱 비교, 재시작 전후 로그 | 바뀐 키 = `tools.tool_search.enabled` 하나. 연결 수 동일, 기준 밖 새 오류 0 |
+| AT-EQ-23 | AC-23 | 재시작 뒤 자연 대화의 `gateway.log`·`agent.log` | 문턱을 넘는 직원의 `Tool Search (tier` 줄, 이후 `tool_search`/`tool_call` 오류 없음. 대화 전이면 관측 대기 |
+| AT-EQ-24·25 | AC-24·25 | 이름 검색 | 옛 이름 0건(`role_roster` 서비스 이름만 예외) |
+| AT-EQ-26 | AC-26 | 새 이름 탐침 vs 2단계 적용 뒤 기준, 등록 덤프, 전체 시험, make-starter | 탐침 동일, 도구 이름·스키마 동일, 후보 전용 실패 0, make-starter 종료 0 |
