@@ -2,7 +2,7 @@
 
 | TASK | 내용 | REQ/AC · 시험 | 선행 | worktree(로컬 경로는 `AGENTS.local.md`) | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 | 공개판: 문 `assess`·`questions`·`summary`, 안내판 필드, 앱 해석, 시험 | REQ-RD-01~03 · AT-RD-01~10 | 없음 | 공개 `hejo-result-done-public-20261127` (시작 `github/main` `63e7bf9`) | 대기 |
+| TASK-01 | 공개판: 문 `assess`·`questions`·`summary`, 안내판 필드, 앱 해석, 시험 | REQ-RD-01~03 · AT-RD-01~10(08b 포함) | 없음 | 공개 `hejo-result-done-public-20261127` (시작 `github/main` `63e7bf9`) | 대기 |
 | TASK-02 | 운영 문 줄: TASK-01의 문·안내판 변경과 문 시험을 옮김 | REQ-RD-04 AC-11 · AT-RD-11 | TASK-01 | 운영 `hejo-result-done-ops-20261127` (시작 `f7fdc1a`) | 대기 |
 | TASK-03 | 실제 기록 사본 비교 → 문 릴리스·설치·재시작 1회 → 확인 | REQ-RD-04 AC-12·13 · AT-RD-12·13 | TASK-02 | 운영 worktree + 서버 | 대기 |
 | TASK-04 | 앱 0.2.10 버전 커밋·빌드 | REQ-RD-05 · AT-RD-15 | TASK-01 | 공개 worktree | 대기 |
