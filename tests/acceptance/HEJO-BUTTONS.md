@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 수락 시험 명세
 
-4판 · 2026-11-28(계획 검증 3회차 반영: HB-R3-01~03 / 3판: 2회차 HB-R2-01~03 / 2판: 1회차 HB-R1-01·04, 취소 방식: 먼저 보내고 되돌리기) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
+5판 · 2026-11-28(TASK-04 조사 반영: 취소 알림 고정 문구·직원 쪽 공통 검사 AT-HB-42 / 4판: 3회차 HB-R3-01~03 / 3판: 2회차 HB-R2-01~03 / 2판: 1회차 HB-R1-01·04, 취소 방식: 먼저 보내고 되돌리기) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
 
 상태: 명세 완료 · 코드 미작성 · 미실행 · 계획 검증 4회차 APPROVED.
 
@@ -20,7 +20,7 @@
 | AT-HB-05b | AC-08 | 결과 묶음 질문, 메모 묶음 질문, 체크리스트 질문, 표준 질문에 `click{button_id:"std:comment", text:"내용"}` / 같은 id에 `text` 없음 / 질문 아닌 직원 글에 같은 id | 앞 넷: AT-HB-05 첫째와 같은 기록·전달(`_hermes_button.label` "의견", `comment:true`). 이력 버튼 목록에 `std:comment`가 그 묶음에 새로 나타나지 않음. 둘째 `invalid_text`, 셋째 `button_expired` |
 | AT-HB-06 | AC-09 | 질문 아닌 직원 글의 `std:approve`, 없는 id, 지워진 글, 다른 방 글, `send`에 `answer_to` | 모두 `button_expired`(마지막은 기존 거부 그대로). 기록·전달 0 |
 | AT-HB-07 | AC-10 | 기본 확인 누름 / 이미 `confirm:Q` 회원 값이 있는 질문 | 앞: `assess`에서 Q가 답한 질문, `waitingButtonIDs`에서 빠짐. 뒤: 지금처럼 기다림에서 빠짐 |
-| AT-HB-08 | AC-11·12 | 승인 누름(클릭 처리기가 `answered`로 바꿈) → `click_ack` 확인 → 시계 3초 → `retract{answer_id}` | `click_ack` 필드 5개, `undo_until - 누른 시각 == 6초`, 전달 1번(누를 때). 취소: 답 글 `delete` 1, `state{reply_state:"asked"}` 1, 가짜 Hermes가 받은 취소 알림 1(text가 `[답 취소]`로 시작하고 라벨 포함, `raw_message._hermes_retract` = `{message_id:Q, answer_id, label}`), 기록장에 알림 글 0, `retract_ack`, Q가 다시 기다림. 다시 승인 누름은 정상 |
+| AT-HB-08 | AC-11·12 | 승인 누름(클릭 처리기가 `answered`로 바꿈) → `click_ack` 확인 → 시계 3초 → `retract{answer_id}` | `click_ack` 필드 5개, `undo_until - 누른 시각 == 6초`, 전달 1번(누를 때). 취소: 답 글 `delete` 1, `state{reply_state:"asked"}` 1, 가짜 Hermes가 받은 취소 알림 1(text가 spec 4.4의 고정 문구와 같고 라벨·의견 글을 포함하지 않음, `raw_message._hermes_retract` = `{message_id:Q, answer_id, label}`), 기록장에 알림 글 0, `retract_ack`, Q가 다시 기다림. 다시 승인 누름은 정상 |
 | AT-HB-09 | AC-13 | 시계 6.1초 뒤 `retract` / 같은 id 두 번 / 직원 글 id | 모두 `retract_expired`, 기록·알림 0 |
 | AT-HB-10 | AC-14 | 승인 누름 → 문 재시작 → (가) 시계 3초에 `retract` (나) 7초에 `retract` | (가) 정상 취소(AT-HB-08과 같은 결과) (나) `retract_expired`. 재시작 때 직원에게 다시 전달 0(총 전달 1) |
 | AT-HB-10b | AC-14b | 가짜 Hermes 넘김 직전에 문 프로세스를 멈추는 주입(기록 뒤·전달 전) → 재시작 / 넘김 뒤·전달 표시 전 멈춤 → 재시작 / 각각 `redeliver` / 정상 전달된 답에 `redeliver` | 두 경우 모두 재시작 뒤 자동 전달 0, 이력 `answer.delivery == "unknown"`. `redeliver` → 전달 정확히 1번 추가 + `delivery == "sent"`, 같은 `redeliver` 두 번째는 `already_sent`. 정상 답은 `already_sent`. 지워진 답은 `retract_expired`. 수신 측 전달 횟수: 첫 경우 총 1, 둘째 경우 사장이 다시 보내기를 누르면 총 2(이 경우만 사장 선택에 따른 중복 허용, 화면 문구가 미리 알림) |
@@ -46,6 +46,12 @@
 | AT-HB-26 | AC-35, NFR-HB-02 | 고치기·후속 답 호출이 예외 | 로그 한 줄(종류 이름만, 사용자 id·본문 없음), 기록장·다른 글 발신 영향 0 |
 | AT-HB-27 | 회귀 | 기존 디스코드 시험(`test_discord.py`·`test_discord_sections.py`·`test_discord_follow.py`) | 모두 통과. `on_interaction` 듣기 등록은 여러 번 붙여도 1개 |
 
+## 직원 쪽 (운영 저장소 확인용 worktree, team-kit 시험 + `.build/buttons/consumers-check.py` 재실행)
+
+| ID | AC | 입력 | 기대 |
+|---|---|---|---|
+| AT-HB-42 | spec 4.4 3·4.9 | `plugin-store` 전체의 `pre_gateway_dispatch` 등록 처리 함수마다 (가) 취소 알림 이벤트(고정 문구 + `_hermes_retract`) (나) 같은 고정 문구지만 `_hermes_retract` 없음 (다) 기존 승인·확인·의견 누름. TASK-04 표와 같은 스레드 조건(활성 번호형 연결 묶음, 충돌 질문, 보고 스레드 등) | (가) 모든 처리 함수가 `None`, 결정·장부·안내 답 호출 0(link_decisions `decide` 호출 0 포함). (나)(다) 변경 전 결과(TASK-04 `consumers.log`)와 같다. 등록처 목록은 `grep` 결과와 처리 함수 목록이 1:1. 기존 team-kit 시험·`./airport-check` 통과 |
+
 ## 앱 (`app/Tests/ButtonsTests.swift`(새) + `scripts/test.sh` 가짜 문)
 
 | ID | AC | 입력 | 기대 |
@@ -54,7 +60,7 @@
 | AT-HB-31 | AC-05·06 | 가짜 문이 (가) 모양 값 있는 표준 버튼 (나) 모양 값 없는 옛 버튼 (다) 기본 4개를 줌. 각 승인 누름 | 프레임 기록: `click{msg_id, button_id}` 각 1, `send` 0. (나)는 회색 + 첫 버튼 파랑으로 그려짐 |
 | AT-HB-32 | AC-07·08 | 의견 누름 → 입력 줄에 "내용" 보내기 / 대화창 갈래 고름 → 입력창에 "내용2" 보내기 / 의견 버튼 없는 질문(결과 묶음 `확인|되돌리기`, 메모 묶음, 체크리스트 질문)의 갈래에 "내용4" / 갈래 풀고 "내용3" | 첫째 `click{…, 의견 버튼 id, text}`, 둘째("내용2")·셋째("내용4", 세 종류 질문 각각) `click{…, button_id:"std:comment", text}`, 넷째("내용3", 갈래 풀고) `send`. 의견 버튼 없는 묶음의 버튼 줄에 의견 버튼이 그려지지 않는다. 갈래 표시 문구 "↳ <질문 첫 줄 30자> 갈래에 쓰기" |
 | AT-HB-33b | AC-16b | 승인 누름 → 가짜 문이 `retract`에 (가) `retract_expired` (나) `invalid_frame`(옛 문) (다) 요청을 받기 전에 연결 끊음, 다시 연결 뒤 이력에 답 있음, `undo_until` 2초 남음 (라) 요청을 처리(답 지움)한 뒤 응답 전에 끊음, 다시 연결 뒤 이력에 답 없음 (마) `click` 처리 뒤 `click_ack` 전에 끊음 (바) (라)와 같되 끊긴 동안 다른 창이 같은 질문에 거절 B(남은 취소 시간 3초) | (가)(나) 결과 알약 유지 + "지금은 취소할 수 없어요". (다)(라) 끊긴 동안 그 줄 "확인 중", 실패 풍선 없음, 자동 `retract` 재전송 0. 다시 연결 뒤 (다) 답함 + "취소되지 않았어요" + 남은 2초 파이(눌러 `retract` 가능) (라) 기다림 + "취소했어요". (마) 다시 연결 뒤 이력 `answer`로 답함 + 남은 시간 파이. (바) A 결과 "취소했어요"(이력에 A id 없음) + 줄은 B 결과 알약 "거절함"과 B의 남은 3초 파이, 이때 앱이 보내는 `retract` 0(B 파이를 사장이 누를 때만 `retract{B}`) |
-| AT-HB-33 | AC-16 | 승인 누름 → `click_ack` → 2초 뒤 같은 버튼 누름 / 누르지 않고 5초 | 앞: `retract{answer_id}` 1, 버튼 원래 모양. 뒤: 결과 알약 "승인함" 초록. 메모 묶음 "메모"(라벨 그대로)는 파랑. 알약 글자는 이력 `answer.result` 그대로 |
+| AT-HB-33 | AC-16 | 승인 누름 → `click_ack` → 2초 뒤 같은 버튼 누름 / 누르지 않고 5초 | 앞: `retract{answer_id}` 1, `retract_ack` 뒤 버튼 원래 모양 + 풍선 "취소했어요 · 직원이 이미 처리했다면 되돌려지지 않아요". 뒤: 결과 알약 "승인함" 초록. 메모 묶음 "메모"(라벨 그대로)는 파랑. 알약 글자는 이력 `answer.result` 그대로 |
 | AT-HB-33c | AC-14b | 이력 `answer.delivery:"unknown"`인 질문 / `delivery` 키 없는 옛 답 / `sent` | 첫째: 결과 알약 옆 "직원에게 갔는지 확인 못 했어요" + [다시 보내기]. 누르면 확인 창 문구 "이미 갔다면 직원이 같은 답을 두 번 받을 수 있어요. 다시 보낼까요?"가 뜨고 그 시점까지 `redeliver` 0. [그만두기] → `redeliver` 0, [다시 보내기] → `redeliver{answer_id}` 1. 둘째·셋째: 표시·[다시 보내기] 없음 |
 | AT-HB-34 | AC-17·18 | AT-HB-13 스레드 이력 | 갈래 글이 질문 아래 들여 그려짐(뷰 계층에서 질문 뷰 아래 갈래 컨테이너), 질문 번호 글자(숫자+`.`/`번`) 0 |
 | AT-HB-35 | AC-20~22, NFR-HB-03 | AT-HB-14 행, 폭 290 | 카드 1개에 줄 2개 + "▸ 답한 질문 1개", 동그라미 크기 22, 글자·동그라미 겹침 0, 막대 색 회색/파랑(고름)/초록(답함), ✓ 띠 0. 동그라미 누름 = AT-HB-31 프레임. 모두 답하면 초록 한 줄 뒤 목록에서 빠짐 |
