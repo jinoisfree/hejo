@@ -1,0 +1,65 @@
+# HEJO-BUTTONS 수락 시험 명세
+
+1판 · 2026-11-27 · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
+
+상태: 명세 완료 · 코드 미작성 · 미실행 · 계획 검증 대기.
+
+기대값 출처는 spec 3·4절이다. 구현 담당이 코드로 옮기며 기대값·합격 기준을 바꾸지 않는다(바꿔야 하면 멈추고 보고).
+
+공통 조건: 임시 `HERMES_HOME`, 가짜 직원 `alpha`·`beta`, 가짜 디스코드 서버·사용자 id(정수 1~9 자리 임의값), 고정 시계 또는 주입 가능한 잡아 두기 시간(시험에서 `HOLD_SECONDS`를 0.2초로 줄일 수 있으나, 기본값 6·`undo_seconds` 5는 AT-HB-01에서 따로 확인). 실제 직원 id·본문·주소는 쓰지 않는다.
+
+## 문 (`tests/acceptance/test_buttons.py`(새), 필요한 가짜 확장은 이 파일 안에서만)
+
+| ID | AC | 입력 | 기대 |
+|---|---|---|---|
+| AT-HB-01 | AC-01·02, 4.2 | 직원 글 다섯 개: 표준 4개, 메모 묶음, 결과 묶음, 영상 `제작해|수정|취소`, 번호 `1|2|의견` | 기록된 `message` 프레임과 이력 `messages` 응답 모두에서 각 버튼의 `role`·`icon`·`primary`·`accent`·`repeat`가 spec 4.2 표와 같다. 표준: 승인만 `green`, 첫 버튼만 `primary`. 메모 묶음: 모두 `blue`. 되돌리기만 `repeat:true`. 영상 `수정`은 `role:"other"`. 번호 버튼 `role:"other"`·아이콘 없음, `의견`은 `comment`. 기본값 `HOLD_SECONDS == 6`, `undo_seconds == 5` |
+| AT-HB-02 | AC-01 (옛 기록) | 모양 값 없이 기록된 옛 버튼 글을 기록장에 직접 넣고 문 재시작 | 이력 응답에 모양 값이 붙는다. 기록장 파일 바이트는 바뀌지 않는다 |
+| AT-HB-03 | AC-03 | (가) `reply_state:"asked"` 버튼 없음 (나) 승인 요청 문구만 (다) 체크리스트 글 (라) 평범한 직원 글 (마) 사장 글 | (가)(나): 버튼 4개, id `std:approve`·`std:reject`·`std:comment`·`std:confirm`, 모양 값 표준과 같음. (다)(라)(마): 기본 버튼 없음 |
+| AT-HB-04 | AC-06 | 직원 버튼 글 Q1, 기본 버튼 글 Q2. 각각 승인 `click` | 각 누름마다 사장 `message` 하나: `text` = "승인", `answer_to` = Q. `send` 프레임 0. 6초(주입값) 뒤 가짜 Hermes가 받은 `MessageEvent`: text "승인", `raw_message._hermes_button` = `{label, message_id:Q, message_text}`, 클릭 처리기 호출 1번. 전달 뒤 기록장에 같은 답 글이 두 번 생기지 않는다 |
+| AT-HB-05 | AC-07 | 기본 의견 `click{text:"  내용  "}` / `text` 없음 / `text` 4001자 / 승인 버튼에 `text` | 첫째: 사장 글 본문 "내용", `answer_to`=Q, 전달 이벤트 text "내용", `_hermes_button.label` "의견", `comment:true`. 나머지: `invalid_text`, 기록 0 |
+| AT-HB-06 | AC-09 | 질문 아닌 직원 글의 `std:approve`, 없는 id, 지워진 글, 다른 방 글, `send`에 `answer_to` | 모두 `button_expired`(마지막은 기존 거부 그대로). 기록·전달 0 |
+| AT-HB-07 | AC-10 | 기본 확인 누름 / 이미 `confirm:Q` 회원 값이 있는 질문 | 앞: `assess`에서 Q가 답한 질문, `waitingButtonIDs`에서 빠짐. 뒤: 지금처럼 기다림에서 빠짐 |
+| AT-HB-08 | AC-11·12 | 승인 누름 → `click_ack` 확인 → 잡아 두기 안에 `retract{answer_id}` | `click_ack` 필드 5개, `hold_until - 지금 ≈ HOLD_SECONDS`. 취소: `delete` 레코드 1, `retract_ack`, 전달 0(시간이 지나도), Q가 다시 기다림. 다시 승인 누름은 정상 |
+| AT-HB-09 | AC-13 | 전달 뒤 `retract` / 같은 id 두 번 / 남의 답 id(직원 글 id) | 모두 `retract_expired`, 기록 변화 0 |
+| AT-HB-10 | AC-14 | 승인 누름 직후 문 정지 → (가) 잡아 두기 안에 재시작 (나) 지난 뒤 재시작 → 다시 재시작 | (가) 남은 시간 뒤 (나) 즉시 전달 1번. 두 번째 재시작 뒤 전달 0(총 1). 전달 표시 `state` 레코드 1. 취소된 답(`delete` 있음)은 재시작 뒤에도 전달 0 |
+| AT-HB-11 | AC-15 | 두 연결이 같은 Q의 승인·거절을 동시에(같은 루프 틱) 누름 / 결과 묶음 되돌리기를 답한 뒤 다시 누름 | 앞: 답 글 1, 다른 쪽 `button_expired`. 뒤: 두 번째 누름도 정상 기록 |
+| AT-HB-12 | 4.4 원래 버튼 | 승인 요청(원래 버튼) 누름 → 잡아 두기 → 전달 / 잡아 두기 안 취소 / 해결기 실패 | 누름 즉시 사장 답 글 + `click_ack`, 해결기 호출은 전달 때 1번, 그때 직원 글 버튼 지움. 취소면 해결기 0·직원 글 그대로. 실패면 `button_expired` + 답 글 `delete` |
+| AT-HB-13 | AC-17·19, 4.3 | 스레드: Q1, 사장 Q1 답, 직원 뒤이음 A, 직원 뒤이음 B, Q2, 사장 일반 글 G, 직원 C, Q3, 사장 Q3 의견, 직원 D | `branch`: Q1·Q2·Q3 null, Q1답·A·B = Q1, G·C = null, Q3의견·D = Q3. Q1 `answer.label` "승인", Q2 `answer.label` null·`text` G 앞 30자, Q3 `answer.role` comment |
+| AT-HB-14 | AC-20·21, 4.2 | 질문 3개 스레드(1개 답함)로 `notices`(sidebar) | 그 행에 `asks` 3개(스레드 순서), 각 `buttons` 모양 값 포함, 답한 하나만 `answer` 있음. 모두 답하고 직원 마지막 글이 오면 행이 질문 카드에서 빠진다(기존 settled 규칙) |
+| AT-HB-15 | 4.2 규격 | `schemas/hejo-wire-v1.json`·`hejo-history-v1.json` | 새 필드가 모두 선택이며, 옛 프레임 표본(기존 시험 표본)이 새 규격에서 그대로 통과. 고정 sha256 시험 값은 새 파일 값과 같다 |
+| AT-HB-16 | 회귀 | 기존 문 시험 전체(`gate/tests`, `tests/acceptance/test_*.py`) | 기준본에서 통과하던 것은 모두 통과(기준본 실패 목록은 착수 때 `.build/buttons/baseline.log`) |
+
+## 디스코드 문 (`tests/acceptance/test_discord_buttons.py`(새), 가짜 디스코드)
+
+| ID | AC | 입력 | 기대 |
+|---|---|---|---|
+| AT-HB-20 | AC-29 | 기다림 질문(표준 4개), 원래 버튼 질문, 2통으로 나뉘는 긴 질문, custom_id 100자 넘는 경우 | 마지막 본문 통에만 버튼 줄. 승인 `primary`, 나머지 `secondary`, 라벨 "○ 승인"처럼 아이콘 글자 + 라벨. 본문에 `선택:` 줄·"hejo 앱에서 눌러 주세요" 줄 없음. 넘는 경우만 옛 글 줄 |
+| AT-HB-21 | AC-30 | 짝 사용자 승인 누름 | 1차 응답(지연) 호출이 처리 시작 전, 문 `click`과 같은 기록·`click_ack`. 본인만 보이는 후속 답 + [취소] 버튼(custom_id `hejo:<tag>:x:<answer_id>`). [취소] 누름 → `retract`와 같은 결과 |
+| AT-HB-22 | AC-31 | (가) 앱에서 답 (나) 디스코드에서 답 (다) 취소 (라) 의견 | (가)(나) 정착 뒤 그 질문 디스코드 글 고침 1번: 버튼 줄 없음, 끝 줄 `○ 승인함 · hejo에서`/`· 디스코드에서`. 버튼 답 사장 글 발신 0. (다) 다시 고쳐 버튼 줄 돌아옴. (라) 의견 사장 글은 발신 1 |
+| AT-HB-23 | AC-32 | 의견 버튼 누름 → 모달 제출 "내용" | 1차 응답이 모달 열기. 제출 뒤 AT-HB-05 첫째와 같은 기록 |
+| AT-HB-24 | AC-33 | 다른 사용자 / 다른 서버 / 옛 짝 표지 custom_id | 본인만 보이는 안내(앞 둘 "사장만 누를 수 있어요", 옛 짝 "다시 연결한 뒤에는 hejo에서 눌러 주세요"), 기록·전달 0 |
+| AT-HB-25 | AC-34 | custom_id `clarify:1:0`, `model_cancel`, 무작위 id | 문은 응답 0, 예외 0 |
+| AT-HB-26 | AC-35, NFR-HB-02 | 고치기·후속 답 호출이 예외 | 로그 한 줄(종류 이름만, 사용자 id·본문 없음), 기록장·다른 글 발신 영향 0 |
+| AT-HB-27 | 회귀 | 기존 디스코드 시험(`test_discord.py`·`test_discord_sections.py`·`test_discord_follow.py`) | 모두 통과. `on_interaction` 듣기 등록은 여러 번 붙여도 1개 |
+
+## 앱 (`app/Tests/ButtonsTests.swift`(새) + `scripts/test.sh` 가짜 문)
+
+| ID | AC | 입력 | 기대 |
+|---|---|---|---|
+| AT-HB-30 | AC-04 | 출시 빌드 소스(`build.sh`가 컴파일하는 파일, `HEJO_LEGACY_REFERENCE` 블록 제외) | `ReplyButtonPolicy`의 `standard`·`mail`·`contexts`·`allowed`·`script`·`pressable`·`symbol` 참조 0(소스 검사 시험) |
+| AT-HB-31 | AC-05·06 | 가짜 문이 (가) 모양 값 있는 표준 버튼 (나) 모양 값 없는 옛 버튼 (다) 기본 4개를 줌. 각 승인 누름 | 프레임 기록: `click{msg_id, button_id}` 각 1, `send` 0. (나)는 회색 + 첫 버튼 파랑으로 그려짐 |
+| AT-HB-32 | AC-07·08 | 의견 누름 → 입력 줄에 "내용" 보내기 / 대화창 갈래 고름 → 입력창에 "내용2" 보내기 / 갈래 풀고 "내용3" | 앞 둘 `click{…, text}`, 셋째 `send`. 갈래 표시 문구 "↳ <질문 첫 줄 30자> 갈래에 쓰기" |
+| AT-HB-33 | AC-16 | 승인 누름 → `click_ack` → 2초 뒤 같은 버튼 누름 / 누르지 않고 5초 | 앞: `retract{answer_id}` 1, 버튼 원래 모양. 뒤: 결과 알약 "승인함" 초록. 메모 묶음 "메모"(라벨 그대로)는 파랑. 알약 글자는 이력 `answer.result` 그대로 |
+| AT-HB-34 | AC-17·18 | AT-HB-13 스레드 이력 | 갈래 글이 질문 아래 들여 그려짐(뷰 계층에서 질문 뷰 아래 갈래 컨테이너), 질문 번호 글자(숫자+`.`/`번`) 0 |
+| AT-HB-35 | AC-20~22, NFR-HB-03 | AT-HB-14 행, 폭 290 | 카드 1개에 줄 2개 + "▸ 답한 질문 1개", 동그라미 크기 22, 글자·동그라미 겹침 0, 막대 색 회색/파랑(고름)/초록(답함), ✓ 띠 0. 동그라미 누름 = AT-HB-31 프레임. 모두 답하면 초록 한 줄 뒤 목록에서 빠짐 |
+| AT-HB-36 | AC-23~25 | 모아서 보내기 켬 → 줄1 승인, 줄2 거절, 줄3 확인, 줄2 다시 눌러 풀고 줄2 의견 "x" → 보내기 / 가짜 문이 줄2에 `button_expired` | 아래 막대 "3개 정함 · 승인 1 · 확인 1 · 의견 1". 보내기 전 `click` 0, 보낸 뒤 순서대로 3개. 파이 안 누름 → `retract` 3. 실패 경우 줄2만 원래대로 + 풍선 |
+| AT-HB-37 | AC-26~28 | 각 자리(답 버튼·체크리스트·카드 아래·펫 말풍선·알림 말풍선·가운데 창·멈춤·섬) | 각 버튼 클래스가 `HejoButton`(섬은 알약 그리기). 기존 동작 시험(CardTests·CardDoneTests의 마감·알림 부분·BubbleReply·ThreadTools 체크리스트) 통과. 삭제 두 번 누름 유지. 손쉬운 사용 이름 = 라벨 |
+| AT-HB-38 | AC-27 | 다크·라이트 스냅숏: 대화창 버튼 줄(보통·승인 올림·의견 올림·답함), 가운데 창(시안 center-undo 상황) | 픽셀 시험: 올림 버튼만 파랑/초록 채움, 나머지 회색. 계획 담당이 스냅숏을 시안과 나란히 확인(증거 3) |
+| AT-HB-39 | 회귀 | `bash scripts/test.sh` 전체 | 기준본에서 통과하던 것 모두 통과. 바꾼 기대값(CardDone 질문 카드 ✓ 띠, ResultDone 기본 버튼 `sendText`)은 이 명세 AT 번호를 주석에 |
+
+## 운영
+
+| ID | AC | 절차 | 기대 |
+|---|---|---|---|
+| AT-HB-40 | AC-36·37 | 운영 worktree에서 AT-HB-01~16·20~27 → 릴리스·설치·재시작 1회 → 문 로그·`hello`/`welcome`·이력 `messages`·`notices`를 0.2.10 앱 규격 표본과 새 규격으로 각각 요청 | 시험 통과, 오류 줄 0, 디스코드 연결 유지, 두 규격 응답 모두 정상. 실패 시 spec 5.3 롤백 |
+| AT-HB-41 | AC-38 | 사장 관측(새 앱 0.2.11 + 디스코드) | 승인 → 5초 안 취소 → 다시 승인, 모아서 2개, 디스코드 승인·의견. 직원이 각 답을 맞는 질문의 답으로 받음(직원 회신이 그 질문 갈래에 보임) |
