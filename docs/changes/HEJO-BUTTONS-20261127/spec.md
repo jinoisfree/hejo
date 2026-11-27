@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 3판 · 상태: 계획 검증 2회차 BLOCKED 반영, 재검증 대기 · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 4판 · 상태: 계획 검증 3회차 BLOCKED 반영, 재검증 대기 · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
@@ -76,9 +76,9 @@
 - AC-12(취소): 취소 시간 안에 `retract{answer_id}`가 오면 문은 (1) 그 답에 `delete` 레코드를 쓰고, (2) 클릭 처리기가 질문을 `answered`로 바꿔 두었으면 `state{reply_state:"asked"}`로 되돌리고, (3) 같은 직원·스레드에 취소 알림 이벤트 하나를 보낸다(4.4). 질문은 다시 기다림이 된다(원래 버튼은 4.4 예외). 응답 `retract_ack{answer_id}`.
 - AC-13(늦은 취소): 취소 시간이 지난 `retract`, 같은 `answer_id`의 두 번째 `retract`, 사장 답이 아닌 id는 `retract_expired`이고 기록·알림이 없다.
 - AC-14(재시작): 취소 시간 판정은 기록장의 `_meta.undo.until`로 하므로, 누른 직후 문이 재시작돼도 시간 안이면 취소된다. 재시작 때 문이 스스로 다시 전달하는 일은 없다(최대 한 번 전달).
-- AC-14b(전달 확인 못 함): 문은 전달을 마치면 그 답 글에 `state{_meta.delivered}`를 쓴다. 기록 뒤 전달 표시 전에 문이 멈췄으면(전달됐는지 모름), 시작 뒤 그 답은 이력 `answer.delivery = "unknown"`으로 나온다(정상 = `"sent"`). 앱은 결과 알약 옆에 회색 "직원에게 갔는지 확인 못 했어요"와 [다시 보내기]를 보인다. [다시 보내기] = `redeliver{answer_id}` → 문이 같은 답을 한 번 전달하고 전달 표시를 쓴다(이미 `sent`면 `already_sent`, 지워진 답이면 `retract_expired`). 사장이 누르지 않으면 아무것도 보내지 않는다. 취소는 시간 안이면 그대로 된다(취소 알림은 "갔을 수도 있는 답" 기준으로 보낸다).
+- AC-14b(전달 확인 못 함): 문은 전달을 마치면 그 답 글에 `state{_meta.delivered}`를 쓴다. 기록 뒤 전달 표시 전에 문이 멈췄으면(전달됐는지 모름), 시작 뒤 그 답은 이력 `answer.delivery = "unknown"`으로 나온다(정상 = `"sent"`). **`unknown`은 새 전달 계약으로 만든 답(`_meta.undo`가 있는 사장 답)에만 붙는다.** `_meta.undo`가 없는 옛 답(이번 문 이전의 누름·옛 앱의 글)은 `delivery`를 내보내지 않으며(앱은 표시 없음), `redeliver`는 `already_sent`로 거부하고 직원 전달 0이다. 앱은 결과 알약 옆에 회색 "직원에게 갔는지 확인 못 했어요"와 [다시 보내기]를 보인다. [다시 보내기]를 누르면 먼저 확인 창("이미 갔다면 직원이 같은 답을 두 번 받을 수 있어요. 다시 보낼까요?" [다시 보내기]/[그만두기])을 보이고, 확인했을 때만 `redeliver{answer_id}` → 문이 같은 답을 한 번 전달하고 전달 표시를 쓴다(이미 `sent`면 `already_sent`, 지워진 답이면 `retract_expired`). 사장이 누르지 않으면 아무것도 보내지 않는다. 취소는 시간 안이면 그대로 된다(취소 알림은 "갔을 수도 있는 답" 기준으로 보낸다).
 - AC-15(동시): 같은 질문을 두 클라이언트가 거의 동시에 누르면 먼저 기록된 하나만 답이 되고 나중 것은 `button_expired`(이미 답함). 단, 결과 묶음 되돌리기처럼 `repeat:true` 버튼은 답한 뒤에도 누를 수 있다. 취소된 질문은 다시 누를 수 있다.
-- AC-16b(취소 응답을 못 받음·실패): `retract`에 `retract_expired`·`invalid_frame`이 오면 앱은 답한 상태로 두고 "지금은 취소할 수 없어요" 풍선을 보인다. 응답 전에 연결이 끊기면 실패로 확정하지 않는다. 그 줄은 "확인 중"(파이 멈춤, 회색)으로 두고, 다시 연결된 뒤 문 이력의 그 질문 상태로 맞춘다. (가) 요청이 문에 닿기 전 끊김: 이력에 답이 남아 있음 → 답함 + "취소되지 않았어요" 풍선, `undo_until`이 아직 남았으면 파이를 남은 시간으로 다시 보여 다시 누를 수 있다. (나) 문이 처리한 뒤 응답만 잃음: 이력에 답이 없음(지워짐) → 기다림 + "취소했어요" 풍선. 앱은 자동으로 `retract`를 다시 보내지 않는다. 누름(`click`) 뒤 `click_ack`를 잃은 경우도 다시 연결 뒤 이력의 `answer`(`answer_id`·`undo_until`)로 같은 줄을 맞춘다. 모아서 보내기도 줄마다 같다.
+- AC-16b(취소 응답을 못 받음·실패): `retract`에 `retract_expired`·`invalid_frame`이 오면 앱은 답한 상태로 두고 "지금은 취소할 수 없어요" 풍선을 보인다. 응답 전에 연결이 끊기면 실패로 확정하지 않는다. 그 줄은 "확인 중"(파이 멈춤, 회색)으로 두고, 다시 연결된 뒤 문 이력의 그 질문 상태로 맞춘다. (가) 요청이 문에 닿기 전 끊김: 이력에 답이 남아 있음 → 답함 + "취소되지 않았어요" 풍선, `undo_until`이 아직 남았으면 파이를 남은 시간으로 다시 보여 다시 누를 수 있다. (나) 문이 처리한 뒤 응답만 잃음: 이력에 답이 없음(지워짐) → 기다림 + "취소했어요" 풍선. 맞출 때는 질문 상태가 아니라 **취소한 `answer_id`로** 판단한다: 이력에 그 id가 없으면 "취소했어요", 있으면 "취소되지 않았어요". 그 사이 다른 창이 같은 질문에 새 답 B를 했으면 줄은 B를 현재 답(결과 알약·B의 남은 파이)으로 그리고 A의 결과 풍선과 따로 보인다. `retract`는 언제나 `answer_id` 하나만 대상으로 하므로 A에 대한 요청이 B를 지우지 않는다(문은 A가 이미 지워졌으면 `retract_expired`). 앱은 자동으로 `retract`를 다시 보내지 않는다. 누름(`click`) 뒤 `click_ack`를 잃은 경우도 다시 연결 뒤 이력의 `answer`(`answer_id`·`undo_until`)로 같은 줄을 맞춘다. 모아서 보내기도 줄마다 같다.
 - AC-16(앱): 누른 동그라미/알약이 초록(메모 묶음은 파랑)으로 채워졌다가 5초 동안 파이처럼 줄어든다. 그 사이 다시 누르면 `retract`를 보내고 원래 버튼으로 돌아간다. 5초 뒤 결과 알약이 된다. 글자: 승인 "승인함", 거절 "거절함", 확인 "확인함", 의견 "의견 보냄", 그 밖은 라벨 그대로. 색: 승인함 초록, 메모 묶음 파랑, 나머지 회색. 결과 알약 글자는 문이 정한다(이력 `answer.result`). 따로 "되돌리기" 줄은 없다.
 
 **REQ-HB-04 대화창은 질문마다 작은 갈래로 보인다.**
@@ -185,7 +185,7 @@
 - `click` 검사 순서: 글 있음 → 질문의 버튼(기록된 버튼, 기본 id, 또는 모든 질문의 숨은 `std:comment`) → 의견 role이면 `text` 필요, 아니면 `text` 거부 → 이미 살아 있는 답이 있고 `repeat` 아님이면 `button_expired`. 이 검사와 기록은 질문 id별 잠금 안에서 한다(AC-15).
 - 기록: 사장 `message{text: 라벨 또는 text, answer_to, …}`, `_meta.undo{until, button_id, kind, label}`. 원래 버튼(승인 요청·고르기·슬래시)도 같은 사장 답 글을 남긴다(지금은 직원 글 고침만 남김 — 이번에 답 글이 하나 더 생긴다).
 - 전달: 기록 직후 지금의 클릭 처리 순서 그대로(답 버튼: 클릭 처리기 → `receive(answer_to, raw._hermes_button)`; 원래 버튼: 해결기 → 직원 글 고침). `receive`가 기록장에 사장 글을 또 쓰지 않게 이미 쓴 답 글 id를 쓴다(직원에게 가는 `MessageEvent`는 지금과 같은 모양). 의견은 `MessageEvent.text = 사장이 쓴 글`, `raw._hermes_button = {label:"의견", message_id, message_text, comment:true}`(team-kit이 누른 질문 맥락 줄을 붙이는 기존 경로를 그대로 탄다). 원래 버튼 해결 실패는 지금처럼 `button_expired`를 그 클라이언트에 알리고 답 글을 지운다(`delete`).
-- 전달 표시: 전달을 마치면(답 버튼은 `receive`의 Hermes 넘김 뒤, 원래 버튼은 해결기 뒤) `state{msg_id: 답 id, _meta.delivered: 시각}`. 시작 때 다시 전달하지 않는다(AC-14b). `redeliver{answer_id}`는 전달 표시가 없고 지워지지 않은 사장 답에만 한 번 전달한다(질문 id별 잠금 안). 원래 버튼 답의 `redeliver`는 해결기를 다시 부르고, 재시작으로 Hermes 쪽 요청이 사라져 실패하면 `button_expired`를 돌려주고 답을 `delivery:"unknown"`으로 둔다.
+- 전달 표시: 전달을 마치면(답 버튼은 `receive`의 Hermes 넘김 뒤, 원래 버튼은 해결기 뒤) `state{msg_id: 답 id, _meta.delivered: 시각}`. 시작 때 다시 전달하지 않는다(AC-14b). `redeliver{answer_id}`는 `_meta.undo`가 있고 전달 표시가 없고 지워지지 않은 사장 답에만 한 번 전달한다(질문 id별 잠금 안). 그 밖의 사장 답은 `already_sent`(옛 답 포함), 지워진 답은 `retract_expired`. 원래 버튼 답의 `redeliver`는 해결기를 다시 부르고, 재시작으로 Hermes 쪽 요청이 사라져 실패하면 `button_expired`를 돌려주고 답을 `delivery:"unknown"`으로 둔다.
 - `retract{answer_id}`: 그 id가 사장 답 글이고, 지워지지 않았고, 지금 ≤ `_meta.undo.until`이면:
   1. `delete` 레코드(사장 글 지우기는 이 경로로만 열린다. `delete_message`의 직원 글 제한은 그대로).
   2. 질문의 `reply_state`가 이 답 뒤에 `answered`가 됐으면 `state{reply_state:"asked"}`.
