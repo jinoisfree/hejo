@@ -109,3 +109,13 @@
 - 구현 담당은 handoff TASK-07 (4)의 "기존 시험 통과 뒤 커밋"을 엄격하게 읽고 커밋을 보류했다. 실패 7건은 기준본과 같은 환경성 실패이고 이 작업과 무관하므로 커밋해도 된다(규칙 30: 기준본과 같은 실패는 회귀가 아님). 커밋 메시지나 보고에 그 7건과 `comparison.log`를 적는다.
 - 착수 조건 변화: 계획 담당이 확인한 결과 `github/main` = `6fdb0e0`이고 FOLLOW 공개 `3fcf5d3`을 포함한다(`merge-base --is-ancestor` 0). FOLLOW verdict는 판정 완료다(AC-23 사장 관측만 대기, 부분 완료 사유 아님). 공개 TASK-01을 시작할 수 있다.
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료(작업 전체), condition 교차 모델.
+
+## 6회차 (2026-11-28) — 미완료(TASK-07 커밋 완료, TASK-01 설계 결함 보고)
+
+- TASK-07: 운영 저장소 확인용 worktree 브랜치 `hejo-buttons-kit-20261128`에 커밋 `b2ebd21595deaa962890707331a5c4a063afb3af`(계획 담당이 `git log -1`로 확인, 커밋 훅의 airport 검사 통과 보고). 후보 확정.
+- TASK-01: 공개 worktree(`github/main` `6fdb0e0`)를 만들고 기준본을 기록했다. 제품 변경 없음(`git status --short` 출력 없음, 계획 담당 확인). 기준본 상태: `scripts/test.sh` Python 657 통과·1 실패(`test_at_htr_02_tracked_sources`, 기준본에서 이미 실패), 앱 시험은 임시 경로 소실로 끊겨 새 basetemp로 남은 부분을 다시 돌려 통과, `scan_private` 0.
+- 구현 담당의 설계 보고(`notice-contract.md`, `check-notice-size.py`, `notice-size.log`): 6판 4.2의 "한 `notices` 행 안 `asks` 전체 목록"은 질문 수에 따라 커지는데, `HistorySession.rows`는 행 사이에만 커서를 두고 페이지가 `PAGE_BYTES`(512 KiB)를 넘으면 413을 낸다(`gate/history.py` 143·325-379, 계획 담당이 코드로 확인). 질문 774개 행은 549,057바이트이고 limit=1에서도 413이었다. 맞는 지적이다.
+- 설계 적합성(4.2): 제품 변경 없음.
+- 원인 분류: 설계·계약 오류(요구 불변). 화면 요구(AC-20·21: 질문 줄, 남은 수, 답한 질문 접기)는 그대로 두고 자료 계약만 바꾼다. 사용자 결정 범위 밖의 세부라 사용자 재확인은 필요 없다.
+- 수정(spec 7판 4.2·4.5·AC-20, 수락 시험 AT-HB-14·14b·35): `notices` 행은 크기가 정해진 미리보기(`asksPreview` 최대 3, `asksWaiting`, `asksAnswered`, 글 240바이트 이하)만 둔다. 전체 질문은 새 조회 `asks{key, cursor, limit}`가 기존 rows 페이지 규칙으로 질문 하나 = 행 하나로 준다. 앱은 "질문 N개 더"·답한 질문 펼치기·모아서 보내기 때 그 조회를 쓴다. 승인 뒤 계약 변경이므로 계획 재검증을 받는다.
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 교차 모델.

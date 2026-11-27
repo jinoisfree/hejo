@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 명세·설계
 
-- 6판 · 상태: 승인(계획 검증 6회차 APPROVED, 권고 HB-R6-01~06 반영, [plan-review.md](plan-review.md)) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
+- 7판 · 상태: 계획 검증 대기(6판 승인 뒤 TASK-01에서 `notices` 행 크기 한계 발견 → 질문 목록 계약 변경, [verdict.md](verdict.md) 6회차) · 2026-11-28 · 변경 이력: [plan-review.md](plan-review.md)
 - 기준: 공개 `github/main` `db5a446` + HEJO-DISCORD-FOLLOW 공개 결과(브랜치 `hejo-discord-follow-public-20261127`, 현재 `3fcf5d3`), 운영 문 줄 = HEJO-DISCORD-FOLLOW 운영 결과(`hejo-discord-follow-ops-20261127`, 시작 `c2b292d`). 착수 기준 커밋은 [handoff.md](handoff.md) 0번.
 - 결정 근거: [brainstorm.md](brainstorm.md)(사장 결정), 확정 시안 [mockups/](mockups/)
 - 1판 보충(2026-11-27): 사장 결정으로 취소 방식을 "모두 먼저 보내기 + 취소 알림"으로 바꿈(4.8).
@@ -88,7 +88,7 @@
 - AC-19(경계): 질문이 하나뿐인 스레드도 같은 규칙. 사장이 갈래 없이 쓴 글(`answer_to` 없음)은 지금처럼 앞 질문 전부의 답이며 갈래에 넣지 않는다.
 
 **REQ-HB-05 가운데 창(처리할 일)은 스레드 카드 안에 질문 줄을 보인다.**
-- AC-20: 답 요청 카드 하나 = 스레드 하나. 카드 안에 아직 안 끝난 질문마다 한 줄(질문 첫 줄 한 줄 말줄임) + 오른쪽 작은 동그라미 버튼(아이콘만, 올리면 이름 풍선). 줄 왼쪽 막대: 기본 회색, 고른 줄 파랑, 답한 줄 초록. 반투명 채우기 없음.
+- AC-20: 답 요청 카드 하나 = 스레드 하나. 카드 안에 아직 안 끝난 질문 중 앞의 최대 3개를 한 줄씩(더 있으면 "질문 N개 더" 줄, 누르면 나머지를 읽어 같은 모양으로 펼침)(질문 첫 줄 한 줄 말줄임) + 오른쪽 작은 동그라미 버튼(아이콘만, 올리면 이름 풍선). 줄 왼쪽 막대: 기본 회색, 고른 줄 파랑, 답한 줄 초록. 반투명 채우기 없음.
 - AC-21: 카드 머리에 진행 대시와 "N개 남음". 답한 줄은 "▸ 답한 질문 N개"로 접힌다. 모든 질문을 답한 카드는 초록 한 줄로 접혔다가 목록에서 빠진다. 번호 없음.
 - AC-22: 동그라미 누름은 AC-11·16과 같다(파이 취소). 의견 동그라미는 그 줄 아래 입력 줄을 연다(AC-07). 질문 카드의 ✓ 띠·"확인 보냄 · 되돌리기" 줄은 없어진다. 마감·알림 카드의 동작은 그대로다(모양만 공용 부품).
 
@@ -167,7 +167,9 @@
 - wire 서버 프레임 `click_ack{msg_id, button_id, answer_id, undo_seconds, undo_until}`, `retract_ack{answer_id}`. 오류 코드 `retract_expired`, `invalid_text` 추가.
 - wire `message`: 사장 답 글에 `undo_until`(선택, 취소 가능한 마지막 시각).
 - history 글 줄: `branch`(질문 id 또는 null). 질문 글: `answer{answer_id, label, role, result, text?, at, undo_until?, delivery}`(`delivery` = `sent`·`unknown`)(`result` = AC-16 결과 글자) 또는 null, `buttons`(모양 값·기본 4개 포함).
-- history `notices`(sidebar) 질문 행: `asks[{msg_id, text(첫 줄 80자), buttons, answer}]`(안 끝난 질문 + 답한 질문, 스레드 안 순서).
+- history `notices`(sidebar) 질문 행에는 **크기가 정해진 미리보기만** 둔다: `asksPreview[{msg_id, text, buttons, answer:null}]` = 안 끝난 질문 중 스레드 순서로 앞의 **최대 3개**, `asksWaiting`(안 끝난 질문 수), `asksAnswered`(답한 질문 수). `text`는 첫 줄 앞 80 글자 묶음이면서 240바이트 이하(넘으면 더 자르고 `…`). 버튼은 질문의 버튼(최대 5개, 라벨 30자)이다. 그래서 한 행의 크기는 질문 수와 무관하게 위쪽이 정해진다.
+- 새 history 조회 `asks{key, cursor?, limit?}`: 한 스레드의 질문 전체를 스레드 순서로, 질문 하나 = 행 하나로 준다(`{msg_id, text, buttons, answer}`). 기존 `HistorySession.rows`의 커서·스냅숏·`PAGE_BYTES` 규칙을 그대로 쓴다(limit 1~50, 기본 50). 6판의 한 행 `asks` 목록은 질문이 많으면 `PAGE_BYTES`(512 KiB)를 넘어 413이 났다(TASK-01 재현: 질문 774개 549,057바이트, limit=1에서도 413).
+- 크기 보장: `notices` 한 페이지(50행)를 모두 최대 미리보기(질문 3개 × 라벨 30자 버튼 5개 × 240바이트 글)로 채워도 `PAGE_BYTES` 아래여야 한다(AT-HB-14b).
 - 안내판 sha256 고정 시험(`test_slack_move_gate.py` 66)의 값을 새 값으로 바꾼다(규격 변경의 정해진 절차, 바꾼 이유를 시험 주석에).
 - `welcome.history.version`은 1 그대로(더해진 선택 필드만).
 
@@ -202,7 +204,7 @@
 
 - 공용 부품 `HejoButton: NSButton`(새 파일 하나): 모양(알약·동그라미·글자), 강조(`primary`·`accent`·위험), 상태(보통·올림·누름·흐림·파이 남은 비율·결과). 마우스 올림 추적은 부품이 하고, 한 줄 안의 "파랑 옮겨감"은 줄 컨테이너가 이웃 버튼의 올림 상태를 끈다.
 - 대화창: 버튼 없는 질문도 문이 준 기본 버튼으로 그린다(앱이 라벨을 지어내지 않음). 모든 누름 → `controller.click(msg_id, button_id, text?)`. 기본 확인의 `model.confirm` 쓰기와 승인·거절 `sendText` 경로를 지운다. 갈래 그리기(AC-17), 입력창 갈래 표시(AC-08).
-- 가운데 창: 카드 모델에 `asks` 줄, 줄마다 막대·동그라미·의견 입력 줄, 진행 대시, 접기. 질문 카드의 ✓ 띠·닫기 5초 대기(`closeUndoSeconds`) 경로를 지운다(마감 카드의 닫기·알림 카드 읽음은 유지). 높이 가변.
+- 가운데 창: 카드는 `asksPreview` 줄(최대 3개)을 바로 그리고, "N개 남음"은 `asksWaiting`, "▸ 답한 질문 N개"는 `asksAnswered`로 쓴다. `asksWaiting` > 3이면 미리보기 아래에 "질문 N개 더" 줄을 둔다. 그 줄을 누르거나, 답한 질문 접기를 펴거나, 그 카드에서 모아서 보내기를 켜면 그때 `asks` 조회로 그 스레드 질문을 페이지마다 읽어 줄을 채운다(다음 페이지는 목록 끝까지 스크롤할 때). 답하면 미리보기와 개수는 다음 `notices` 갱신으로 맞춘다. 카드마다 줄마다 막대·동그라미·의견 입력 줄, 진행 대시, 접기. 질문 카드의 ✓ 띠·닫기 5초 대기(`closeUndoSeconds`) 경로를 지운다(마감 카드의 닫기·알림 카드 읽음은 유지). 높이 가변.
 - 모아서 보내기: 가운데 창 머리 토글. 고름은 앱 메모리에만(창을 닫으면 사라짐).
 - 취소 시간 표시: `click_ack.undo_until`/`undo_seconds`로 파이. 다른 앱 창에서도 `undo_until`이 남은 답은 남은 시간 파이로 보인다.
 - 앱 버전 0.2.11 / 빌드 13.
