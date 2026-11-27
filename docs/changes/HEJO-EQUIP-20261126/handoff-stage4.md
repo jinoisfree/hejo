@@ -1,6 +1,6 @@
 [설계 인계: HEJO-EQUIP TASK-04 / 4단계(마지막) 도구 검색 자동 + 직책 이름 정리]
 
-0. 기준: [spec-stage4.md](spec-stage4.md) 1판 / 2026-11-27 / 사장 결정(도구 검색 auto, 이름만 정리)·위임 / 연합개발
+0. 기준: [spec-stage4.md](spec-stage4.md) 1.1판 / 2026-11-27 / 사장 결정(도구 검색 auto, 이름만 정리)·위임 / 연합개발
 1. 문서: spec-stage4.md, 수락 시험 4단계 절(AT-EQ-21~26), verdict.md(3단계 절과 사장 결정), spec-stage2(AT-EQ-10 탐침 방식), 운영 저장소 AGENTS.md(재시작 148~151행)·docs/ARCHITECTURE.md, HEJO-REF-PHOTO handoff-task05 보완 1·2회(./sync·재시작 조건·실행 환경 재선택·로그 기준).
 2. 요구: REQ-EQ-04·05, AC-21~26.
 3. 유지할 계약: 출입증 질문의 답(이름만 바뀜), 등록 도구·스키마, `role_roster` 서비스 이름, photon·cron 목록.
@@ -12,10 +12,12 @@
 9. 범위
    - worktree: 운영 저장소 `../.worktrees/hermes-hejo-jino-equip4-20261127`(HEAD에서). 증거 = `.build/equip4/`.
    - 착수: 실행본 `team_registry.py`·지시서 sha256을 spec 기준과 대조하고, 다르면 멈춘다.
-   - 구현: 이름 변경(전 호출자·시험), 조립기에 `tool_search` 반영과 `--check`, airport-check, 근간 문서의 "이행 중(직책 키 = 칸 키)" 문구 정리(운영 저장소 AGENTS.md·docs/ARCHITECTURE.md). hejo 근간의 같은 문구는 계획 담당이 직접 고친다.
+   - 구현: 이름 변경(전 호출자·시험, `mini-maintenance`와 직원 플러그인 Instagram DM 감시기 포함. 응답 키 `role_hint`는 유지), 조립기에 `tool_search` 반영과 `--check`, airport-check, 근간 문서의 "이행 중(직책 키 = 칸 키)" 문구 정리(운영 저장소 AGENTS.md·docs/ARCHITECTURE.md). hejo 근간의 같은 문구는 계획 담당이 직접 고친다.
    - 적용: 사전 확인(유휴, 300초, 해시, 다른 작업의 plugin-store 변경 0, config·plist 수정 시각) → 보관 → 실행본 교체 → 지시서에 `auto` → 조립기 `--write` → `--check` 0 → 재시작 1회 → 실행 중 Python으로 AT-EQ-22·26 → 실패 시 롤백 → 기본 `./sync` → `./airport-check` → `git commit --only`.
    - AT-EQ-23은 자연 대화가 생길 때까지 "관측 대기"로 보고한다.
    - 금지: 메시지 발송, 금고·`.env`, 값 출력, push, `--rebaseline`, 허가 밖 재시작, hejo 앱·문, 출입증 세분화.
    - 병렬 갈래: 없음(team_registry를 모두가 씀).
 10. 가정: Hermes `tools.tool_search.enabled`가 `auto`를 받는다(config_defaults 확인). 아니면 멈춘다.
 11. 사용자 확인: 사장 결정 2건(verdict 3단계 절)과 위임.
+
+[보완 1회 · 2026-11-27] TASK-04 보류 보고(호출 범위, `role_hint` 응답 계약)를 수용했다. 이미 만든 equip4 작업 트리의 도구 검색 조립(`hermes-config-assemble`, `core_toolsets.py`, 시험)을 이어 쓴다. `mini-maintenance` 실행 위치 파일과 직원 플러그인 감시기 파일을 보관·교체·롤백 목록에 넣는다. 운영 저장소 팩 이관 작업(보류)의 파일과 겹치는 직원 플러그인 파일은 함수 호출 이름만 바꾸고, 그 밖의 줄은 건드리지 않는다.

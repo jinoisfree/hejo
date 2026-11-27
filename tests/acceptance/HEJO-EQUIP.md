@@ -43,5 +43,5 @@
 | AT-EQ-21 | AC-21 | 가짜 홈 지시서 (가) `auto` (나) 값 없음 (다) 직원 설정만 손으로 `off`로 바꾼 사본 | (가) 직원 설정 6개에 `auto` (나) 직원 설정 불변 (다) `--check`와 airport-check 실패 |
 | AT-EQ-22 | AC-22 | 운영 적용 전후 직원 설정 6개 파싱 비교, 재시작 전후 로그 | 바뀐 키 = `tools.tool_search.enabled` 하나. 연결 수 동일, 기준 밖 새 오류 0 |
 | AT-EQ-23 | AC-23 | 재시작 뒤 자연 대화의 `gateway.log`·`agent.log` | 문턱을 넘는 직원의 `Tool Search (tier` 줄, 이후 `tool_search`/`tool_call` 오류 없음. 대화 전이면 관측 대기 |
-| AT-EQ-24·25 | AC-24·25 | 이름 검색 | 옛 이름 0건(`role_roster` 서비스 이름만 예외) |
+| AT-EQ-24·25 | AC-24·25 | 이름 검색(mini-maintenance·직원 플러그인 포함) | 옛 함수·상수 이름 0건. 예외는 서비스 `role_roster`와 응답 키 문자열 `"role_hint"`뿐. 응답 키는 기존 문 허용 목록과 같음 |
 | AT-EQ-26 | AC-26 | 새 이름 탐침 vs 2단계 적용 뒤 기준, 등록 덤프, 전체 시험, make-starter | 탐침 동일, 도구 이름·스키마 동일, 후보 전용 실패 0, make-starter 종료 0 |

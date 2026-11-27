@@ -1,6 +1,6 @@
 # HEJO-EQUIP 4단계 명세(마지막): 도구 검색 자동 + "직책" 이름 정리
 
-- 상태: 1판 · 2026-11-27 · 근거: 사장 결정(verdict 3단계 절), design.md 2판, ADR-0001
+- 상태: 1.1판(TASK-04 보류 보고 반영: 호출 범위 확대, `role_hint` 응답 필드 예외) · 2026-11-27 · 근거: 사장 결정(verdict 3단계 절), design.md 2판, ADR-0001
 - 작업 유형: (가) 의미 변경(도구 검색 켜기) + (나) 동작 보존 리팩토링(이름 변경) · 위험도: 고위험(재시작, 전체 직원) · 운영 모드: 교차 모델
 - 기준: 운영 저장소 `9cea8e323a016d9088b06f547bbe0ada660a3b3d`, 실행본 `team_registry.py` `af63269cc6ab7e48a7c5dfaadf5c058a6a48fa417ccf6ee139dde6daa95343d8`, `owner/policy.yaml` `860beb0d363aea3fe4de8a466b29b7c82345692cdb33a34163eb4e442ddf9919`
 
@@ -18,12 +18,12 @@
 - AC-23(관측) 재시작 뒤 `gateway.log`·`agent.log`에서, 도구 설명이 문턱을 넘는 직원의 첫 턴에 `Tool Search (tier` 줄이 나타난다. 그 뒤 그 직원의 `tool_search` 또는 `tool_call` 호출이 오류 없이 끝난다. 자연 대화가 생길 때까지는 "관측 대기"다. 메시지를 대신 보내지 않는다.
 
 ### REQ-EQ-05 코드에서 "직책" 이름이 사라진다
-- AC-24 `team_registry`의 공개 함수와 상수를 출입증 이름으로 바꾼다: `has_role`→`has_access`, `roles_of`→`access_of`, `home_of_role`→`home_of_access`, `home_has_role`→`home_has_access`, `role_hint`→`access_hint`, `ROLES`→`ACCESS`. `agents_with`·`first_with`는 유지한다. 모든 호출자(team-kit·team-delegation·조립기·설치기·airport-check·시험)를 같은 변경에서 바꾼다. 옛 이름의 별칭은 두지 않는다(이중 경로 금지).
-- AC-25 검색 `grep -rnw "has_role\|roles_of\|home_of_role\|home_has_role\|role_hint\|ROLES"`(team-kit·team-delegation·bin·starter-templates·airport-check, 기록·변경 문서 제외)가 0건이다. 팩 선언의 서비스 이름 `role_roster`는 계약 이름이라 유지한다(근거: 칸 선언 `requires.services` 값, 바꾸면 목록표가 바뀜).
+- AC-24 `team_registry`의 공개 함수와 상수를 출입증 이름으로 바꾼다: `has_role`→`has_access`, `roles_of`→`access_of`, `home_of_role`→`home_of_access`, `home_has_role`→`home_has_access`, `role_hint`→`access_hint`, `ROLES`→`ACCESS`. `agents_with`·`first_with`는 유지한다. 모든 호출자(team-kit·team-delegation·조립기·설치기·airport-check·시험, 그리고 정비 격납고 `mini-maintenance`와 직원 플러그인 Instagram DM 감시기)를 같은 변경에서 바꾼다. 옛 이름의 별칭은 두지 않는다(이중 경로 금지).
+- AC-25 검색 `grep -rnw "has_role\|roles_of\|home_of_role\|home_has_role\|role_hint\|ROLES"`(team-kit·team-delegation·bin·starter-templates·airport-check, 기록·변경 문서 제외)가 0건이다. 팩 선언의 서비스 이름 `role_roster`는 계약 이름이라 유지한다(근거: 칸 선언 `requires.services` 값, 바꾸면 목록표가 바뀜). 앱 연결·`mac_apps` 조회가 hejo 문으로 내보내는 응답 필드 `role_hint`도 문↔team-kit 계약(운영 문의 허용 목록)이라 이름을 유지한다. 함수 `role_hint`만 `access_hint`로 바꾸고, 그 함수가 채우는 응답 키는 그대로 `role_hint`다. 검색 예외는 이 두 이름(서비스 `role_roster`, 응답 키 문자열 `"role_hint"`)뿐이다.
 - AC-26(동작 보존) 2단계 AT-EQ-10 탐침을 새 이름으로 다시 돌린 결과가 2단계 적용 뒤 기준과 같다. 등록 덤프는 도구 이름·스키마가 같다(도구 검색은 어떤 도구를 미루는지만 바꾸고 등록은 바꾸지 않는다). 전체 시험 후보 전용 실패 0. `make-starter --check` 종료 0.
 
 ## 2. 범위
-- 안: 위 코드·조립기·설치기·시험·airport-check, 지시서 값, 직원 설정 6개(조립기로만), 근간 문서의 "이행 중 직책 키" 문구 제거, 재시작 1회.
+- 안: 위 코드·조립기·설치기·시험·airport-check, `mini-maintenance`(정비 격납고 실행 위치가 원본, `./sync`가 모음)와 직원 플러그인 Instagram DM 감시기의 호출(보관·롤백 목록 포함), 지시서 값, 직원 설정 6개(조립기로만), 근간 문서의 "이행 중 직책 키" 문구 제거, 재시작 1회.
 - 밖: 출입증 세분화(사장 결정으로 제외), photon·cron 목록, `packs.enabled` 조립.
 
 ## 3. 롤백

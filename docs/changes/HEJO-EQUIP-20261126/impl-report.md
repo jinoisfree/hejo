@@ -118,3 +118,31 @@
 | 운영 수집 | 기본 `./sync`와 `./airport-check`, `git commit --only` 종료 0. 범위 18경로를 기록하고 실행본 미러 12개를 후보 해시와 대조했다. | `sync.log`, `airport-check.log`, `ops-commit.log`, `manifest.json`, `rollout-result.json` |
 
 선언·조립·검사는 임시 홈 대역 수준 2, 실제 운영 환경의 동작 보존은 수준 3이다. 범위 밖 기존 미러와 작업 문서는 운영 작업 트리에 남았다. 푸시는 별도 승인 대기다.
+
+## TASK-04 · 도구 검색 조립 부분 구현 및 운영 보류
+
+운영 기준 `9cea8e323a016d9088b06f547bbe0ada660a3b3d`와 실행본 고정 해시 2개가 명세와 일치했다. Hermes 본체의 `config_defaults.py`와 `tools/tool_search.py`에서 `auto` 지원을 확인했다.
+
+### 이름 정리 차단 근거
+
+| 경계 | 실제 코드 | 현재 인계와의 충돌 |
+|---|---|---|
+| 운영 정비 실행기 | `local-bin/mini-maintenance:126–129`는 `team_registry.home_of_role()`을 직접 호출한다. 실제 실행본에서도 확인했다. | AC-24의 호출자 목록과 AC-25의 검색 범위 밖이다. 별칭 없이 함수를 제거하면 이 운영 호출을 함께 이관해야 한다. |
+| 직원별 운영 플러그인 | `hermes/profiles/*/plugins/instagram-dm/watch.py:183–187`는 공유 Slack 블록 모듈의 `team.home_has_role()`을 호출한다. 같은 플러그인 시험에도 기존 이름이 있다. | 해당 실행본과 시험은 이번에 열거한 team-kit·team-delegation 경로 밖이다. 함수를 제거하면 공유 블록 처리가 기존과 달라진다. |
+| 연결 응답 필드 | `hermes_facility/app_connect.py:576`과 `hermes_packs/mac_apps/discovery.py:143`은 함수 호출 결과를 응답 필드 `role_hint`로 보낸다. 운영 hejo 문의 `connection_manager.py:18` 허용 목록은 `role_hint`를 받으며 `access_hint`를 받지 않는다. | 함수의 이름만 바꾸면 기존 응답 필드가 AC-25의 단어 검색에 계속 잡힌다. 필드까지 바꾸면 현재 운영 문이 그 필드를 응답에서 제거한다. 문 변경은 9번 범위 밖이다. |
+
+권고는 출입증 함수 이름과 응답 필드 계약을 구분하는 것이다. AC-25를 호출·정의·import 심볼 기준으로 보거나 `role_hint` 응답 필드만 명시적으로 남기고, 두 운영 호출자와 그 시험을 적용·보관·롤백 목록에 추가하면 기존 호출 동작과 응답을 유지할 수 있다. 응답 필드 자체를 바꾸려면 별도로 문과 공개 응답 호환 범위를 확정해야 한다.
+
+### 부분 구현과 검증
+
+기존 4단계 작업 트리에서 도구 검색 정책을 조립기에 연결했다. 정책에서 `tools.tool_search.enabled`를 읽어 직원 설정의 해당 잎 키를 투영한다. 값이 없으면 도구 검색 설정에 손대지 않는다. `--check`에서 값 자체를 출력하지 않고 어긋남을 표시하고, 기존 `airport-check` 조립 검사도 이를 감지한다. 이미 일치하는 hejo 목록의 YAML 주석을 보존한다.
+
+| 항목 | 실제 결과 | 증거 |
+|---|---|---|
+| 착수 및 계약 | 고정 SHA-256 2개 일치. 범위 밖 실행 호출자 2곳과 연결 응답 생산자 2곳, 운영 hejo 허용 목록을 소스에서 대조 | `contract-audit.json` |
+| AT-EQ-21, 대역 수준 2 | 핵심 pytest 20 passed, 종료 0. 임시 직원 6개에서 정책 적용 시 파싱상 해당 키만 변경, 값 부재 시 6개 바이트 동일, 수동 변경을 `--check`가 거부 | `kit-policy-target.log` |
+| AT-EQ-21, 정비 검사 | 실제 `airport-check` 임시 홈에서 정상 종료 0, 정책과 직원 설정 불일치 종료 1. 조립 검사만 실패 | `airport-policy-{matched,drift}.log` |
+| 기존 공개 설치 회귀 | 준비한 임시 런타임에서 공개 설치·런타임 pytest 46 passed, 종료 0. 임시 배포 사본 `make-starter --target hermes-hejo-p --check` 종료 0 | `public-install.log`, `starter-check.log` |
+| 운영 읽기 전용 검사 | 기존 정책을 읽는 후보 `hermes-config-assemble --check` 종료 0, 6명 차이 0. 운영 커밋과 후보가 바꿀 실행본 3개는 기준과 동일 | `operating-readonly-check.log`, `readonly-result.json` |
+
+증거는 구현 작업 트리의 `.build/equip4/`에 있으며 변경본은 `candidate-policy.diff`에 보관했다. 이름 변경, 지시서·직원 설정 쓰기, 실행본 교체, 게이트웨이 재시작, 운영 수집·커밋은 보류했다. AT-EQ-22·24~26은 통합 적용 뒤 검증 대상이다. AT-EQ-23은 운영 적용 후 자연 대화 관측 대기로 남긴다.
