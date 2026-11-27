@@ -1,6 +1,6 @@
 # HEJO-BUTTONS 수락 시험 명세
 
-1판 보충 · 2026-11-28(취소 방식: 먼저 보내고 되돌리기, spec 4.4) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
+2판 · 2026-11-28(계획 검증 1회차 반영: HB-R1-01·04, 취소 방식: 먼저 보내고 되돌리기) · 명세 [spec.md](../../docs/changes/HEJO-BUTTONS-20261127/spec.md) · 시안 [mockups/](../../docs/changes/HEJO-BUTTONS-20261127/mockups/)
 
 상태: 명세 완료 · 코드 미작성 · 미실행 · 계획 검증 대기.
 
@@ -17,6 +17,7 @@
 | AT-HB-03 | AC-03 | (가) `reply_state:"asked"` 버튼 없음 (나) 승인 요청 문구만 (다) 체크리스트 글 (라) 평범한 직원 글 (마) 사장 글 | (가)(나): 버튼 4개, id `std:approve`·`std:reject`·`std:comment`·`std:confirm`, 모양 값 표준과 같음. (다)(라)(마): 기본 버튼 없음 |
 | AT-HB-04 | AC-06 | 직원 버튼 글 Q1, 기본 버튼 글 Q2. 각각 승인 `click` | 각 누름마다 사장 `message` 하나: `text` = "승인", `answer_to` = Q. `send` 프레임 0. **누름 처리 안에서 바로** 가짜 Hermes가 받은 `MessageEvent`: text "승인", `raw_message._hermes_button` = `{label, message_id:Q, message_text}`, 클릭 처리기 호출 1번. 전달 뒤 기록장에 같은 답 글이 두 번 생기지 않는다 |
 | AT-HB-05 | AC-07 | 기본 의견 `click{text:"  내용  "}` / `text` 없음 / `text` 4001자 / 승인 버튼에 `text` | 첫째: 사장 글 본문 "내용", `answer_to`=Q, 전달 이벤트 text "내용", `_hermes_button.label` "의견", `comment:true`. 나머지: `invalid_text`, 기록 0 |
+| AT-HB-05b | AC-08 | 결과 묶음 질문, 메모 묶음 질문, 체크리스트 질문, 표준 질문에 `click{button_id:"std:comment", text:"내용"}` / 같은 id에 `text` 없음 / 질문 아닌 직원 글에 같은 id | 앞 넷: AT-HB-05 첫째와 같은 기록·전달(`_hermes_button.label` "의견", `comment:true`). 이력 버튼 목록에 `std:comment`가 그 묶음에 새로 나타나지 않음. 둘째 `invalid_text`, 셋째 `button_expired` |
 | AT-HB-06 | AC-09 | 질문 아닌 직원 글의 `std:approve`, 없는 id, 지워진 글, 다른 방 글, `send`에 `answer_to` | 모두 `button_expired`(마지막은 기존 거부 그대로). 기록·전달 0 |
 | AT-HB-07 | AC-10 | 기본 확인 누름 / 이미 `confirm:Q` 회원 값이 있는 질문 | 앞: `assess`에서 Q가 답한 질문, `waitingButtonIDs`에서 빠짐. 뒤: 지금처럼 기다림에서 빠짐 |
 | AT-HB-08 | AC-11·12 | 승인 누름(클릭 처리기가 `answered`로 바꿈) → `click_ack` 확인 → 시계 3초 → `retract{answer_id}` | `click_ack` 필드 5개, `undo_until - 누른 시각 == 6초`, 전달 1번(누를 때). 취소: 답 글 `delete` 1, `state{reply_state:"asked"}` 1, 가짜 Hermes가 받은 취소 알림 1(text가 `[답 취소]`로 시작하고 라벨 포함, `raw_message._hermes_retract` = `{message_id:Q, answer_id, label}`), 기록장에 알림 글 0, `retract_ack`, Q가 다시 기다림. 다시 승인 누름은 정상 |
@@ -48,13 +49,14 @@
 |---|---|---|---|
 | AT-HB-30 | AC-04 | 출시 빌드 소스(`build.sh`가 컴파일하는 파일, `HEJO_LEGACY_REFERENCE` 블록 제외) | `ReplyButtonPolicy`의 `standard`·`mail`·`contexts`·`allowed`·`script`·`pressable`·`symbol` 참조 0(소스 검사 시험) |
 | AT-HB-31 | AC-05·06 | 가짜 문이 (가) 모양 값 있는 표준 버튼 (나) 모양 값 없는 옛 버튼 (다) 기본 4개를 줌. 각 승인 누름 | 프레임 기록: `click{msg_id, button_id}` 각 1, `send` 0. (나)는 회색 + 첫 버튼 파랑으로 그려짐 |
-| AT-HB-32 | AC-07·08 | 의견 누름 → 입력 줄에 "내용" 보내기 / 대화창 갈래 고름 → 입력창에 "내용2" 보내기 / 갈래 풀고 "내용3" | 앞 둘 `click{…, text}`, 셋째 `send`. 갈래 표시 문구 "↳ <질문 첫 줄 30자> 갈래에 쓰기" |
+| AT-HB-32 | AC-07·08 | 의견 누름 → 입력 줄에 "내용" 보내기 / 대화창 갈래 고름 → 입력창에 "내용2" 보내기 / 의견 버튼 없는 질문(결과 묶음 `확인|되돌리기`, 메모 묶음, 체크리스트 질문)의 갈래에 "내용4" / 갈래 풀고 "내용3" | 첫째 `click{…, 의견 버튼 id, text}`, 둘째·넷째 `click{…, button_id:"std:comment", text}`, 셋째 `send`. 의견 버튼 없는 묶음의 버튼 줄에 의견 버튼이 그려지지 않는다. 갈래 표시 문구 "↳ <질문 첫 줄 30자> 갈래에 쓰기" |
+| AT-HB-33b | AC-16b | 승인 누름 → 가짜 문이 `retract`에 (가) `retract_expired` (나) `invalid_frame`(옛 문) (다) 연결 끊김 | 셋 다 결과 알약 유지, "지금은 취소할 수 없어요" 풍선, 다시 `retract` 0 |
 | AT-HB-33 | AC-16 | 승인 누름 → `click_ack` → 2초 뒤 같은 버튼 누름 / 누르지 않고 5초 | 앞: `retract{answer_id}` 1, 버튼 원래 모양. 뒤: 결과 알약 "승인함" 초록. 메모 묶음 "메모"(라벨 그대로)는 파랑. 알약 글자는 이력 `answer.result` 그대로 |
 | AT-HB-34 | AC-17·18 | AT-HB-13 스레드 이력 | 갈래 글이 질문 아래 들여 그려짐(뷰 계층에서 질문 뷰 아래 갈래 컨테이너), 질문 번호 글자(숫자+`.`/`번`) 0 |
 | AT-HB-35 | AC-20~22, NFR-HB-03 | AT-HB-14 행, 폭 290 | 카드 1개에 줄 2개 + "▸ 답한 질문 1개", 동그라미 크기 22, 글자·동그라미 겹침 0, 막대 색 회색/파랑(고름)/초록(답함), ✓ 띠 0. 동그라미 누름 = AT-HB-31 프레임. 모두 답하면 초록 한 줄 뒤 목록에서 빠짐 |
 | AT-HB-36 | AC-23~25 | 모아서 보내기 켬 → 줄1 승인, 줄2 거절, 줄3 확인, 줄2 다시 눌러 풀고 줄2 의견 "x" → 보내기 / 가짜 문이 줄2에 `button_expired` | 아래 막대 "3개 정함 · 승인 1 · 확인 1 · 의견 1". 보내기 전 `click` 0, 보낸 뒤 순서대로 3개. 파이 안 누름 → `retract` 3. 실패 경우 줄2만 원래대로 + 풍선 |
 | AT-HB-37 | AC-26~28 | 각 자리(답 버튼·체크리스트·카드 아래·펫 말풍선·알림 말풍선·가운데 창·멈춤·섬) | 각 버튼 클래스가 `HejoButton`(섬은 알약 그리기). 기존 동작 시험(CardTests·CardDoneTests의 마감·알림 부분·BubbleReply·ThreadTools 체크리스트) 통과. 삭제 두 번 누름 유지. 손쉬운 사용 이름 = 라벨 |
-| AT-HB-38 | AC-27 | 다크·라이트 스냅숏: 대화창 버튼 줄(보통·승인 올림·의견 올림·답함), 가운데 창(시안 center-undo 상황) | 픽셀 시험: 올림 버튼만 파랑/초록 채움, 나머지 회색. 계획 담당이 스냅숏을 시안과 나란히 확인(증거 3) |
+| AT-HB-38 | AC-27 | 표준 4개 줄에서 마우스 이벤트 주입: 평소 → 거절 진입 → 거절 이탈 → 승인 진입 → 승인 이탈. 다크·라이트 | 각 단계 부품 상태와 픽셀: 평소 = 승인만 파랑 채움. 거절 진입 = 거절 파랑 채움, 승인은 채움 없음 + 파란 1px 테두리 + 파란 아이콘, 의견·확인 회색. 거절 이탈 = 평소와 같은 픽셀. 승인 진입 = 승인 초록 채움, 나머지 회색. 승인 이탈 = 평소와 같은 픽셀. 모든 단계에서 버튼 테두리 바깥 2pt 고리 영역에 테두리 발광 색(채움색 불투명 50% 이상의 선)이 없다(그림자 흐림은 허용 범위 안). 메모 묶음은 승인 초록 대신 파랑. 가운데 창 동그라미도 같은 진입·이탈 시험. 계획 담당이 스냅숏을 시안과 나란히 확인(증거 3) |
 | AT-HB-39 | 회귀 | `bash scripts/test.sh` 전체 | 기준본에서 통과하던 것 모두 통과. 바꾼 기대값(CardDone 질문 카드 ✓ 띠, ResultDone 기본 버튼 `sendText`)은 이 명세 AT 번호를 주석에 |
 
 ## 운영
