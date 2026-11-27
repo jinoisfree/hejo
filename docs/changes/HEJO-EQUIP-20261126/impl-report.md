@@ -164,3 +164,51 @@
 새 고정 홈 사용은 추가되지 않았다. 검사는 경로 표현뿐 아니라 줄 전체를 지문화하므로 현재 명세의 이름만 변경한 후보는 기존 기준선으로 검사를 통과할 수 없다. 기준선·검사 로직은 그대로 두었다. 권고는 보완 설계에 기존 12개 지문의 일대일 이관 기준을 명시해 독립 검토하는 것이다. 실제 고정 홈 의존을 없애는 방안을 택하면 변경 범위와 영향 검증을 함께 정해야 한다.
 
 기준 운영 커밋은 `9cea8e323a016d9088b06f547bbe0ada660a3b3d` 그대로다. 이번 시도에서 허가된 재시작을 소비하지 않았다. 수집·운영 커밋과 재시작 뒤 AT-EQ-22·26은 보류했다. AT-EQ-23은 운영 적용 후 자연 대화 관측 대기다.
+
+
+### 보완 2회 · 기준선 갱신 대기
+
+사장이 직접 기준선을 갱신하기 전 단계인 보완 2회 1~5를 마쳤다. 적용 후보가 앞서 시험한 소스와 바이트 단위로 같음을 확인했다. 실행본 118개를 0700 폴더에 보관한 뒤 승인된 파일을 교체하고 직원 설정 6개를 조립했다. 그 여섯 설정은 파싱상 지정한 잎 키만 바뀌었다. `hermes-config-assemble --check`는 종료 0, 직원 6명·차이 0이었다. 기본 `./sync`는 종료 0이며 적용한 파일 118개의 미러 해시가 실행본과 일치했다.
+
+기본 `./airport-check`는 종료 1이었다. 아래 `fixed_home` 지문 12개(파일 11개)만 새 위반으로 집계됐고 문서·칸·팩 목록·명부와 조립기 4종 검사 8개가 모두 통과했다. 실제 실행본에서 발견된 새 지문을 기존 대응표와 비교했다. 기준선·검사기 바이트는 현재 커밋과 같다.
+
+첫 사전 확인에서 이전 복원 작업이 갱신했던 설정 파일 6개의 수정 시각을 원래 보관본 기준으로 복원했다. 당시 복원 구간과 파일 해시·권한이 일치함을 확인했다. 첫 확인은 증거 폴더에 검증 보조 스크립트가 빠져 실행본 교체 전에 중단됐다. 누락을 바로잡고 다시 확인해 통과했다.
+
+실행본과 수집 미러는 변경된 상태이며, 게이트웨이 PID와 운영 HEAD `9cea8e323a016d9088b06f547bbe0ada660a3b3d`는 그대로다. 재시작·커밋·에이전트 기준선 갱신은 0회다. 운영 저장소의 근간 문구 수정 두 파일과 운영 기록은 후속 커밋 단계에 반영한다. 사장 기준선 갱신 뒤 재시작 및 실제 등록 검증이 남았다. AT-EQ-23은 자연 대화 관측 대기다.
+
+증거는 작업 트리의 `.build/equip4/supplement2/`에 있다. `backup-location.json`, `applied-file-manifest.json`, `config-assemble-check.json`, `config-before-restart.log`, `sync.log`, `airport-check.log`, `pending-fingerprints.json`, `rollout-result.json`을 대조하면 된다.
+
+| 파일 (`hermes/plugin-store/` 아래) | 옛 지문 | 새 지문 |
+|---|---|---|
+| `team-delegation/zoom_alarm_sync.py` | `4a3ef9d8eee14520` | `15918ce892c6cfa4` |
+| `team-kit/ai_digest.py` | `21afcd32b2710419` | `48f20c53757dad43` |
+| `team-kit/file_link_cleanup.py` | `deac531800862f62` | `2123755650e1f886` |
+| `team-kit/lib/hermes_packs/linked_work/migrate_link_health.py` | `2a9d4b5894a54596` | `14dc246438837730` |
+| `team-kit/lib/hermes_packs/linked_work/notion_completion_sync.py` | `2e132df8adefa73a` | `7de9e8f539af0439` |
+| `team-kit/lib/hermes_packs/linked_work/request_link_decisions.py` | `76600e1763b109aa` | `31550f38ea9bae2d` |
+| `team-kit/lib/hermes_packs/linked_work/source_adapters.py` | `7fd7eb99bf76d7b3` | `f903ca0bd49eec63` |
+| `team-kit/lib/hermes_packs/linked_work/work_scope_backfill.py` | `bab7440a6b0b289f` | `6e60d0ec975b615a` |
+| `team-kit/lib/hermes_packs/notes/obsidian_store.py` | `df5f43af486b327b` | `3f108367fabaa920` |
+| `team-kit/lib/hermes_packs/notes/obsidian_store.py` | `1278f736e5ef60d7` | `52afaca2f17cec20` |
+| `team-kit/lib/hermes_team_services/news_watch.py` | `9012bed04f1b4386` | `06e4d73abaa7f970` |
+| `team-kit/lib/hermes_team_services/watchers_runner.py` | `cb1457eb00e2cfff` | `f8938ece6042c1bf` |
+
+### 보완 2회 6단계 · 재시작·운영 검증·커밋
+
+사장 기준선 정정본 `527d350b1369d3d29f55744780ad2b919a171fa7`을 확인했다. 중간 커밋 `08002d592440ef8d9000e9a3a842919da7bb318a`을 포함한 전체 기준선 차이는 보고한 지문 12개의 일대일 교체이며, 개수는 113개로 같다. 운영 기준선 내용과 두 검사 파일의 해시를 보존했다.
+
+- 기존 준비본의 실행 원본·미러·보관본 118개 해시를 다시 대조했다. 유휴와 직전 시작 후 300초 조건을 확인했다. 임시 인덱스에서 실제 스냅샷 훅의 사전 검사를 통과한 뒤 게이트웨이를 승인 범위에서 1회 재시작했다.
+- 재시작 뒤 현재 게이트웨이 프로세스가 쓰는 Python으로 재선택했다. 직원 설정 6개에서 승인된 도구 검색 키만 달라졌고, 조회 9구획은 2단계 기준과 바이트 단위로 같았다. 직원 6개 등록 덤프도 재시작 전과 바이트 단위로 같았다.
+- 재시작 뒤 연결 수 hejo 6·Slack 6·photon 1을 확인했다. 기준 밖 오류, 중복 기준 경고, Discord 장애 표지는 모두 0건이었다. 기본 `./airport-check`는 종료 0이고 경계 집계는 79건이었다.
+- 운영 저장소 `main`의 로컬 커밋은 `45d987f33b2263aa5c979b259ded96e58372c6e4`다. 부모는 사장 기준선 정정 커밋이다. `git commit --only`가 실행본 미러 118개, 운영 근간 파일 2개, 운영 기록 1개만 기록했다. 실제 커밋 훅의 스냅샷 검사는 종료 0이고 경계 집계는 80건이었다. 커밋·실행본 해시를 대조했다.
+- 적용 보조 스크립트는 커밋 성공 뒤 훅 출력을 stdout에서만 찾는 오류로 종료 1을 냈다. 실제 `git commit --only`는 종료 0이었다. stdout·stderr를 합친 원본 커밋 로그에서 훅의 PASS를 확인했고, 독립 감사에서 커밋 범위·실행본·기준선·재시작 수를 재검증해 종료 0을 얻었다. 적용이나 재시작을 반복하지 않았다.
+
+| 항목 | 증거 (`.build/equip4/supplement2-finish/` 아래) |
+|---|---|
+| 기준선 113개 및 12개 치환, 사전 확인·재시작 | `baseline-verification.json`, `operations.jsonl` |
+| AT-EQ-22 설정 파싱, 로그 및 조립 4종 | `config-after-restart.log`, `after-log-check.json`, `assembly-after-restart.json` |
+| AT-EQ-26 실행 중 Python과 조회·등록 비교 | `runtime-after.json`, `registry-after.json`, `after-registration.json` |
+| 운영 검사, 사전 및 커밋 시 스냅샷 훅 | `airport-after.log`, `snapshot-preflight.log`, `ops-commit.log` |
+| 커밋과 해시 재검증 | `final-audit.json` |
+
+운영 검증은 수준 3이다. 재시작은 적용 1회·롤백 0회였다. AT-EQ-23은 자연 대화 관측 대기다. 운영 커밋은 로컬에 있으며 푸시는 별도 승인 절차로 남았다.

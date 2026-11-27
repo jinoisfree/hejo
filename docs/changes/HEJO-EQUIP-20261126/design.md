@@ -1,6 +1,6 @@
 # HEJO-EQUIP 근간 개정안: 직원 · 가이드북 · 도구 창고
 
-- 상태: 개정안 2판 · 사용자 승인 대기 · 2026-11-27
+- 상태: 개정안 2판 · 승인(2026-11-27) · 적용(0~4단계, 2026-11-27)
 - 1판(가이드북 → 상자 → 기본 도구 3층, `a702e05`)은 사용자가 "너무 복잡하다"고 해서 대체한다.
 - 진행 방식: 연합개발. 근간 개정은 사용자 결정 사항이다(15-design-guide 3절).
 - 출발점: [HEJO-REF-PHOTO brainstorm "추가 요청"](../HEJO-REF-PHOTO-20261126/brainstorm.md), [HEJO-REF-PHOTO verdict T-1](../HEJO-REF-PHOTO-20261126/verdict.md)
