@@ -1,6 +1,6 @@
 # HEJO-RESULT-DONE 수락 시험
 
-- 4판(spec 4판과 짝, 계획 검증 1회차 RD-01~04·2회차 RD-05·3회차 RD-06 반영) · 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_result_done.py`, `app/Tests/ResultDoneTests.swift`로 옮김. 기대값 소유는 기획설계) / 실행: 미실행 / 독립 검토: 계획 검증 대기
+- 4판(spec 4판과 짝, 계획 검증 1회차 RD-01~04·2회차 RD-05·3회차 RD-06 반영) · 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_result_done.py`, `app/Tests/ResultDoneTests.swift`로 옮김. 기대값 소유는 기획설계) / 실행: 미실행 / 독립 검토: 계획 검증 4회차 APPROVED
 - 가짜 명부(`alpha`)·가짜 글만 쓴다. 글 만들기는 `gate/tests/test_history_queries.py`의 `post`·`make_context` 방식과 같다. 버튼은 `{'id':…, 'label':…, 'kind':'reply', 'style':'default'}`.
 - 기준본 실행은 두 부분으로 나눈다. **(가) 판정 부분**은 `assess` 세 반환값, `notice`, `bell`, `questions()`, `waitingButtonCount`이며 기준본에서도 실행한다. **(나) 새 필드 부분**은 `waitingButtonIDs`와 앱 버튼 그리기다. 기준본에는 이 필드가 없어서 실행하지 않는다. 기준본 기대 열은 (가)에만 적용한다. "기준본 기대: 통과" 행이 (가)에서 실패하면 멈추고 보고한다. "실패" 행이 (가)에서 통과해도 멈추고 보고한다. 기대값 출처는 spec 3절과 기준 커밋 `63e7bf9`의 동작이다.
 - 시험 명령: Hermes venv 파이썬으로 `HEJO_PYTHON=<venv python> bash scripts/test.sh`(시스템 python3로는 실패함).
