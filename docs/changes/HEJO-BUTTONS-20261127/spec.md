@@ -167,8 +167,8 @@
 - wire 서버 프레임 `click_ack{msg_id, button_id, answer_id, undo_seconds, undo_until}`, `retract_ack{answer_id}`. 오류 코드 `retract_expired`, `invalid_text` 추가.
 - wire `message`: 사장 답 글에 `undo_until`(선택, 취소 가능한 마지막 시각).
 - history 글 줄: `branch`(질문 id 또는 null). 질문 글: `answer{answer_id, label, role, result, text?, at, undo_until?, delivery}`(`delivery` = `sent`·`unknown`)(`result` = AC-16 결과 글자) 또는 null, `buttons`(모양 값·기본 4개 포함).
-- history `notices`(sidebar) 질문 행에는 **크기가 정해진 미리보기만** 둔다: `asksPreview[{msg_id, text, buttons, answer:null}]` = 안 끝난 질문 중 스레드 순서로 앞의 **최대 3개**, `asksWaiting`(안 끝난 질문 수), `asksAnswered`(답한 질문 수). `text`는 첫 줄 앞 80 글자 묶음이면서 240바이트 이하(넘으면 더 자르고 `…`). 버튼은 질문의 버튼(최대 5개, 라벨 30자)이다. 그래서 한 행의 크기는 질문 수와 무관하게 위쪽이 정해진다.
-- 새 history 조회 `asks{key, cursor?, limit?}`: 한 스레드의 질문 전체를 스레드 순서로, 질문 하나 = 행 하나로 준다(`{msg_id, text, buttons, answer}`). 기존 `HistorySession.rows`의 커서·스냅숏·`PAGE_BYTES` 규칙을 그대로 쓴다(limit 1~50, 기본 50). 6판의 한 행 `asks` 목록은 질문이 많으면 `PAGE_BYTES`(512 KiB)를 넘어 413이 났다(TASK-01 재현: 질문 774개 549,057바이트, limit=1에서도 413).
+- history `notices`(sidebar) 질문 행에는 **크기가 정해진 미리보기만** 둔다: `asksPreview[{msg_id, text, buttons, answer:null}]` = 안 끝난 질문 중 스레드 순서로 앞의 **최대 3개**, `asksWaiting`(안 끝난 질문 수), `asksAnswered`(답한 질문 수). `text`는 첫 줄 앞 80 글자 묶음이면서 `…`를 포함해 240바이트 이하(넘으면 글자 묶음 단위로 더 자르고 `…`). 이 작업에서 질문 행의 기존 `preview`에도 `…` 포함 900바이트 상한을 더한다(글자 묶음 300개 규칙은 그대로, 결합 문자가 많은 경우만 더 짧아짐). 버튼은 질문의 버튼(최대 5개, 라벨 30자)이다. 그래서 한 행의 크기는 질문 수와 무관하게 위쪽이 정해진다.
+- 새 history 조회 `asks`: 질의 모양은 `messages`와 같다(`target{room, thread}` + 필수 `scope`, 방 권한은 `allowed`로 검사, `cursor?`, `limit?`). 규격 `kind` 목록과 `allOf` 규칙에 `asks`를 더한다. 한 스레드의 질문 전체를 스레드 순서로, 질문 하나 = 행 하나로 준다: `{id(= 질문 msg_id), msg_id, text, buttons, answer}`. 행의 `text`는 미리보기와 같은 240바이트 규칙이고, `answer`의 `text`(의견·일반 답)도 `…` 포함 240바이트로 자른다(전문은 `messages`로 읽는다). 그래서 행 하나는 위쪽이 정해지고(버튼 5개 포함 약 2.5KB), 50행 페이지가 `PAGE_BYTES` 아래다. 기존 `HistorySession.rows`의 커서·스냅숏·`PAGE_BYTES` 규칙을 그대로 쓴다(limit 1~50, 기본 50). 6판의 한 행 `asks` 목록은 질문이 많으면 `PAGE_BYTES`(512 KiB)를 넘어 413이 났다(TASK-01 재현: 질문 774개 549,057바이트, limit=1에서도 413).
 - 크기 보장: `notices` 한 페이지(50행)를 모두 최대 미리보기(질문 3개 × 라벨 30자 버튼 5개 × 240바이트 글)로 채워도 `PAGE_BYTES` 아래여야 한다(AT-HB-14b).
 - 안내판 sha256 고정 시험(`test_slack_move_gate.py` 66)의 값을 새 값으로 바꾼다(규격 변경의 정해진 절차, 바꾼 이유를 시험 주석에).
 - `welcome.history.version`은 1 그대로(더해진 선택 필드만).
@@ -204,7 +204,7 @@
 
 - 공용 부품 `HejoButton: NSButton`(새 파일 하나): 모양(알약·동그라미·글자), 강조(`primary`·`accent`·위험), 상태(보통·올림·누름·흐림·파이 남은 비율·결과). 마우스 올림 추적은 부품이 하고, 한 줄 안의 "파랑 옮겨감"은 줄 컨테이너가 이웃 버튼의 올림 상태를 끈다.
 - 대화창: 버튼 없는 질문도 문이 준 기본 버튼으로 그린다(앱이 라벨을 지어내지 않음). 모든 누름 → `controller.click(msg_id, button_id, text?)`. 기본 확인의 `model.confirm` 쓰기와 승인·거절 `sendText` 경로를 지운다. 갈래 그리기(AC-17), 입력창 갈래 표시(AC-08).
-- 가운데 창: 카드는 `asksPreview` 줄(최대 3개)을 바로 그리고, "N개 남음"은 `asksWaiting`, "▸ 답한 질문 N개"는 `asksAnswered`로 쓴다. `asksWaiting` > 3이면 미리보기 아래에 "질문 N개 더" 줄을 둔다. 그 줄을 누르거나, 답한 질문 접기를 펴거나, 그 카드에서 모아서 보내기를 켜면 그때 `asks` 조회로 그 스레드 질문을 페이지마다 읽어 줄을 채운다(다음 페이지는 목록 끝까지 스크롤할 때). 답하면 미리보기와 개수는 다음 `notices` 갱신으로 맞춘다. 카드마다 줄마다 막대·동그라미·의견 입력 줄, 진행 대시, 접기. 질문 카드의 ✓ 띠·닫기 5초 대기(`closeUndoSeconds`) 경로를 지운다(마감 카드의 닫기·알림 카드 읽음은 유지). 높이 가변.
+- 가운데 창: 카드는 `asksPreview` 줄(최대 3개)을 바로 그리고, "N개 남음"은 `asksWaiting`, "▸ 답한 질문 N개"는 `asksAnswered`로 쓴다. `asksWaiting` > 3이면 미리보기 아래에 "질문 N개 더" 줄을 둔다. 그 줄을 누르거나, 답한 질문 접기를 펴거나, 그 카드에서 모아서 보내기를 켜면 그때 `asks` 조회의 **첫 페이지 한 번**을 읽어 줄을 채운다(다음 페이지는 목록 끝까지 스크롤할 때). 맞추기: 펼친 줄은 `click_ack`·`retract_ack`로 그 자리에서 고치고, 그 스레드의 `notices` 행 `revision`이 바뀌면 펼친 목록을 첫 페이지부터 다시 읽는다. `asks` 조회가 409 `cursor_expired`나 503 `unavailable`이면 첫 페이지부터 한 번 다시 읽고, 또 실패하면 미리보기만 두고 "질문 N개 더" 줄을 다시 누를 수 있게 둔다. 미리보기와 개수는 `notices` 갱신으로 맞춘다. 카드마다 줄마다 막대·동그라미·의견 입력 줄, 진행 대시, 접기. 질문 카드의 ✓ 띠·닫기 5초 대기(`closeUndoSeconds`) 경로를 지운다(마감 카드의 닫기·알림 카드 읽음은 유지). 높이 가변.
 - 모아서 보내기: 가운데 창 머리 토글. 고름은 앱 메모리에만(창을 닫으면 사라짐).
 - 취소 시간 표시: `click_ack.undo_until`/`undo_seconds`로 파이. 다른 앱 창에서도 `undo_until`이 남은 답은 남은 시간 파이로 보인다.
 - 앱 버전 0.2.11 / 빌드 13.
@@ -259,7 +259,7 @@
 
 ### 5.3 롤백
 - 문: 이전 릴리스로 링크 → `hejo-install`. 직원 쪽: 교체 전 보관한 실행본 파일로 되돌림(파일별 sha256 = 적용 전, 새 파일과 그 `__pycache__` 삭제). 둘을 묶어 재시작 1회(추가 허가). 롤백 연습은 재시작 없이 0700 임시 사본에서 먼저 한다(선례 (2)). 매일 04:30 `./sync --commit`은 실행 원본을 모으므로 롤백 뒤에는 되돌린 상태가 모인다. 문이 답을 붙잡지 않으므로(4.4, 누를 때 바로 전달) 롤백 전에 비울 "미처리 답"이 없다. 재시작 순간에 들어온 누름의 결과는 셋 중 하나다: 기록 없음(앱 이력에 답 없음, 다시 누르면 됨), 기록·전달 끝남, 기록만 있고 전달 표시 없음(AC-14b "확인 못 했어요" + [다시 보내기]). 롤백한 옛 문은 `delivery` 필드·`redeliver`를 모르므로, 롤백 뒤 남은 `unknown` 답은 0.2.11 앱이 `delivery` 없음 = 표시 없음으로 그린다(위험 수용, 롤백 전 문 로그의 `undelivered` 개수를 ops-targets에 적는다). 옛 문은 새 선택 필드·`_meta.undo`를 무시한다. 롤백 뒤 `retract`·숨은 `std:comment`·기본 id 누름은 옛 문이 `invalid_frame`/`button_expired`로 거부하며, 앱은 그 답을 "답함"으로 둔 채 "지금은 취소할 수 없어요" 풍선을 보이고(AC-16b), 의견 글은 입력 줄에 남긴다. 디스코드 글의 버튼은 옛 문에서 누르면 "상호작용 실패"가 된다(기록 없음, 해 없음).
-- 앱 0.2.11은 옛 문(0.2.10 문)과 붙으면 모양 값·기본 버튼이 없으므로 AC-05로 그리며, 기본 버튼이 오지 않은 질문은 버튼 없이 보인다(입력창으로 답). [위험 수용: 앱만 먼저 설치되는 짧은 기간]
+- 앱 0.2.11은 옛 문과 붙으면 `notices` 행에 `asksPreview`가 없으므로 지금 카드(질문 줄 없음)로 그리고, `asks` 조회의 `unsupported_query`는 화면 오류 없이 조용히 무시한다("질문 N개 더" 줄도 안 보임). 또 모양 값·기본 버튼이 없으므로 AC-05로 그리며, 기본 버튼이 오지 않은 질문은 버튼 없이 보인다(입력창으로 답). [위험 수용: 앱만 먼저 설치되는 짧은 기간]
 
 ## 6. 증거 수준(공통 5절)
 - 로직(문 규칙·누름·취소·취소 알림·갈래·디스코드 상호작용 가짜): 2(자동 시험).
