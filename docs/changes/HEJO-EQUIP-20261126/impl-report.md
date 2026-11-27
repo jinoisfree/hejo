@@ -146,3 +146,21 @@
 | 운영 읽기 전용 검사 | 기존 정책을 읽는 후보 `hermes-config-assemble --check` 종료 0, 6명 차이 0. 운영 커밋과 후보가 바꿀 실행본 3개는 기준과 동일 | `operating-readonly-check.log`, `readonly-result.json` |
 
 증거는 구현 작업 트리의 `.build/equip4/`에 있으며 변경본은 `candidate-policy.diff`에 보관했다. 이름 변경, 지시서·직원 설정 쓰기, 실행본 교체, 게이트웨이 재시작, 운영 수집·커밋은 보류했다. AT-EQ-22·24~26은 통합 적용 뒤 검증 대상이다. AT-EQ-23은 운영 적용 후 자연 대화 관측 대기로 남긴다.
+
+### 보완 1회 · 이름 정리 완료, 운영 적용 복원
+
+1.1판에 따라 이름을 정리했다. 정비 실행기, Instagram DM 감시기 및 해당 시험의 변경은 각각 호출·참조 이름 한 곳이다. 연결 응답 `role_hint`와 팩 서비스 `role_roster`는 기존 계약을 유지했다. 운영 근간의 이행 중 문구도 작업 트리에서 정리했다. 후보 소스는 `.build/equip4/candidate-final.diff`에 있다.
+
+| 항목 | 실제 결과 | 증거 |
+|---|---|---|
+| AT-EQ-21 | 핵심 pytest 39개 통과, 종료 0. 정책 일치 임시 홈의 `airport-check`는 종료 0, 직원 설정만 고친 사본은 종료 1 | `kit-final-target.log`, `airport-policy-{matched,drift}.log` |
+| AT-EQ-24·25 | 옛 호출·정의·상수 0건. 남은 검색 결과는 기존 응답 필드 2곳이다. 정비 실행기·감시기·해당 시험의 Python 구문 검사 통과 | `name-scan.log`, `external-syntax.log` |
+| AT-EQ-26 새 이름 탐침 | 운영 Python에서 후보 모듈을 읽기 전용으로 불러 조회 9개 구획을 실행했다. 종료 0, 2단계 적용 뒤 기준과 JSON 바이트가 같다 | `registry-candidate.log`, `registry-candidate.json` |
+| AT-EQ-26 전체·공개판 시험 | team-kit 후보 5,343 passed, 기준 5,342 passed, 양쪽 실패·오류 75개 동일. team-delegation 양쪽 실패·오류 333개 동일. 전체 pytest는 기존 실패로 종료 1, 노드 집합 비교는 종료 0. 공개 설치·런타임 46개, 임시 공개판 426개 파일 검사 통과 | `node-comparison.log`, `kit-*.xml`, `install-final.log`, `starter-final.log` |
+| AT-EQ-22, 재시작 전 | 직원 6명에 정책을 조립했고, 파싱상 바뀐 키는 `tools.tool_search.enabled` 하나뿐이었다. 조립기 4종 `--check`는 통과 | `config-assemble-write.json`, `config-before-restart.log`, `assembly-after-write.json` |
+| 적용 차단 | 재시작에 앞서 후보 `airport-check` 종료 1. 파일 11개에 있던 `fixed_home` 기준선의 12개 지문이 함수 이름 변경 때문에 달라졌다. 변경된 줄 각각에서 함수 이름을 되돌린 내용은 기준 커밋의 줄과 같고, 예전 지문은 승인 기준선에 있다 | `airport-before-restart.log`, `airport-fingerprint-audit.json` |
+| 자동 복원 | 0700 보관본 118개와 복원한 실행본의 SHA-256 일치. 직원 설정 6개 포함. 재시작 0회. 탐침 9구획과 직원 등록 덤프 6개가 기준과 같고, 기본 운영 `./airport-check` 종료 0 | `restoration-audit.json`, `rollout.log`, `airport-restored.log` |
+
+새 고정 홈 사용은 추가되지 않았다. 검사는 경로 표현뿐 아니라 줄 전체를 지문화하므로 현재 명세의 이름만 변경한 후보는 기존 기준선으로 검사를 통과할 수 없다. 기준선·검사 로직은 그대로 두었다. 권고는 보완 설계에 기존 12개 지문의 일대일 이관 기준을 명시해 독립 검토하는 것이다. 실제 고정 홈 의존을 없애는 방안을 택하면 변경 범위와 영향 검증을 함께 정해야 한다.
+
+기준 운영 커밋은 `9cea8e323a016d9088b06f547bbe0ada660a3b3d` 그대로다. 이번 시도에서 허가된 재시작을 소비하지 않았다. 수집·운영 커밋과 재시작 뒤 AT-EQ-22·26은 보류했다. AT-EQ-23은 운영 적용 후 자연 대화 관측 대기다.
