@@ -1,6 +1,6 @@
 # HEJO-RESULT-DONE 수락 시험
 
-- 2판(spec 2판과 짝, 계획 검증 1회차 RD-01~04 반영) · 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_result_done.py`, `app/Tests/ResultDoneTests.swift`로 옮김. 기대값 소유는 기획설계) / 실행: 미실행 / 독립 검토: 계획 검증 대기
+- 3판(spec 3판과 짝, 계획 검증 1회차 RD-01~04·2회차 RD-05 반영) · 상태: 명세 확정 / 코드 미작성(구현 담당이 `gate/tests/test_result_done.py`, `app/Tests/ResultDoneTests.swift`로 옮김. 기대값 소유는 기획설계) / 실행: 미실행 / 독립 검토: 계획 검증 대기
 - 가짜 명부(`alpha`)·가짜 글만 쓴다. 글 만들기는 `gate/tests/test_history_queries.py`의 `post`·`make_context` 방식과 같다. 버튼은 `{'id':…, 'label':…, 'kind':'reply', 'style':'default'}`.
 - 기준본 실행은 두 부분으로 나눈다. **(가) 판정 부분**은 `assess` 세 반환값, `notice`, `bell`, `questions()`, `waitingButtonCount`이며 기준본에서도 실행한다. **(나) 새 필드 부분**은 `waitingButtonIDs`와 앱 버튼 그리기다. 기준본에는 이 필드가 없어서 실행하지 않는다. 기준본 기대 열은 (가)에만 적용한다. "기준본 기대: 통과" 행이 (가)에서 실패하면 멈추고 보고한다. "실패" 행이 (가)에서 통과해도 멈추고 보고한다. 기대값 출처는 spec 3절과 기준 커밋 `63e7bf9`의 동작이다.
 - 시험 명령: Hermes venv 파이썬으로 `HEJO_PYTHON=<venv python> bash scripts/test.sh`(시스템 python3로는 실패함).
@@ -10,7 +10,7 @@
 | 시험 | AC | 입력 | 기대값 | 기준본 기대 |
 |---|---|---|---|---|
 | AT-RD-01 | AC-01 | Q(1) → O(2) → R(3) | `assess`: `requestID`=R, `pendingID`=null, `settled`=true, `working`=false, `approved`=false. `summary`: `notice`=null, `bell`=null, `waitingButtonIDs`=[R], `waitingButtonCount`=1. `HistoryQueries.notices([summary])`=[] | (가) 실패(`pendingID`=R) / (나) 미실행 |
-| AT-RD-01b | AC-01 | AT-RD-01과 같은데 R의 라벨이 `:white_check_mark: 확인`, ` 되돌리기 ` | AT-RD-01과 같음(접두·공백 제거) | (가) 실패 / (나) 미실행 |
+| AT-RD-01b | AC-01·04 | AT-RD-01과 같은데 R의 라벨이 (a) `:white_check_mark: 확인`, `되돌리기` (b) `확인`, ` 되돌리기 ` | (가) 결과 알림이 아니다: `assess` 세 반환값·`notice`·`bell`·`waitingButtonCount`가 기준 커밋과 같다(`pendingID`=R, 질문 `notice`=R). (나) `waitingButtonIDs`=[R]. 앱(AT-RD-08 하네스)에서는 띠 빨강이고 R의 되돌리기 보기는 기존 규칙대로 `isEnabled`=false다. 문 판정과 앱 누름 규칙이 같은 입력에서 어긋나지 않는다 | (가) 통과 / (나) 미실행 |
 | AT-RD-02 | AC-02 | R(1) 하나, `now` = R 시각 + 60초 | `pendingID`=null, `settled`=true, `requestID`=R, `notice`=null, `waitingButtonIDs`=[R] | (가) 실패 / (나) 미실행 |
 | AT-RD-03 | AC-03 | Q(1) → R(2) | `pendingID`=Q, 질문 `notice`(id=Q, `questions`=true) 있음, `waitingButtonIDs`=[Q, R] | (가) 실패(`pendingID`=R) / (나) 미실행 |
 | AT-RD-04 | AC-04 | 각각: (a) 직원 `asked`+[확인] (b) `asked`+[확인, 되돌리기, 수정] (c) Q (d) `asked`·버튼 없음 (e) 상태·버튼 없이 "승인해 줘" (f) Q(1) → O(2) → E(3) | (가) `assess` 세 반환값과 `notice`·`waitingButtonCount`가 기준 커밋과 같다. (a)~(e)는 `pendingID`=그 글, (f)는 `settled`=true. (나) `waitingButtonIDs`: (a)(b)(c)(d)(e)는 [그 글], (f)는 []. (d)(e)도 기준 `waiting` 규칙(2개 미만이면 `{pendingID}`)을 따른다 | (가) 통과 / (나) 미실행 |
