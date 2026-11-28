@@ -1,0 +1,35 @@
+# HEJO-APPROVE-RESULT 검증 판정
+
+## 1회차 (2026-11-28) — TASK-01 부분 완료
+
+- 대상: 운영 저장소 worktree `hermes-hejo-jino-approve-result-20261128`, 커밋 `0e75b258f62a4e3db65adbfffd37ab5fa17b1a68`(기준 `836dc77`), 바뀐 파일 3개(instagram-dm `__init__.py`·`watch.py`·`tests/test_approval_result.py` 새 파일). 보고에 없는 변경은 없다(`git diff --stat`으로 확인). 호스트 worktree(`role-workflow/60-e6b3f90f`)에 변경이 없는 것은 정상이다. 계획대로 코드는 운영 저장소 worktree에 있다.
+- 구현자가 받은 설계: impl-report 1번이 **spec 3판**을 기준으로 적었다. 계획 담당이 인계 직전(커밋 `bf105e1`)에 spec 4판으로 올리면서 REQ-AR-05를 추가했는데, 이 부분은 구현되지 않았다.
+
+### 직접 확인
+- 시험: `runtests.sh hermes/profiles/black-cow/plugins/instagram-dm/tests` → 755 passed, EXIT=0. `test_approval_result.py`만 돌리면 68 passed, EXIT=0. 로그는 `/tmp/ar-verify-idm.log`, `/tmp/ar-verify-at.log`. 시험 전후 실제 기록장 스레드 수는 293 = 293이다.
+- 원인 재현 `cause.log`를 읽었다. 게이트웨이는 도구 Python(패키지 없음)에 `PYTHONPATH`(본체 + 설치본 site-packages)를 붙여 돈다. 사전 처리기가 하위 프로그램의 `PYTHONPATH`를 본체 폴더 하나로 덮어썼다. 그래서 YAML을 불러오지 못해 명부가 비었고, 직원 홈이 `(no-customers-agent)`로 풀렸다(A). 패키지를 맞추면 실제 직원 홈이 나온다(B·C). 출력한 환경 값은 허용한 네 개뿐이다. 진단이 코드와 맞는다.
+- 코드를 읽었다.
+  - `_approval_command`: 기존 `PYTHONPATH`를 이어 붙이고 게이트웨이 `sys.path`의 site-packages를 더한다. 본체 폴더가 맨 앞이다. 홈 경로 인자 우회는 없다.
+  - `_watch_approval_run`: 0.5초 `poll`, 시간 한도 없음, 종료 코드가 0이 아니면 `to_thread(outcome_unknown)`. 강한 참조 집합과 `finally`에서의 동일성 정리가 있다.
+  - `Popen` 실패 → `start_failed` + `skip`.
+  - `main` 맨 앞의 `_home_problem`(종료 3). 로그 폴더 `mkdir`보다 앞이다.
+  - `_settle_approval`: 알림을 시도했다는 표지가 있으면 0, 스레드를 못 찾았으면 1, 찾은 뒤 예외면 직접 AC-08 알림을 올리고 0.
+  - `refuse_button`에 `conversation_id` 인자가 생겼다.
+  - stderr는 `logs/instagram-dm-approval.stderr.log`로 간다.
+- 증거 수준: 2(대역 통합) + 원인 재현 3. TASK-01의 요구 수준에 도달했다. 실제 게이트웨이에서의 동작(AT-AR-20)은 TASK-02 몫이고 [미실행]이다.
+
+### 설계 적합성(4.2)
+- spec 3판 범위(REQ-AR-01~04, AC-01~12)는 설계대로 구현됐다. 칸·원본은 spec 0절 그대로이고, 새 칸·장부·필드는 없다. 시설 파일(`team_registry`)은 바꾸지 않았다. 원인이 시설에 있지 않았으므로 맞는 판단이다.
+- **REQ-AR-05(AC-13~17, spec 4판 4.2b)는 미구현이다.** `_draft`·`_send`에 수신자 검사가 없다(`git diff`의 `__init__.py`에 `_draft`·`_reply_target`·`_session_source` 변경 0줄). AT-AR-14~18도 없다. 사장 결정(2026-11-28 "고객 스레드 초안은 그 스레드 고객에게만")이 걸린 부분이라 완료 조건에 포함된다.
+
+### 지적
+| # | 등급 | 내용 | 원인 분류 | 처분 |
+|---|---|---|---|---|
+| V1-01 | 차단 | REQ-AR-05 미구현(AC-13~17, AT-AR-14~18 없음) | 인계 불일치: 구현이 spec 3판 기준, 4판 추가분 누락 | 같은 worktree에서 보완 구현 |
+| V1-02 | 사소 | `_after_approval_run`에 남긴 "감시자 없는 실행은 직접 poll" 갈래는 운영에서 닿지 않는다. 기존 시험 구성만을 위해 남은 경로이며, spec 4.5의 "직접 poll → 정리 기다림" 교체와 맞지 않는다 | 구현(덧대기) | 갈래를 지우고, 그 기존 시험들은 감시자를 거치도록 구성을 고친다(바꾼 곳에 AT-AR-08f 번호 주석, 기대값 의미 유지) |
+| V1-03 | 정보 | `reject`·`show`의 "확인 못 함"·"시작 실패" 문구를 구현자가 정했다(impl-report 5번) | — | 수용. spec의 approve 문구와 뜻이 같고, 거절에 "보냈는지"를 쓰지 않은 판단이 맞다 |
+| V1-04 | 정보 | 표지가 `_notice_tried`·`_approval_found` 둘이다 | — | 수용. "알림 시도함"과 "스레드 찾음"은 서로 다른 사실이라 spec 4.2의 뜻("시도함" 표지 하나)에 맞는다 |
+
+### 판정
+- TASK-01 **부분 완료**. V1-01·02를 보완한 뒤 재검토한다(재검토 범위는 REQ-AR-05 관련 코드·시험, `_after_approval_run`, 전체 시험 재실행). TASK-02는 그 뒤에 한다.
+- verdict: path `docs/changes/HEJO-APPROVE-RESULT-20261128/verdict.md`, judgement 부분 완료, condition 교차 모델(구현 다른 모델, 검증 이 대화).
