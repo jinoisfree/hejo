@@ -174,6 +174,7 @@ private func inside(_ crop: PictureCrop) -> Bool {
     // AT-PF-18
     let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist")), format: nil) as? [String: Any]
     try check(plist?["CFBundleShortVersionString"] as? String == "0.2.12" && plist?["CFBundleVersion"] as? String == "14", "AT-PF-18 version 0.2.12 build 14")
+    try pictureCropUITests()
     print("AT-PF-10..16,18 PICTURE CROP PASS")
 }
 
@@ -232,4 +233,41 @@ private func inside(_ crop: PictureCrop) -> Bool {
     try check(photoProblem == (moved ? unsupported : oldPhoto) && removeProblem == (moved ? unsupported : oldPhoto), "AT-PF-17 owner photo message for HTTP \(status)")
     try check(staffProblem == oldPhoto, "AT-PF-17 staff photo message is unchanged for HTTP \(status)")
     print("AT-PF-17 \(status) PASS")
+}
+
+/// AT-PF-13 (UI path): real mouse events on the stage and the real slider action, not the model calls.
+@MainActor private func pictureCropUITests() throws {
+    let picture = try solid(1600, 900) { fill($0, .gray, CGRect(x: 0, y: 0, width: 1600, height: 900)) }
+    let controls = PictureCropControls(image: picture)
+    let window = NSWindow(contentRect: CGRect(x: -4000, y: -4000, width: controls.frame.width, height: controls.frame.height),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false;window.contentView = controls
+    defer { window.close() }
+    let stage = controls.stage, scale = stage.scale
+    try check(abs(scale - 288.0 / 1600.0) < 1e-9, "AT-PF-13 UI the stage fits the whole picture")
+    func event(_ type: NSEvent.EventType, _ point: CGPoint) throws -> NSEvent {
+        guard let event = NSEvent.mouseEvent(with: type, location: stage.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        else { throw TestFailure.assertion("AT-PF-13 UI synthetic mouse event") }
+        return event
+    }
+    func drag(dx: CGFloat, dy: CGFloat) throws {
+        let start = CGPoint(x: 144, y: 144)
+        stage.mouseDown(with: try event(.leftMouseDown, start))
+        stage.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: start.x + dx, y: start.y + dy)))
+        stage.mouseUp(with: try event(.leftMouseUp, CGPoint(x: start.x + dx, y: start.y + dy)))
+    }
+    let start = controls.crop.rect
+    try drag(dx: 30, dy: 0)
+    try check(abs(controls.crop.rect.minX - (start.minX + 30 / scale)) <= 1 && controls.crop.rect.minY == start.minY && controls.crop.rect.width == start.width,
+              "AT-PF-13 UI dragging right 30 pt moves the square 30/scale pixels right (\(start) -> \(controls.crop.rect))")
+    try check(stage.crop == controls.crop, "AT-PF-13 UI the stage shows the controls' crop")
+    controls.zoom.doubleValue = 2
+    try check(NSApp.sendAction(controls.zoom.action!, to: controls.zoom.target, from: controls.zoom), "AT-PF-13 UI slider action delivered")
+    try check(controls.crop.zoom == 2 && controls.crop.rect.width == 450 && controls.crop.rect.height == 450, "AT-PF-13 UI slider 2 halves the square edge")
+    let zoomed = controls.crop.rect
+    try drag(dx: 0, dy: 30)
+    try check(abs(controls.crop.rect.minY - (zoomed.minY + 30 / scale)) <= 1 && controls.crop.rect.minX == zoomed.minX,
+              "AT-PF-13 UI dragging down 30 pt moves the square 30/scale pixels down (\(zoomed) -> \(controls.crop.rect))")
+    print("AT-PF-13 UI mouse and slider PASS")
 }
