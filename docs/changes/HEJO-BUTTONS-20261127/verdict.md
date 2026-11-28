@@ -408,3 +408,26 @@
 ### 판정
 - TASK-05 **완료**(운영 문 줄 `0047c03`→`d97e47d`). 작업 전체는 **미완료**다. 남은 순서: TASK-06 서버 적용(handoff 9번 ①~⑧, TASK-07 후보 `b2ebd21` 함께, 재시작 1회) → 사장 앱 0.2.11 게시·설치·AT-HB-41 → 계획 담당의 현재 명세 반영 → 푸시 승인.
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델.
+
+## 17회차 (2026-11-28) — TASK-06 사전 확인에서 정당하게 멈춤 · 미완료
+
+- 실행 결과: ① 사전 확인에서 직원 쪽 실행 원본 1개(team-kit `org_review.py`)의 해시가 TASK-07 후보가 전제한 적용 전 값과 달라 멈췄다. 파일 교체·설치·재시작·롤백·동기화·커밋은 모두 0회다(코드 변경 없음, 플러그인 변경 증거도 "변경 없음"). 문 설치 대상(`readlink`)은 FOLLOW 운영 릴리스로 기대값과 같다. 후보 파일 15/15는 매니페스트와 같고, 적용 전 조건은 14/15가 맞는다. 결과 값은 운영 저장소 `docs/changes/HEJO-BUTTONS-20261127/ops-targets.md`(미커밋)에 있다.
+- 계획 담당 확인:
+  - 실행 원본 해시는 운영 저장소 main의 미러와 같다(`79871152…`). 차이의 원인은 TASK-07 기준 뒤에 들어온 운영 저장소 야간 자동 개편 커밋 `da3485f6`("hejo 자동 수정 확인 훅이 게이트웨이 루프를 멈추지 않게 함")이다.
+  - TASK-07 기준(`b2ebd21^`) 뒤로 team-kit·플러그인에서 바뀐 파일은 `org_review.py`와 `tests/test_org_review.py` 두 개뿐이다.
+  - 바뀐 곳은 `autofix_thread_reply`(1113행)다. 이 함수는 등록된 처리기 `skip_report_thread`(hooks.txt 22번) 안에서만 불린다. TASK-07 후보는 `skip_report_thread` 맨 앞에서 `is_retract_event`이면 `None`을 돌려주므로, 취소 알림은 바뀐 경로에 닿지 않는다. 두 변경은 서로 다른 함수라 충돌이 없고, 새 `pre_gateway_dispatch` 처리기도 생기지 않았다.
+
+### 판단
+- 구현 결함이 아니다. 인계서의 불일치 중단 조건이 의도대로 동작했다. 원인은 운영 환경 변화(후보 기준이 낡음)다.
+- 계획 변경도 아니다. 같은 TASK-07 변경을 새 기준에 다시 올리고, 매니페스트를 다시 만든 뒤 TASK-06을 처음(①)부터 다시 한다. 절차·범위·재시작 횟수는 그대로이므로 계획 재검증이 필요 없다.
+
+### 설계 적합성(4.2)
+- 변화 없음(칸·원본 그대로). 직원 쪽 공통 검사는 처리기 맨 앞 한 줄 규칙을 그대로 따른다.
+
+### 수정 계획
+1. 운영 저장소 현재 HEAD(`da3485f6` 이후, 미러 = 실행 원본)에서 새 확인용 worktree `../.worktrees/hermes-hejo-jino-buttons-kit2-20261128`(로컬 경로는 `AGENTS.local.md`에 계획 담당이 적음)을 만들고, `b2ebd21`을 cherry-pick한다(rebase·force 금지). 충돌이 나면 멈추고 보고한다.
+2. spec 4.9 `grep`으로 `hooks.txt`를 다시 만들어 이전 목록과 같은지 본다(새 처리기가 있으면 멈추고 보고). AT-HB-42와 team-kit 시험(`test_org_review.py`의 새 시험 포함), instagram-dm 시험, `./airport-check`를 돌린다. 기준 비교에서 허용되는 것은 이미 알려진 `test_all_profile_prompt_budget` 7건뿐이다.
+3. `.build/buttons/candidate/`에 패치와 파일별 sha256(적용 전 = 지금 실행 원본, 적용 후 = 새 후보)을 다시 만든다.
+4. TASK-06을 ①부터 다시 한다(handoff 9번 ①~⑧, 재시작 1회). ①에서 다시 불일치가 나면 또 멈추고 보고한다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 단일 모델.
