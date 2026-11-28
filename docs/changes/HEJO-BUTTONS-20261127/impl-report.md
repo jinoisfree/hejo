@@ -175,3 +175,23 @@ AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙
 | `python scripts/scan_private.py --home <임시 홈>`, `python -m gate.tests.gateway_delivery` | 각각 0 | `r13-final-private.log`, `r13-final-delivery.log` |
 
 스냅숏은 `snap/`에 25장이다. 다크·라이트 각 12장의 배경은 모든 픽셀이 불투명하며, 마우스가 떠난 뒤 두 버튼 모양 모두 평소와 픽셀이 같다. `snap/result-half-dark.png`, `snap/result-half-light.png`에서 반만 찬 알약과 글자를, `snap/pet-short-actions.png`에서 좁은 펫 말풍선의 말줄임을 확인할 수 있다. 크기·알파·해시는 `r13-snapshots.log`에 있다. 검증마다 로컬 `env.sh`가 새 임시 홈과 pytest 임시 경로를 만들었다. 앱 실설치·운영 관측은 후속 단계에 남는다.
+
+### TASK-05 운영 문 줄 이식
+
+설치 링크를 읽어 FOLLOW 운영 릴리스가 `9acf0567694a4bbfebb5b248fb937975624d7acd`를 가리키는지 확인한 뒤 그 커밋에서 `hejo-buttons-ops-20261127`을 만들었다. 검토 커밋은 `0047c0387a8394a3e079e6d0c0a51177b6129baa`다. 공개 기준 `6fdb0e052813866304eb5934bb2fa5d5fa9c4bf8`부터 TASK-02 끝 `c39ebb5f9a8513295b87d5b065dec288d2dd6b2a`까지의 문 코드·스키마·시험 17개 경로를 이식했다. TASK-03 앱 변경과 출시 버전은 이 커밋에 포함되지 않는다.
+
+**공개·운영 차이.** `gate/discord.py`를 통째로 비교하면 운영 사장 이름표 한 줄만 다르며, 이 줄은 이식 전과 같다. `gate/`와 `schemas/` 전체 비교에서는 이식 전부터 25개 경로가 달랐고 이식 뒤에도 같은 25개 경로가 다르다. 여기에는 공개의 사장 프로필과 운영의 첨부 조회·참조 사진 처리도 있다. 공개 파일로 통째로 덮어쓰면 이 차이가 사라지므로 각 기준 사이의 버튼 변경을 옮겼다.
+
+운영 어댑터의 이름표 호출 방식을 유지했고, 질문 목록의 900바이트 제한은 운영의 기존 미리보기 첫 줄에 적용했다. 운영 wire 스키마는 기존 사장 프로필 정의 차이를 유지하며 바이트 고정 시험은 이식 후 실제 SHA-256 `7e1dd23cfe1d3c4f548d1bee9d5e542a96d9d1185961c0461ca6a24ec0d453b9`를 검사한다. 새 문·디스코드 수락 시험 두 파일은 공개본과 바이트가 같다.
+
+| 검사 | 종료 코드와 결과 | 운영 문 worktree 로그 (`.build/buttons/`) |
+|---|---|---|
+| 설치 기준 및 이식 범위 | 설치 링크와 기준 해시 일치. 공개 TASK-01·02의 변경 17개 경로와 운영 커밋 변경 목록 일치 | `base.txt`, `paths.txt`, `parity.log`, `before.diff`, `after.diff` |
+| Hermes venv 전체 `pytest gate/tests tests/acceptance` | 기준 1 (893 통과·11 실패), 후보 1 (948 통과·12 실패). 실패 노드 대조 결과 기존 Google 관련 11건과 신규 AT-HTR-04 1건 | `baseline.log`, `candidate.log`, `comparison.log` |
+| `pytest tests/acceptance/test_buttons.py tests/acceptance/test_discord_buttons.py` | 0, 56 통과 | `focused.log` |
+| 운영 첨부 조회·참조 사진·wire 해시 시험 | 0, 4 통과 | `ops-compat.log` |
+| `python scripts/scan_private.py --home <임시 홈>`, `python -m gate.tests.gateway_delivery` | 각각 0. 새 파일도 개인값 검사에 포함 | `private.log`, `delivery.log` |
+
+**판정 요청.** 운영 전용 `test_at_htr_04_schema_only_removes_legacy_definitions`가 단독 재실행에서도 실패했다(종료 1, `htr04-retest.log`). 운영 시험은 마지막 합집합 항목이 `discord_layout`인지 확인하고 이를 제거한 뒤 스키마 전체가 과거 판과 정확히 같은지 비교한다. 새 규격은 `click_ack`, `retract_ack`, `redeliver`, `retract`를 추가한다. 항목 순서만 옮겨도 전체 동일성 단언은 만족할 수 없다. 공개 기준은 TASK-01 전부터 이 단언을 사용하지 않았고 해당 시험 파일은 이번 이식 목록 밖이다. 시험은 원문 그대로 두었다. `schema-audit.log`에는 옛 정의·참조 잔존 0건과, 양쪽 기준 모두 기존 사장 프로필 정의 및 선택 필드 두 개를 제외하면 공개·운영 wire 구조가 정확히 일치한다는 대조가 있다. 계획 담당이 이식 범위와 이 회귀 시험의 기대값을 정정한 뒤 재검증할 필요가 있다.
+
+검증은 격리된 홈에서 실행했다. 운영 적용과 재시작은 TASK-06에 남아 있다.

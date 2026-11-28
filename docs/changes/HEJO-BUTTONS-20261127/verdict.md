@@ -367,3 +367,31 @@
 - TASK-03 **완료**. 작업 전체는 **미완료**다. 남은 순서: TASK-05 운영 문 줄 → TASK-06 서버 적용 → 사장 앱 0.2.11 게시·설치·관측 → 계획 담당의 현재 명세 반영 → 푸시 승인.
 - TASK-05 선행 확인: FOLLOW 운영 문 `9acf0567694a4bbfebb5b248fb937975624d7acd`가 서버에 설치돼 있다(FOLLOW verdict 재적용 회차, `readlink` 결과 `9acf0567694a-discord-follow`).
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델(이번 회차는 계획 담당이 직접 검토, 직전 회차는 교차 검토).
+
+## 15회차 (2026-11-28) — TASK-05 부분 완료
+
+- 대상: 운영 문 worktree 커밋 `0047c03`(부모 `9acf056` = 서버에 설치된 FOLLOW 운영 문, 설치 링크 이식 전후 같음), 17개 파일(+2507/−183). 공개 `c39ebb5`까지의 TASK-01·02 문 변경만 옮겼고 `app/`은 0개다.
+- 계획 담당 확인: `git show --stat`, `parity.log`(gate/·schemas/ 편차 경로 집합 25개가 이식 전후 같음), 공개 `c39ebb5`와 운영 `history_queries.py` diff, 운영·공개 AT-HTR-04 본문 대조, `htr04-retest.log`, `schema-audit.log`.
+- 구현 담당 시험: 버튼·디스코드 버튼 56 통과, 운영 호환 4 통과, scan·delivery 종료 0이다. 전체는 기준 893 통과·11 실패에서 후보 948 통과·12 실패가 됐고, 새 실패는 1건(AT-HTR-04)이다.
+
+### 문제없음
+- 운영 줄의 사장 이름표 차이(`owner_label("나")`)가 새 `click` 경로의 원래 버튼 결정 글에도 그대로 이어졌다. `history_queries.py`에서 새로 다른 줄(`bounded_preview(first_line, …)`)은 운영 줄에 원래 있던 미리보기 차이(언급만 있는 첫 줄 처리 없음)의 변수 이름을 이어 쓴 것이라 새 편차가 아니다.
+- 이식 범위가 handoff 9번 TASK-05와 맞는다(gate/·schemas/·문 시험, 앱 제외).
+
+### 결함
+| ID | 심각도 | 내용 |
+|---|---|---|
+| TK5-01 | 차단 | 운영 줄에만 남은 AT-HTR-04가 와이어 스키마 전체를 텔레그램 제거 기준(`7617b0d`)과 통째로 비교한다(`discord_layout`만 빼고). 그래서 명세 4.2·4.4가 정한 새 와이어 정의(`click_ack`·`retract`·`retract_ack`·`redeliver`)와 `click.text`를 더하면 반드시 실패한다. 공개판은 `1ca2cbb`(공개 정리)에서 이미 이 시험을 "텔레그램 정의·참조 없음" 검사로 바꿨다 |
+
+### 원인 분류
+- TK5-01 계획 세부 누락. 운영 줄에만 있는 고정 스키마 비교 시험을 handoff에 적지 않았다. handoff 9번은 "필요한 기존 문 시험의 바뀐 기대값(AT 번호 주석)"을 허용하므로 계획 변경 없이 같은 범위에서 고친다.
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세대로다. 운영 문 줄은 공개 문과 같은 코드에 운영 전용 차이(이름표, 첨부·참조 사진, 소유자 정의)만 둔다. 새 칸이나 두 번째 원본은 없다.
+
+### 수정 계획(같은 운영 worktree, `0047c03` 위)
+1. 운영 `tests/acceptance/test_telegram_remove.py`의 AT-HTR-04는 첫 텔레그램 제거 때의 1회성 비교다. 이를 공개판과 같은 "텔레그램 정의·참조 없음" 검사로 바꾸고, `# AT-HTR-04 / HEJO-BUTTONS: 새 와이어 정의(spec 4.2·4.4)로 고정 기준 전체 비교를 공개판과 같은 부재 검사로 바꿈` 주석을 단다. 제거 시점 비교의 목적은 `schema-audit.log`(텔레그램 정의·참조 0, 공개판과 같은 결과)로 이번 증거에 남긴다.
+2. 운영 전체 pytest를 다시 돌려 기준(893/11)과 비교하고, 새 실패 0을 `comparison.log`에 남긴다. scan·delivery는 코드 변경이 없으면 다시 돌리지 않아도 된다.
+3. `git commit --only`(시험 파일 1개). impl-report에 덧붙인다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 단일 모델.
