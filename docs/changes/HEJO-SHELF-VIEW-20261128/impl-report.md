@@ -53,3 +53,53 @@
     - 공개: 저장소 `hejo`(`github` 원격), worktree `../.worktrees/hejo-shelf-public-20261128`, 브랜치 `hejo-shelf-public-20261128`(시작 `github/main` `8d623e3`). TASK-03 `f6612a5c5df35d8bdbb078de902d53da9339cc87`, PROFILE-FIX 병합 `3b7147a7bd322deed18bcd30e201b5047c28f297`(부모 = TASK-03과 `d8336b4cd22b22cea4007a925626b42ec12107f7`), TASK-04 `4366112c9a229bf635f6a30d782d7af618f5e400`(HEAD).
     - 운영 문 줄: 저장소 `hejo`, worktree `../.worktrees/hejo-shelf-ops-20261128`, 브랜치 `hejo-shelf-ops-20261128`(시작 `3fa3461fe95f0039428310f85aa206da885fd024`). TASK-05 `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`(HEAD).
     - 서버·운영 홈에는 아무것도 쓰지 않았다(조립 `--write`·문 설치·재시작·`./sync`·push 없음). 임시 기준 worktree와 `/tmp` 임시 폴더는 지웠다. 이 보고서는 개발 `main`에만 커밋한다.
+
+---
+
+## 보완 1: TASK-01b(F1·V-2)·V-3 (2026-11-29, 판정 1 뒤)
+
+1. **받은 지시**: handoff.md [보완 인계 1], verdict.md V-1~V-3, spec 2판 REQ-SV-02 AC-01, AT-SV-07b. 위험도 일반, 증거 수준 3. 서버·운영 홈 쓰기·`--write`·문 설치·재시작·`./sync`·push 없음. TASK-06은 시작하지 않았다.
+2. **상태**: TASK-01b와 V-2는 **구현 완료**, V-3(PROFILE-FIX 병합과 앱·문 재시험)은 **완료**. 계획 담당이 결정해야 할 새 쟁점은 아래 8절의 두 가지(플러그인 두 개의 합집합, 잘못된 팩 설정이 목록 전체를 막는 것)뿐이다.
+3. **TASK-01b 변경(운영 team-kit, 브랜치 그대로)**: 커밋 `457f8d41f5510754684ad777ce51c98b97888b06`(`c0f56aca` 위).
+   - **규칙을 복사하지 않고 실행 쪽 객체를 그대로 부른다.** `shelf.registered_tools(profile_home, packs)`가 직원 홈마다 `pack_selection.scoped_context`(팩 설정 해석 + 사장 명부의 앱 허용 `AppContext`)를 만들고, 팩 선언의 모든 도구 이름을 `register_tool`에 제안한 뒤 통과한 이름만 적는다. 팩 설정이 없으면 모든 팩이라 `PackContext(모든 팩)`로 감싼다(플랫폼 제외는 `PackContext`가 한다). `tool_granted(...) is False`는 `AppContext.register_tool`이 거른다.
+   - **동작 보존으로 뽑은 부분**(기본값은 그대로): `app_registry.runtime_context(context, home=None)`, `pack_selection.scoped_context(context, home=None, packs=None)`, `PackContext(..., packs=None)`. `None`이면 이전과 같이 실행 중인 호스트 홈과 설치된 `catalog.json`을 쓴다. 기존 team-kit 시험이 전부 그대로 통과한다(아래 9절).
+   - **읽기 전용**: 호스트 쪽은 `_Host` 기록기가 대신한다. 설정은 직원 `config.yaml`의 `plugins.entries.<플러그인>.settings`를 읽기만 하고, 등록은 이름만 기록한다. 시험이 앞뒤 파일 목록·수정 시각·크기를 비교한다(AT-SV-08도 그대로).
+   - 게이트웨이를 띄워야만 계산되는 부분은 없었다(멈춤 조건 해당 없음).
+   - **V-2**: 이름 규칙 밖 스킬을 건너뛰는 동작은 유지하고 이유를 `shelf.py` 주석에 적었다(게이트가 규칙 밖 이름이 있는 문서를 통째로 거절하므로, 이상한 이름 하나가 목록 전체를 가리지 않게 한다. 문서 모양 v1에는 건너뛴 개수를 실을 자리가 없다). `test_a_skill_name_the_gate_would_refuse_is_left_out_not_the_whole_list`가 이 동작을 고정한다.
+4. **시험**(`tests/test_shelf_list.py`, 수락 시험 명세 파일은 건드리지 않음)
+   - AT-SV-07 도구 기대값만 2판 규칙으로 고쳤다: 두 직원 모두 팩 설정이 없으므로 beta의 도구는 `[]` → `[one_a, one_b, two_a]`. 설명 문장도 같이 고쳤다.
+   - **AT-SV-07b** 새 시험 3개: ① 가짜 홈 직원 3명(C 팩 설정 없음, D `enabled`=팩 1개가 다른 팩을 requires, E 팩 설정 + 사장 명부 `apps: []`로 `notes_read` 거절)의 손으로 쓴 기대(C 5개, D 3개, E 4개)와 앞뒤 파일 불변. ② 같은 가짜 홈을 플러그인이 시작할 때 쓰는 순서(`runtime_context` → `get_config('packs')` → `PackContext` → `register_tool`)로 시험 안에서 따로 돌린 결과와 직원별로 같음(두 플러그인 모두). ③ 쓸 수 없는 팩 설정(없는 팩 이름·깨진 YAML)은 `invalid_pack_selection`·`invalid_config` 한 줄 오류로 멈춤.
+   - 설치된 명령 시험(`test_the_installed_command_prints_the_same_document`)은 `app_registry`가 `hermes_packs.mac_apps`를 가져오므로, 가짜 홈 라이브러리에 `hermes_packs/__init__.py`와 `mac_apps/`(`pack.yaml` 제외)를 복사하도록 고쳤다. 실제 설치본은 이미 가지고 있다.
+   - 변이 시험(일부러 넣고 실패를 확인한 뒤 원복): M1 모든 팩 도구를 통과시킴 → 2 실패, M2 등록 결과를 비움 → 4 실패, M3 명부 허용(`AppContext`)을 우회 → 2 실패, M4 이름 규칙 건너뛰기 제거 → 1 실패.
+5. **운영 홈 읽기 전용 `hermes-shelf --json`**(후보 코드 + 실제 직원·명부·설정·Hermes를 가리키는 임시 덮개 홈, `shared`·`roles`는 후보 원본). 종료 0, 약 4.4초, 50,704바이트(게이트 투영 53,794바이트로 `public_document`가 받아들임). 칸 18·도구 67·기본 도구 묶음 12·가이드북 101(우리 선반 38 / Hermes 기본 56 / 직원이 만든 7)·직원 6. `easy:false`는 직원이 만든 7권뿐(변화 없음). 실행 전후 실제 홈의 `skills/`·프로필 최상위·`config.yaml` 변화 0. 로그 `.build/shelf/live-shelf-1b.json`(추적 안 함)·`evidence/live-before-1b.json`·`live-after-1b.json`.
+
+   | 직원 | 출입증 | 도구(이전 → 지금) | 가이드북 | 기본 도구 묶음 | 근거 |
+   |---|---|---|---|---|---|
+   | default | wiki | 0 → **67** | 59 | 3 | 팩 설정 없음 → 모든 팩 |
+   | dark-jarvis | personal | 0 → **21** | 40 | 11 | 팩 설정 `native-tools·files-docs·notion·notes`(+필요 팩) |
+   | tiny-hippo | work | 0 → **63** | 25 | 9 | 팩 설정 없음, 명부 앱 허용으로 4개 거절(`ego_browser`·`file_link`·`mac_app`·`messages_direct_lookup`) |
+   | jang-chen | doctor | 0 → **67** | 4 | 5 | 팩 설정 없음 → 모든 팩 |
+   | black-cow | customers·sns | 2 → **17** | 56 | 2 | 팩 설정 `files-docs·cctv` |
+   | raccoon-dude | standby | 0 → **29** | 57 | 2 | 팩 설정 `mac-apps·native-tools·ego-browser·notes·calendar·files-docs` |
+
+   F1은 해소됐다(모든 직원의 도구 목록이 비어 있지 않다).
+6. **V-3(공개 worktree)**: `hejo-profile-fix-public-20261128` 현재 tip `8efaf34`(`d8336b4`·`1edbdf9`·`8efaf34`)를 병합했다. 병합 커밋 `ab5e6fd`(`4366112` 위). 충돌은 `app/Tests/PictureCropTests.swift` 한 곳(AT-PF-18 판 번호 확인 줄)이었고 의도 판단이 필요 없는 기계적 정리다: 내 쪽 `0.2.13`/`15` 확인 줄을 유지하고 PROFILE-FIX가 새로 더한 `try pictureCropUITests()` 호출을 살렸다. `PetSettingsWindow.swift`·`OwnerProfileTests.swift`는 충돌 없이 합쳐졌다. 문·`schemas/`·쉬운 설명 관련 코드는 병합 외에 바꾸지 않았다.
+7. **발견한 환경 문제(보고)**: Hermes 파이썬에서 `gateway.run`을 처음 가져오는 순간 Hermes가 스스로 "source-update dependencies"를 마치려 하는 메시지(`Resolving/Installing Python dependencies`)가 나왔고, 그 상태의 `pytest` 프로세스가 `test_owner_query.py::test_receive_exposes_same_message_id_in_real_gateway_context`에서 조용히 죽었다(출력 없이 종료 1, 두 번 재현). 이후 모든 실행에 `HERMES_DISABLE_LAZY_INSTALLS=1`을 줘서 막았고, 그 뒤 같은 시험은 0.5초에 통과했다. **내가 한 쓰기가 아니라 Hermes 자체 동작이지만, 이 가져오기 한 번에 Hermes 런타임 환경의 의존 패키지를 Hermes가 설치했을 가능성이 있다**(`~/.hermes/installs/9cbdaddabb27b1ce`의 수정 시각이 그 시각이다). 홈의 설정·직원·장부 파일은 아니다. 앞선 실행에서 같은 일이 없었던 이유는 확인하지 못했다. 시험 지시서에는 항상 `HERMES_DISABLE_LAZY_INSTALLS=1`을 명시하는 것이 안전하다.
+8. **결정이 필요하거나 판정이 봐야 할 점**
+   - **두 플러그인의 합집합**: 도구는 `team-kit`·`team-delegation` 두 플러그인 중 한쪽이라도 등록하면 센다(어느 플러그인이 어느 도구를 등록하는지 코드가 정하므로). 운영 설정은 두 플러그인이 같은 팩 목록을 쓰고 있어 합집합과 한쪽 계산이 같다. 서로 다른 팩 설정을 쓰게 되면 합집합이 더 넓게 보일 수 있다.
+   - **쓸 수 없는 팩 설정이면 목록 전체가 멈춘다**: 직원 한 명의 `packs.enabled`가 없는 팩 이름이거나 `config.yaml`이 깨졌으면 `{"error":"invalid_pack_selection"}`/`invalid_config`로 문서 전체가 나오지 않는다(AC-05 "부분 문서는 없다"를 따랐다). 그 직원은 실제 플러그인 등록도 실패하므로 사장이 알아야 할 일이지만, 앱에서는 "목록을 가져오지 못했어요"로만 보인다. 직원 하나만 빼는 쪽이 낫다면 다시 정해 주면 된다.
+   - `enabled: []`(빈 목록)는 실행 쪽 그대로 팩 도구 0개다(`{}`/없음과 다름). 지시서의 "비면 모든 팩"은 설정이 비어 있는 경우(`{}`)로 해석했다.
+   - `tool_granted`가 파일 도구(`files.HANDLERS`)를 판단할 때 `owner/vault.yaml`의 `apps` 범위를 읽는다(실행 쪽이 같은 일을 한다). 출력에는 금고 값이 없고 읽기만 한다.
+9. **실행한 검증과 도달 수준**(수준 3, 증거는 각 worktree `.build/shelf/`)
+   - team-kit 전체 pytest(`c0f56aca` 위 `457f8d41`, cwd `hermes/plugin-store/team-kit`, 런타임 파이썬): 5638 통과·11 실패(전부 기준 `bd34ee39`의 실패 11건과 같은 집합, 새 실패 0). 앞 보고(10 실패)와 한 건 차이는 기준에도 있던 `test_app_permission_steps.py::test_worker_observes_names_instead_of_catalog_labels`가 이번에 불안정하게 실패한 것이다. `test_shelf_list.py`·`test_shelf_easy.py` 33 통과. 로그 `after-teamkit-1b.log`·`after-teamkit-1b-failed.txt`.
+   - `./airport-check --snapshot .`(운영 team-kit worktree): 종료 0, `boundary 80`·`document 0`·`compartments 0`·`pack-catalog 0`·`shelf-easy 0`·`roster-access 0` 모두 PASS. 로그 `airport-1b.txt`.
+   - 공개 worktree(`ab5e6fd`): 문 pytest `gate/tests`·`tests/acceptance` 736 통과·5 실패(기준 `github/main` 실패 6건의 부분집합, 새 실패 0; 실패: `test_real_gateway_progress`·`test_at_hf_22`·`test_at_hf_08[True]`·`test_at_sm_10_11_12…`·`test_at_htr_02…`). `--basetemp=/tmp/…` 짧게, `HERMES_DISABLE_LAZY_INSTALLS=1`. 로그 `after-gate-1b.log`.
+   - 앱: 병합 트리에서 다시 빌드(`apptest.sh`) 후 `--shelf`: `AT-SV-20..28 SHELF PASS`, 종료 0. `unit()` 전체(`HEJO_PYTHON`에 aiohttp 있는 런타임 파이썬): `APP_TEST_OK` 종료 0. PROFILE-FIX의 새 시험 포함 `--picture-crop`: `AT-PF-10..16,18 PICTURE CROP PASS`(합성 마우스 끌기 포함 `pictureCropUITests`). `test.sh` 단계를 하나씩 돌린 21개 중 `OwnerProfileTransport.sh`만 실패하고 기준도 같은 이유로 실패한다(환경). 로그 `step-unit-1b.log`·`step-shelf-1b.log`·`steps-1b.txt`·`step-steps-1b-*.log`.
+   - `scripts/scan_private.py`(런타임 파이썬): 종료 0, 지적은 병합 전과 같음(바이너리 생략 줄뿐). 로그 `scan-1b.txt`.
+   - 시스템 `python3`로는 `aiohttp`가 없어 `AT-PG-08` 도우미가 뜨지 않는다(`HEJO_PYTHON`을 줘야 한다). 지난 판정에서 "환경성"이라 한 그 멈춤과 같은 원인이다.
+10. **미검증 범위**: AT-SV-40~43(서버 적용·재시작·설치된 문 탐침), AT-SV-50(사장 훑어보기), AT-SV-51(새 앱 확인)은 TASK-06 이후다. 앱 변이 시험은 하지 않았다(빌드 약 6분, 이번 변경은 앱 코드가 아님). F2·F3은 이번 지시 범위가 아니라 그대로 남아 있다.
+11. **검토 대상 코드 상태**(푸시하지 않음, 전부 로컬 브랜치)
+    - 운영 team-kit `hermes-hejo-jino-shelf-20261128`: TASK-01 `11b00535f889d5f56963d81289e40dd713d8a443`, TASK-02 `c0f56aca7fb38cbccc9c774880814677f91cf393`, **TASK-01b `457f8d41f5510754684ad777ce51c98b97888b06`(HEAD)**.
+    - 공개 `hejo-shelf-public-20261128`: TASK-03 `f6612a5c5df35d8bdbb078de902d53da9339cc87`, PROFILE-FIX 첫 병합 `3b7147a7bd322deed18bcd30e201b5047c28f297`, TASK-04 `4366112c9a229bf635f6a30d782d7af618f5e400`, **PROFILE-FIX tip 병합 `ab5e6fd173a35cf9563fcb7a5cf6c992cad8dea4`(HEAD)**.
+    - 운영 문 줄 `hejo-shelf-ops-20261128`: TASK-05 `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`(변경 없음). 이번 지시는 문 코드를 바꾸지 않았으므로 다시 시험하지 않았다.
+    - 서버·운영 홈에는 아무것도 쓰지 않았다(조립 `--write`·문 설치·재시작·`./sync`·push 없음). 임시 덮개 홈·`/tmp` 폴더는 지웠다.
