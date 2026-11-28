@@ -25,6 +25,21 @@ struct ConversationFailedSend: Identifiable {
     private var deadlineRequestedAt: Date?
     /// List requests carry an increasing number; responses older than the last applied one are dropped.
     private var deadlineRefs=[String:Int](), listSeq=0, lastAppliedSeq=0
+    /// The plain-words guidebook and tool lists; windows share this one in-memory copy.
+    lazy var shelf: ShelfModel = {
+        let model=ShelfModel()
+        model.isConnected={[weak self] in self?.client.isConnected ?? false}
+        model.send={[weak self] frame in
+            guard let self else{throw GateFailure.notConnected}
+            if let sender=self.shelfSender {try await sender(frame)}else{try await self.client.send(frame)}
+        }
+        return model
+    }()
+    var shelfSender: (([String:Any]) async throws -> Void)?
+    func shelfPeople(open:@escaping(String)->Void)->ShelfPeople {
+        ShelfPeople(name:{[weak self] in self?.model.person(matching:$0)?.name ?? $0},aliases:{[weak self] in self?.model.person(matching:$0)?.aliases ?? []},
+                    avatar:{[weak self] in self?.avatar($0) ?? ProfileAvatar()},open:open)
+    }
     var deadlineSender: (([String:Any]) async throws -> Void)?
     struct PendingClose {
         enum Action {
@@ -665,6 +680,8 @@ struct ConversationFailedSend: Identifiable {
         if kind=="deadline_close_status" || (kind=="error" && (frame["ref"] as? String).map{card(forCloseRef:$0) != nil} == true) {
             receiveClose(frame);return
         }
+        if kind=="shelf_status" {shelf.receive(frame);return}
+        if kind=="error",shelf.receive(frame) {return}
         if kind=="deadlines_status" || (kind=="error" && (frame["ref"] as? String).map{deadlineRefs[$0] != nil} == true) {
             guard let ref=frame["ref"] as? String,let number=deadlineRefs.removeValue(forKey:ref) else{return}
             receiveDeadlineList(frame,number:number);notifyChange();return

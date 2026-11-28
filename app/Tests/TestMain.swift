@@ -58,6 +58,10 @@ final class MemoryCredentials: GateCredentialStore {
                     try captureBubbleWidths(to: URL(fileURLWithPath: args[2]))
                 } else if args.count == 3 && args[1] == "--owner-profile-unit" {
                     try ownerProfileTests(output:URL(fileURLWithPath:args[2]))
+                } else if args.count == 2 && args[1] == "--shelf" {
+                    try await shelfTests()
+                } else if args.count == 3 && args[1] == "--shelf-capture" {
+                    try await shelfTests(outputDirectory: URL(fileURLWithPath: args[2]))
                 } else if args.count == 2 && args[1] == "--picture-crop" {
                     try await pictureCropTests()
                 } else if args.count == 3 && args[1] == "--crop-capture" {
@@ -367,6 +371,7 @@ final class MemoryCredentials: GateCredentialStore {
         controller.panel.orderOut(nil)
         try check(LoginLaunchPresentation.resolve(.enabled, installed: false).canChange == false, "login registration requires installation")
         try ownerProfileTests()
+        try await shelfTests()
         try bubbleWidthTests()
         try await conversationUnitTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))
         try conversationUpdateTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))

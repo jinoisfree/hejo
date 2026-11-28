@@ -171,9 +171,9 @@ private func inside(_ crop: PictureCrop) -> Bool {
         let old = try NSRegularExpression(pattern: #"changePicture\([^)]*\burl\s*:|PictureCodec\.png\(\s*Data\(contentsOf"#)
         try check(old.firstMatch(in: code, range: NSRange(code.startIndex..., in: code)) == nil, "AT-PF-16 old file-address picture path left in \(name)")
     }
-    // AT-PF-18
+    // AT-PF-18: this change shipped as 0.2.12 (build 14); the next release (HEJO-SHELF-VIEW) is 0.2.13 (build 15, AT-SV-27).
     let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist")), format: nil) as? [String: Any]
-    try check(plist?["CFBundleShortVersionString"] as? String == "0.2.12" && plist?["CFBundleVersion"] as? String == "14", "AT-PF-18 version 0.2.12 build 14")
+    try check(plist?["CFBundleShortVersionString"] as? String == "0.2.13" && plist?["CFBundleVersion"] as? String == "15", "AT-PF-18 / AT-SV-27 version 0.2.13 build 15")
     print("AT-PF-10..16,18 PICTURE CROP PASS")
 }
 

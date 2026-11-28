@@ -381,6 +381,7 @@ import UniformTypeIdentifiers
     }
     func toggleSidebar() { if sidebarWidth>0 { shownSidebarWidth=sidebarWidth; setSidebarWidth(0) } else { setSidebarWidth(shownSidebarWidth) } }
     var onConnections:((String)->Void)?
+    var onStaffCard:((String)->Void)?
     func employeeMenu(row: Int) -> NSMenu {
         guard sidebarRows.indices.contains(row) else { return blankMenu() }
         let selected=sidebarRows[row]
@@ -389,6 +390,7 @@ import UniformTypeIdentifiers
         guard selected.kind == .room || selected.kind == .home else { return blankMenu() }
         if let room=controller.model.groups[selected.id] {return groupMenu(room)}
         let employee = selected.id, model = controller.model, menu = NSMenu()
+        menu.addItem(RoomActionItem("직원 카드"){[weak self] in self?.onStaffCard?(employee)});menu.addItem(.separator())
         appendPinMenu(menu,room:employee);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(employee) ? "알림 켜기":"알림 끄기"){model.toggleMute(employee)});menu.addItem(.separator())
         if let person=model.employees.first(where:{$0.id==employee}),person.avatarCustom != nil {
