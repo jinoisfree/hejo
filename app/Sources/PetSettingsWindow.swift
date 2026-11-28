@@ -324,7 +324,10 @@ import UniformTypeIdentifiers
         }
         var png:Data?
         if let url {
-            guard let cropped = await controller.croppedPicture(from:url,onFailure:report) else { return }
+            // The crop window is modal: the account may change while it is open, and then nothing is uploaded.
+            let client=controller.client,address=client.store.settings.address,token=client.bearer,epoch=client.connectionEpoch
+            guard let cropped = await controller.croppedPicture(from:url,onFailure:report),
+                  address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else { return }
             png = cropped
         }
         _ = await controller.changePicture(kind:"owner",id:"owner",png:png,onFailure:report)
