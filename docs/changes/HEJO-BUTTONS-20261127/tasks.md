@@ -10,7 +10,7 @@
 | TASK-04 | team-kit 호환 확인(코드 변경 없음): 기본 버튼 누름·의견(`comment:true`)을 받는 처리기들이 지금과 같은 결과를 내는지, 취소 알림(`_hermes_retract`, `[답 취소]` 글)이 처리기에서 해 없이 직원에게 일반 글로 가는지, Hermes 본체의 "작업 중 새 글" 기본 동작(읽기만)을 가짜 이벤트·코드 읽기로 확인 | spec 1절 [가정] · 보고서 | 없음 | 운영 저장소 읽기 + 그 worktree `.build/buttons/`(운영 저장소 HEAD에서 만든 확인용 worktree, 경로는 `AGENTS.local.md`) | 완료(조사, [verdict.md](verdict.md) 2회차) |
 | TASK-07 | 직원 쪽 후보(운영 저장소 확인용 worktree): `_hermes_retract` 공통 검사 + 운영 저장소 `hermes/` 전체의 모든 `pre_gateway_dispatch` 처리 함수(spec 4.9 목록, instagram-dm 포함) 맨 앞 통과, 시험, `./airport-check`, 후보 패치·파일별 sha256 산출(실행 원본 교체·`./sync`·운영 저장소 main 커밋은 TASK-06) | spec 4.4 3·4.9 · AT-HB-42 | 계획 재검증 통과(FOLLOW와 무관, 바로 가능) | 운영 저장소 HEAD에서 만든 새 worktree(경로 `AGENTS.local.md`) | 완료(후보 커밋 b2ebd21, 실행 원본 반영은 TASK-06) |
 | TASK-05 | 운영 문 줄: TASK-01·02의 `gate/`·`schemas/` 변경과 문·디스코드 시험을 옮김(앱 제외, 사장 이름표 한 줄 유지) | REQ-HB-09 AC-36 · AT-HB-40(앞부분) | TASK-01·02, TASK-04 완료, TASK-07, DISCORD-FOLLOW 운영 설치 | 운영 `hejo-buttons-ops-20261127` (시작 = 서버에 설치된 DISCORD-FOLLOW 운영 커밋) | 완료(d97e47d, verdict 16회차) |
-| TASK-06 | 서버 적용: 사전 확인 → 롤백 연습(임시 사본) → 문 릴리스·설치 + 실행 원본 직원 쪽 파일 교체(TASK-07 후보) → 재시작 1회(함께) → AT-HB-40 → 운영 저장소 main `./sync`·`./airport-check`·`git commit --only` | AC-37 · AT-HB-40·42 | TASK-05, TASK-07 | 운영 worktree + 서버 | 착수 |
+| TASK-06 | 서버 적용: 사전 확인 → 롤백 연습(임시 사본) → 문 릴리스·설치 + 실행 원본 직원 쪽 파일 교체(TASK-07 후보) → 재시작 1회(함께) → AT-HB-40 → 운영 저장소 main `./sync`·`./airport-check`·`git commit --only` | AC-37 · AT-HB-40·42 | TASK-05, TASK-07 | 운영 worktree + 서버 | 완료(운영 문 d97e47d 설치·직원 c202d54·운영 커밋 836dc77, verdict 18회차) |
 | 사장 | 앱 0.2.11 게시·설치, 실물 관측 | AC-38 · AT-HB-41 | TASK-03·06 | — | 대기 |
 | 계획 담당 | 판정 뒤 현재 명세 반영: ARCHITECTURE(버튼 규칙 원본 = 문), `docs/spec/current` 버튼·갈래·디스코드 누름 | — | 판정 | — | 대기 |
 

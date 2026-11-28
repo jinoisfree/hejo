@@ -431,3 +431,26 @@
 4. TASK-06을 ①부터 다시 한다(handoff 9번 ①~⑧, 재시작 1회). ①에서 다시 불일치가 나면 또 멈추고 보고한다.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 미완료, condition 단일 모델.
+
+## 18회차 (2026-11-28) — TASK-06 완료 · 작업 전체 미완료(사장 앱 확인·현재 명세 반영·푸시 남음)
+
+- 실행: ①~③(사전 확인·롤백 연습·원본 보관)을 마친 뒤 AT-HB-40 요청 방법이 정해지지 않아 멈췄다. plan-review 9회차 정정(AT-HB-40을 (가)·(나)·(다)로 나눔, 독립 검토 반영)을 받은 뒤 ④~⑧을 했다. 재시작은 1회, 롤백은 0회다. 운영 저장소 main 커밋은 `836dc77`(미러 15개 + `ops-targets.md`, 16개 경로, 원격 미반영)이다.
+- 계획 담당 확인(읽기만):
+  - `readlink ~/.hermes/plugins/hejo` → `d97e47dc37b5-buttons` 릴리스(운영 문 후보 `d97e47d`).
+  - 실행 원본 직원 쪽 파일 15개의 sha256이 새 후보 매니페스트(기준 `8402e9ce`, 후보 `c202d54`)의 적용 후 값과 15/15 같다.
+  - 게이트웨이 로그: 16:27:13 시작, `✓ hejo connected`, `✓ discord connected`. 시작 맞추기는 `edited=4 failed=0`으로, 4.6에 따라 기다림 질문만 고쳤다. 재시작 뒤 errors·gateway.error 로그에 hejo·처리기 관련 줄은 0이다. 디스코드 401 줄은 11월 25일 다른 프로필의 옛 기록이다.
+- 구현 담당 증거(직원 후보 worktree·운영 문 worktree의 `.build/buttons/`):
+  - preflight-resume·release·install·replace·store-check·restart 모두 종료 0.
+  - `live-at40.log`: 경고·오류 0, 등록 오류 0, 디스코드 맞추기 실패 0, 문 포트 ESTABLISHED 0(관측 시점에 사장 앱 미접속 → AT-HB-41로 넘김).
+  - `at40-temp-final.log`: 설치본 `gate`가 실제로 로드됐는지 확인했다. 0.2.10 규격과 새 규격 모두 welcome 1·messages 3행·notices 7행·asks 1행이다. 첫 실행은 `sys.path` 첫 항목 검사가 너무 엄격해 요청 전에 멈췄고, 실제 로드된 모듈 경로를 확인하도록 고쳐 통과했다.
+  - sync·airport-check·ops-commit 종료 0.
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세대로다. 문은 공용 릴리스 폴더의 새 릴리스로 링크만 바꿨고, 직원 쪽은 실행 원본 실제 파일만 교체한 뒤 미러를 `./sync`로 맞췄다. 새 저장소나 두 번째 원본은 없다.
+
+### 판정
+- TASK-06 **완료**. 작업 전체는 **미완료**다. 남은 일:
+  1. 푸시 승인(사용자 화면): 공개 `hejo-buttons-public-20261127` `6b03e8d`, 운영 문 `hejo-buttons-ops-20261127` `d97e47d`, 운영 저장소 main `836dc77`.
+  2. 사장: 앱 0.2.11 게시·설치, AT-HB-41 실물 확인(질문 하나 승인 → 5초 안 취소 → 다시 승인, 모아서 보내기 2개, 디스코드 승인·의견). 디스코드 누름은 짝지은 사장만 한다.
+  3. 계획 담당: 판정 뒤 ARCHITECTURE·`docs/spec/current` 반영.
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델.
