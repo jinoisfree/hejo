@@ -291,3 +291,48 @@
 - TASK-02 **완료**. 작업 전체는 **미완료**다(TASK-03 앱 → TASK-05 운영 문 줄 → TASK-06 서버 적용 → 사장 앱 설치·관측이 남음). 실제 디스코드 실물 확인은 TASK-06의 AT-HB-40에서 한다.
 - 다음: TASK-03(같은 공개 worktree, `c39ebb5` 위).
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델(이번 회차는 계획 담당이 직접 검토).
+
+## 13회차 (2026-11-28) — TASK-03 부분 완료
+
+- 대상: 공개 worktree 커밋 `f1c4160`(부모 `c39ebb5`), 27개 파일(+1024/−344). 독립 코드 검토 1회(다른 대화, 시험 재실행 포함)와 계획 담당의 직접 확인(스냅숏, 핵심 경로 grep, 시험 대조)을 했다.
+- 시험: 구현 담당 로그는 전체 713 통과·기준과 같은 1 실패, 앱 시험 종료 0, 빌드·서명 종료 0, scan·delivery 종료 0이다. 독립 검토자가 `result_done_fixture.py … buttons`를 다시 돌려 AT-HB-30~38 PASS를 확인했다. `app/scripts/test.sh`의 카드 알림 전송 시험 21개 설정 오류는 `env.sh`의 `--basetemp` 상위 폴더가 없어서 생긴 환경 문제이고, 새 basetemp로 다시 돌리면 통과한다(코드 결함 아님).
+
+### 문제없음
+- SwiftUI 없음, 개인값 없음. `ReplyButtonPolicy`의 묶음·정규식·아이콘 대응은 `HEJO_LEGACY_REFERENCE` 안으로 들어갔다. 모든 누름은 `click{msg_id, button_id[, text]}`이고 일반 `send`는 0이다. 갈래를 고르면 `std:comment`가 그 질문 id로 가고, 풀면 일반 글이다.
+- 취소는 `answer_id` 하나만 대상으로 한다. 끊긴 뒤 자동 재전송은 없다. 다시 연결하면 이력으로 "취소했어요/취소되지 않았어요"를 정하고, 다른 창의 답 B를 덮지 않는다. 실패 코드 3종이면 답이 유지된다.
+- `redeliver`는 `delivery=="unknown"`일 때만, 확인 창을 거쳐서 간다. `asksPreview`가 없는 옛 문에는 `asks`를 부르지 않는다. `asks`는 409에서 한 번만 다시 읽고, `revision`이 바뀌면 처음부터 다시 읽는다. 모아서 보내기는 고른 순서대로 보내고, 취소 막대를 누르면 받은 id마다 `retract`를 보낸다.
+- 0.2.11/13. 채움 아래 그림자는 AC-27 값 범위이고 테두리 발광은 없다. 가운데 창의 "1/1"은 날짜다(질문 번호 아님). ReadNotice·ResultDone 기대값 변경에는 AT 번호 주석이 있다.
+
+### 결함
+| ID | 심각도 | 내용 |
+|---|---|---|
+| TK4-01 | 차단 | 마감 카드 회귀 단언이 근거 없이 빠졌다(`CardDoneTests.swift` 177-205). 빠진 단언은 올리기 전 `completionRect==nil && trailingTextRect!=nil`, 올린 뒤 `trailingTextRect==nil && statusTextRect.maxX<=216`, 접근성 이름 `["완료로 닫기"]`다. 질문 카드 띠 단언 삭제는 정당하지만(AT-HB-35) 마감 카드는 AC-22·AT-HB-37 "그대로"에 해당한다 |
+| TK4-02 | 차단 | 수락 시험이 기대값을 확인하지 않는 행이 있다. 가짜 문의 질문 5개가 모두 표준 4버튼이다. 31(나) 모양 값 없는 옛 버튼·(다) 기본 4개 각각의 `click`, 32 결과·메모·체크리스트 질문의 갈래와 의견 없는 묶음, 33 결과 버튼을 실제로 눌러 `retract`(지금은 `requestReply` 직접 호출)·승인함 초록·메모 파랑·원래 모양 복귀, 33b "확인 중"·남은 2초 파이, 34 질문 번호 0, 35 막대 색·"▸ 답한 질문 N개"·모두 답한 카드 사라짐, 37 카드 아래·펫·알림 말풍선·섬, 38 주된 버튼 파란 테두리·아이콘 픽셀이 빠졌다. 다크 스냅숏은 배경이 투명해 흰 글자가 안 보인다 |
+| TK4-03 | 차단 | 대화창 결과 알약에서 5초 파이가 알약 가운데의 작은 원으로 그려져 "의견 보냄" 글자를 덮는다(`HejoButton.swift` 77-80, `workspace-dark.png`). AC-16은 "알약이 초록으로 채워졌다가 파이처럼 줄어든다" |
+| TK4-04 | 권고→수정 | 입력창에서 Esc를 눌러도 갈래가 풀리지 않는다(`ConversationView.swift:1186`은 검색 칸에서만 처리하고, `PetWindow.sendEvent`가 Esc를 먼저 가져간다). AC-08 |
+| TK4-05 | 권고→수정 | 옛 문(`click_ack` 없음)에서 원래 버튼을 누르면 줄이 "확인 중"으로 남고, 같은 질문의 다음 누름이 조용히 무시된다(`ConversationController.swift` 639·970, 시간 제한 없음). AC-05·5.3 롤백 |
+| TK4-06 | 권고→수정 | 모아서 보내기 일부 실패가 줄마다 보이지 않는다. 대화창 아래 공통 알림 한 줄만 뜨고 마지막 것만 남는다(`ConversationController.swift:1000`). AC-25 |
+| TK4-07 | 권고→수정 | `undoEnd`가 문의 `undo_until`과 앱 시계를 직접 비교하고, 비율은 `/5` 고정이다(`ConversationController.swift:940`, `HejoButton.swift:121`, `TodoDrawerView.swift:239`). 시계가 어긋나면 파이·취소가 사라진다 |
+| TK4-08 | 권고→수정 | `ReplyButtonPolicy.split`이 출시 경로에 남았다(`ConversationView.swift:1639`). spec 231 "split은 갈래 그리기로 대체" |
+| TK4-09 | 권고→수정 | 평소 테두리가 `labelColor` 16%라 라이트 모드에서 어두운 테두리가 된다(`HejoButton.swift:75`). AC-27 "옅은 흰 안쪽 테두리" |
+| TK4-10 | 권고(확인) | `BubbleActionButton`의 `.byTruncatingTail`이 빠져 긴 동작 이름이 넘칠 수 있다. 스냅숏으로 확인할 것 |
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세대로다. 앱은 문이 준 `icon·primary·accent·repeat`와 이력 `answer`만으로 그리고, 버튼 규칙 사본은 출시 경로에서 지웠다. 새 저장 파일도 없다. 남은 위반은 `split` 하나(TK4-08)이고 두 번째 원본 여지가 있어 함께 지운다. 그 밖의 결함은 구현·시험 문제이며 계약 변경은 없다.
+
+### 원인 분류
+- TK4-01·02 시험 약함. TK4-03·04·05·06·07·09·10 구현 결함(명세 AC 미준수). TK4-08 명세 표 미준수.
+
+### 수정 계획(같은 공개 worktree, `f1c4160` 위)
+1. CardDoneTests에 마감 카드 단언(올리기 전·후 사각형, "완료로 닫기" 이름)을 되돌린다.
+2. 가짜 문 질문을 섞는다: 표준 4개, 모양 값 없는 옛 버튼, 메모 묶음, 결과 묶음, 체크리스트. AT-HB-31~38에서 빠진 기대값을 위 TK4-02 목록대로 단언한다. 33은 결과 알약을 실제로 누른다. 38은 픽셀(파란 테두리·아이콘)로 확인한다. 다크 스냅숏은 불투명 창 배경 위에서 찍는다.
+3. 알약 파이: 알약 모양 전체를 채움색으로 채우고, 남은 비율만큼 왼쪽에서 오른쪽으로 줄어들게 하거나 알약 모양으로 잘라 그린다. 글자는 늘 위에, 읽히게 그린다.
+4. 입력창 Esc(펫 창의 Esc 가로채기보다 먼저)와 갈래 ✕로 갈래를 푼다.
+5. 옛 문 대비: `click_ack`가 일정 시간(예: 10초) 오지 않으면 "확인 중"을 풀고 이력으로 다시 맞춘다. 다음 누름을 막지 않는다.
+6. 모아서 보내기 실패는 그 줄 옆 이유 풍선으로 보이고, 나머지 줄은 그대로 둔다.
+7. 남은 시간은 `click_ack` 받은 순간의 앱 시계 + `undo_seconds`로 잡는다. 다시 연결 뒤 이력의 `undo_until`을 쓸 때는 문 시각과 앱 시각의 차를 보정한다. 비율 분모는 `undo_seconds`다.
+8. `split` 사용을 지우고 갈래 그리기만 쓴다(`split`은 `HEJO_LEGACY_REFERENCE` 안으로).
+9. 평소 테두리를 옅은 흰색으로 바꾸고(다크·라이트), `BubbleActionButton` 말줄임을 되살린다.
+10. `env.sh`의 basetemp를 실행마다 새로 만든다(로컬 파일, 커밋 안 함). 전체 시험(기준 비교), 앱 시험, 빌드, scan, delivery, 스냅숏 다크·라이트를 다시 실행하고 `git commit --only`한다.
+
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.

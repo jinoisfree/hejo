@@ -136,3 +136,23 @@ AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙
 | 임시 홈 개인값 검사·게이트웨이 전달 | 각각 종료 0 | `task02-r11-private-final.log`, `task02-r11-delivery-final.log` |
 
 자체 시험은 격리 홈과 가짜 디스코드에서 실행했다. 실서버 웹후크 확인은 TASK-06에 남아 있다.
+
+
+### TASK-03 공개 앱 0.2.11 (빌드 13)
+
+공개 브랜치 `hejo-buttons-public-20261127`의 기준은 `c39ebb5f9a8513295b87d5b065dec288d2dd6b2a`, 자체 시험을 마친 커밋은 `f1c4160df57d577ce26bbf51742d8d4b3691f581`이다. 앱 소스·시험·버전·시험 진입점 27개 경로를 `git commit --only`로 커밋했다.
+
+- 새 AppKit 부품 `HejoButton.swift`가 알약과 동그라미의 채움·아이콘·마우스 진입 및 이탈·남은 취소 시간을 그린다. 승인 이외의 버튼에 올렸을 때 승인의 파란 아이콘과 1px 테두리가 남는다. 대화창에서 질문 아래에 답을 들여 쓰며, 입력창에서 갈래를 골라 그 질문에 의견을 보낼 수 있다.
+- 가운데 창은 질문 미리보기와 답한 질문 수를 읽는다. 펼치기와 모아서 보내기에서 필요한 페이지를 읽고 질문별 답을 반영한다. 미리보기가 없는 옛 문과 연결한 시험에서는 `asks` 요청이 0건이었다. 폭 290pt에서 다섯 줄의 22pt 동그라미가 같은 오른쪽 위치에 놓였다.
+- 즉시 답한 뒤 5초 동안 해당 답을 취소할 수 있다. 연결을 잃으면 이력에서 원래 답 ID를 찾는다. 취소 도중 다른 창에서 새로 생긴 답은 자기 취소 시간을 유지한다. 전달 확인을 못 한 답은 확인창에서 다시 보내기를 골라야 재전달한다. 일괄 전송 중 한 항목이 만료된 경우에 다른 두 답은 유지됐다.
+- 회귀 시험에서 옛 의견 버튼으로 대화를 여는 경로가 빠진 것을 발견해 복원했다. 최종 앱 시험에서 해당 스레드 갈래 시험과 마감·알림·카드·입력·동작 시간 회귀 시험이 통과했다.
+
+| 검사 | 종료 코드와 결과 | 공개 worktree에서의 로그 또는 증거 |
+|---|---|---|
+| Hermes venv, `bash scripts/test.sh` | 1. 713 통과, 착수 기준본과 같은 `test_at_htr_02_tracked_sources` 1건 실패. 스크립트가 pytest에서 종료해 이후 단계를 각각 실행했다. | `.build/buttons/task03-last-suite.log`, `.build/buttons/task03-comparison.log` |
+| `bash app/scripts/test.sh` | 0. 앱 전체 회귀·루프백 전송·설정 및 다운로드 경로 메타데이터 검사 통과 | `.build/buttons/task03-app-verified.log` |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0. 출시 경로 검사와 버튼 수락 시험 통과. 다크·라이트 화면 2장 및 버튼 상태 20장 | `.build/buttons/task03-final-buttons.log`, `.build/buttons/snap/` |
+| `bash app/scripts/build.sh` (앱 시험에서 호출) 및 서명 확인 | 0. 출시 번들 0.2.11/13, 서명 검증 통과 | `.build/buttons/task03-release.log`, `.build/buttons/task03-bundle.log` |
+| `python scripts/scan_private.py --home <임시 홈>`, `python -m gate.tests.gateway_delivery` | 각각 0 | `.build/buttons/task03-last-private.log`, `.build/buttons/task03-last-delivery.log` |
+
+공개 worktree는 커밋 뒤 깨끗했다. 같은 이름의 원격 브랜치는 조회되지 않았고 이 커밋은 `github/main`에 포함되지 않았다. 스냅숏과 시안 31 B+C 대조는 계획 담당 검토에, 실제 앱 설치와 운영 관측은 후속 단계에 남긴다.
