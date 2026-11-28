@@ -65,3 +65,15 @@
    - 공개 앱 후보: 커밋 `d8336b4cd22b22cea4007a925626b42ec12107f7`, 브랜치 `hejo-profile-fix-public-20261128`, worktree `../.worktrees/hejo-profile-fix-public-20261128`(시작 `github/main` `8d623e3`). 푸시하지 않음.
    - 운영 저장소 main: 커밋 `bd34ee39`(ops-targets.md만).
    - 개발 main에는 이 보고서만 커밋.
+
+## 보완 1 (verdict 1회차 V-1·V-2)
+
+원인 분류: 구현 오류(작음). 서버·운영 worktree·앱 설치는 건드리지 않았고 재시작·푸시 0회.
+
+- **V-1 (사장 사진 창 앞뒤 연결 재확인)**: `PetSettingsWindow.swift` `selectPicture`가 자르기 창을 열기 전에 `주소·출입증·connectionEpoch` 세 값을 잡아 두고, 창이 닫힌 뒤 하나라도 다르면 올리지 않고 조용히 끝낸다(`ConversationView.choosePicture`와 같은 동작). 파일을 고르는 경우(`url != nil`)에만 해당하고 지우기는 창이 없어 그대로다.
+  - 시험: `OwnerProfileTests.swift`(실제 문 + 앱 컨트롤러 둘)에서 주입한 표시 함수 안에서 연결 값을 바꾼다. **epoch는 `GateClient`에서 `private(set)`이라 시험이 직접 바꿀 수 없어 세 값 중 주소를 바꿨다**(재접속을 일으키지 않고 세 값 비교 하나를 흔드는 가장 작은 방법). `pictureSender`로 보내기 횟수를 세어 0회, 사장 사진 그대로(두 기기 모두)를 확인하고 주소를 되돌린다. 기존 수락 시험 기대값은 바꾸지 않았다(AT-PF-14 사장 입구 항목의 번호만 이어 붙임: 창 횟수 확인값 3→4 등 한 줄씩 조정).
+  - mutation check: 가드를 `address == address`로 바꾼 실행 파일로 `owner_profile_transport_app.py -k 35`가 `APP_TEST_FAILED ... AT-PF-14 account change while the crop window is open sends no picture ...`로 실패함을 확인했다. 원복한 실행 파일로는 같은 시험 4개 통과. (처음 만든 시험은 주소를 바꾸면 실제 업로드가 연결 실패로 끝나 가드가 없어도 통과해서 약했다. `pictureSender` 횟수로 고쳤다.)
+  - 커밋: 공개 worktree `hejo-profile-fix-public-20261128` `1edbdf9e0ec707de5bd88673c31e30f16292a0b1`(부모 `d8336b4`), `git commit --only app/Sources/PetSettingsWindow.swift app/Tests/OwnerProfileTests.swift`.
+- **V-2 (/tmp 임시 폴더)**: 이 작업 env.sh가 만든 `/tmp/pf.XXXXXX`·`/tmp/pft.XXXXXX`·`/tmp/hejo-pf.XXXXXX`(이름 형식이 정확히 일치하는 45개, 소유자·다른 작업 env.sh의 접두어와 겹치지 않음 확인)를 지웠다. 다른 작업 폴더는 건드리지 않았다. 두 worktree의 `.build/profile-fix/env.sh`는 이제 `mktemp`를 쓰지 않고 worktree마다 고정된 짧은 폴더(`/tmp/hejo-pf-ops`, `/tmp/hejo-pf-public`; 게이트 소켓 경로가 짧아야 해서 `.build` 아래로는 못 둠)를 `source` 때 비우고 다시 만들며, 셸 종료 때 `trap`으로 지운다(`pf_clean`). 시험 스크립트의 자체 `trap`은 자식 프로세스라 이와 겹치지 않는다. 확인: 시험 실행 뒤 `ls /tmp/hejo-pf-*`, `/tmp/pf.*`, `/tmp/pft.*`, `/tmp/hejo-pf.*` 모두 없음. env.sh는 `.build` 아래라 커밋 대상이 아니다.
+- **시험 실행**: `bash app/scripts/test.sh` 전체(공개 `1edbdf9`). 한 번은 `--wait-jitter … --trace-subset`가 "wheel target window is unavailable"(창 활성화 포커스 의존, 같은 시각에 다른 작업의 시험이 도는 환경)로 종료 1이었다. 그 단계(활성·비활성 실행 + 해시 비교)를 단독으로 다시 돌려 통과(앞 단계 전부 같은 실행에서 통과, 로그 `.build/profile-fix/candidate-app-v1.log`). 직전 판에서 같은 시험이 기준 실행에서도 포커스에 따라 갈린 전례가 있다. 처음 한 번은 새 env.sh의 pytest basetemp 경로 설정 실수로 카드 알림 pytest가 `FileNotFoundError`로 종료 1이어서 env.sh를 고쳐 다시 돌렸다(코드 문제 아님). `scripts/scan_private.py`(공개 worktree) 종료 0.
+- 증거 수준 3 도달(실제 앱 코드 + 실제 문 통합 시험 + mutation).
