@@ -63,3 +63,8 @@ HEJO_THREE_TAP_TRACE="$wait_jitter_trace" .build/app-tests --wait-jitter "$wait_
 wait_jitter_trace_hash="$(shasum -a 256 "$wait_jitter_trace")"
 env -u HEJO_THREE_TAP_TRACE .build/app-tests --wait-jitter "$wait_jitter_output/disabled" Tests/WaitJitterTargets.json --trace-subset
 [[ "$(shasum -a 256 "$wait_jitter_trace")" == "$wait_jitter_trace_hash" ]]
+
+button_hover_output="$PWD/.build/button-hover/run"
+mkdir -p "$button_hover_output"
+if [[ -d .build/button-hover/baseline ]]; then export HEJO_BH_BASELINE_DIR="$PWD/.build/button-hover/baseline"; fi
+.build/app-tests --button-hover "$button_hover_output"
