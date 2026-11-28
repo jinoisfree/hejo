@@ -195,3 +195,15 @@ AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙
 **판정 요청.** 운영 전용 `test_at_htr_04_schema_only_removes_legacy_definitions`가 단독 재실행에서도 실패했다(종료 1, `htr04-retest.log`). 운영 시험은 마지막 합집합 항목이 `discord_layout`인지 확인하고 이를 제거한 뒤 스키마 전체가 과거 판과 정확히 같은지 비교한다. 새 규격은 `click_ack`, `retract_ack`, `redeliver`, `retract`를 추가한다. 항목 순서만 옮겨도 전체 동일성 단언은 만족할 수 없다. 공개 기준은 TASK-01 전부터 이 단언을 사용하지 않았고 해당 시험 파일은 이번 이식 목록 밖이다. 시험은 원문 그대로 두었다. `schema-audit.log`에는 옛 정의·참조 잔존 0건과, 양쪽 기준 모두 기존 사장 프로필 정의 및 선택 필드 두 개를 제외하면 공개·운영 wire 구조가 정확히 일치한다는 대조가 있다. 계획 담당이 이식 범위와 이 회귀 시험의 기대값을 정정한 뒤 재검증할 필요가 있다.
 
 검증은 격리된 홈에서 실행했다. 운영 적용과 재시작은 TASK-06에 남아 있다.
+
+### 15회차 판정에 따른 TASK-05 수정
+
+운영 문 브랜치 `hejo-buttons-ops-20261127`에서 `0047c0387a8394a3e079e6d0c0a51177b6129baa` 위에 `d97e47dc37b59cef43f0fd475e829b5a03b9d19e`를 커밋했다. 변경 파일은 `tests/acceptance/test_telegram_remove.py` 하나다. AT-HTR-04는 공개판과 같이 와이어의 텔레그램 정의와 참조가 없는지 검사한다. 변경 이유를 주석에 적고 이 시험에서만 쓰던 `BASELINE`과 `LEGACY_DEFINITIONS`를 제거했다.
+
+| 검사 | 종료 코드와 결과 | 운영 worktree 로그 (`.build/buttons/`) |
+|---|---|---|
+| `pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider` | 1. 949 통과·11 실패. 착수 기준본은 893 통과·11 실패이며 실패 노드 11개가 모두 일치했다. 직전 운영 후보에서 추가로 실패한 AT-HTR-04가 통과했다. | `r15-pytest.log`, `baseline.log`, `comparison.log` |
+| AT-HTR-04 단독 pytest | 0, 1 통과 | `r15-htr04.log` |
+| 함수 구문 트리 대조 및 임시 스키마 검사 | 0. AT-HTR-04는 공개판과 일치하고 나머지 시험·도우미 함수는 부모 커밋과 일치했다. 임시 스키마에 텔레그램 정의와 참조를 각각 되살리자 두 경우 모두 검사가 실패했다. | `r15-test-scope.log` |
+
+제품 코드가 같은 부모 커밋에서 개인값 검사와 게이트웨이 전달 시험이 각각 종료 0이었으므로 이번에는 재실행을 생략했다. 커밋 뒤 운영 worktree는 깨끗했다. 서버 적용과 재시작은 TASK-06에 남아 있다.

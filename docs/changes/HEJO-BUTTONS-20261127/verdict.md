@@ -395,3 +395,16 @@
 3. `git commit --only`(시험 파일 1개). impl-report에 덧붙인다.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 단일 모델.
+
+## 16회차 (2026-11-28) — TASK-05 완료 · 작업 전체 미완료(TASK-06 남음)
+
+- 대상: 운영 문 커밋 `d97e47d`(부모 `0047c03`), `tests/acceptance/test_telegram_remove.py` 1개(+1/−14). 계획 담당이 diff 전체를 읽었다.
+- TK5-01 해결: AT-HTR-04가 공개판과 같은 "텔레그램 정의·참조 없음" 검사가 됐고, 주석에 AT 번호와 이유가 있다. 그 시험에서만 쓰던 `BASELINE`·`LEGACY_DEFINITIONS`도 지웠다(남은 사용 0, grep 확인). 구현 담당이 임시 스키마에 텔레그램 정의·참조를 각각 되살려 두 경우 모두 잡히는지 확인했다(`r15-test-scope.log`).
+- 시험: 운영 전체는 기준 893 통과·11 실패에서 949 통과·11 실패가 됐다. 실패 노드가 기준과 같고 새 실패는 0이다(`comparison.log`, 계획 담당이 요약 줄을 확인함). 제품 코드 변경이 없어 scan·delivery는 15회차 결과(종료 0)를 쓴다.
+
+### 설계 적합성(4.2)
+- 시험 기대값만 바뀌었다. 칸·원본 변화는 없다.
+
+### 판정
+- TASK-05 **완료**(운영 문 줄 `0047c03`→`d97e47d`). 작업 전체는 **미완료**다. 남은 순서: TASK-06 서버 적용(handoff 9번 ①~⑧, TASK-07 후보 `b2ebd21` 함께, 재시작 1회) → 사장 앱 0.2.11 게시·설치·AT-HB-41 → 계획 담당의 현재 명세 반영 → 푸시 승인.
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델.
