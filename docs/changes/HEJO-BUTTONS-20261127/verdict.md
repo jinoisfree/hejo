@@ -263,3 +263,31 @@
 7. 전체 시험(기준 비교), scan, delivery를 실행하고 `git commit --only`.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
+
+## 12회차 (2026-11-28) — TASK-02 완료 · 작업 전체 미완료(TASK-03·05·06 남음)
+
+- 대상: 공개 worktree 커밋 `c39ebb5`(부모 `147d929`), `gate/discord.py`·`tests/acceptance/test_discord_buttons.py` 2개 파일(+221/−57). 계획 담당이 diff 전체를 직접 읽었다.
+- 직접 실행: `.build/buttons/env.sh` 환경에서 디스코드 시험 4개 파일 → 132 통과, 종료 0. 구현 담당 로그와 대조함: 변경 전 `147d929`에서 AT-HB-27b 6개 실패(`task02-r11-before-final.log`), 전체 `scripts/test.sh`는 713 통과·1 실패이며 실패 1건은 기준과 같은 `test_at_htr_02_tracked_sources`이고 새 실패 0(`task02-r11-comparison.log`), scan·delivery 종료 0.
+
+### 11회차 결함 처리
+| ID | 결과 | 근거 |
+|---|---|---|
+| TK3-01 | 해결 | `GLYPHS`: 메모·메모+노션 `✎`, 제작해 `▶`. 표에 없는 라벨은 `discord_label`에서 글자 없이 라벨만 쓴다. AT-HB-20은 `['○ 승인','✕ 거절','✎ 의견','✓ 확인']`를 정확히 단언하고, 27b(가)는 `['✎ 메모','✎ 메모+노션','▶ 제작해','선택6','○ 승인']`과 승인만 primary임을 단언한다. `•`·`▤`·`▣`·`▷`는 `gate/`에 남아 있지 않다 |
+| TK3-02 | 해결 | 시작 맞추기 `update`는 질문 글이면 `waiting_card`일 때만 고치고, 답한 옛 질문은 건너뛴다. 27b(나)는 `fetch_message`와 `edit_message`가 기다림 질문 1개에만 일어남을 본다 |
+| TK3-03 | 해결 | 누름 결과가 `error`이고 그 질문의 답이 `delivery: unknown`이면 4.6 문구를 보낸다(`_deliver_answer` 실패 → 답은 남고 전달 표시 없음 경로와 맞음). 27b(바) |
+| TK3-04 | 해결 | 질문 고침은 `question` 작업으로 따로 줄에 서고, 자기 정착 시각만 지킨다. 입력 중이면 큐 앞의 흘려 쓰는 글보다 먼저 처리된다. 흘려 쓰는 글의 보내기는 입력 중이면 다시 큐에 넣는다. 27b(다)는 입력 중에 버튼 제거 → 취소 뒤 버튼 복원 → 입력이 끝난 뒤에만 흘려 쓰는 글이 보내지는지를 본다 |
+| TK3-05 | 해결 | `post_states`의 기록장 전체 `question()` 재판정을 없앴고, 판정은 `history.resolve`(갈래 투영 캐시)와 `ask_row`를 쓴다. `question` import가 빠졌다 |
+| TK3-06 | 해결 | 27b(라): 그 글에 없는 버튼 id, 다른 질문 글의 버튼, 글을 바꿔 끼운 같은 버튼 모두 거절되고 기록 0이다. 표지가 바뀐 뒤 옛 모달을 제출하면 안내만 나온다. 27b(마): 일반 글 답 뒤 결과 줄 고침은 1회다 |
+
+### 새로 본 점(결함 아님)
+- 누름 확인이 강해졌다: 누른 custom_id가 실제 그 디스코드 글의 버튼인지 보고, `sent.jsonl` 대응(표지·스레드·글 id)과 맞는지 보고, 지금 기다림 질문의 버튼 목록에 그 id가 있는지 본다. `self.sent`는 시작 때 `sent.jsonl`에서 다시 읽으므로, 재시작한 뒤에도 기존 글의 버튼이 거절되지 않는다.
+- 받아들인 한계: 디스코드가 끊긴 동안 hejo에서 답한 질문은 다시 연결해도 디스코드 글에 버튼이 남는다(4.6 '시작 때는 기다림 질문만'의 결과). 누르면 `waiting_card`가 거짓이라 "지금은 처리할 수 없어요"만 나오고 기록은 0이라 안전하다. 같은 이유로, 끊긴 동안 고쳐진 답한 질문 글은 시작 맞추기에서 다시 고치지 않는다.
+- `_send_message`의 대기 반복을 큐 되돌리기로 바꿨다. 방 삭제·짝 바뀜 확인은 함수 앞쪽 검사와 `current(tag)`로 유지된다.
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세대로다. 디스코드 문 변경은 `gate/discord.py` 안에 있고, 질문·갈래 판정은 문 이력 투영(`HistoryIndex.resolve`·`history_queries.ask_row`)을 쓴다. 새 저장 파일이나 두 번째 원본은 없다. 결과 고침은 FOLLOW 고침 경로(`PostFollow` `update` 단계)를 그대로 쓴다.
+
+### 판정
+- TASK-02 **완료**. 작업 전체는 **미완료**다(TASK-03 앱 → TASK-05 운영 문 줄 → TASK-06 서버 적용 → 사장 앱 설치·관측이 남음). 실제 디스코드 실물 확인은 TASK-06의 AT-HB-40에서 한다.
+- 다음: TASK-03(같은 공개 worktree, `c39ebb5` 위).
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델(이번 회차는 계획 담당이 직접 검토).

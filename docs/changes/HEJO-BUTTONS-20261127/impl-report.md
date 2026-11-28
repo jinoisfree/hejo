@@ -118,3 +118,21 @@ AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙
 | `python -m gate.tests.gateway_delivery` | 0 | `task02-r10-delivery.log` |
 
 세 파일을 `git commit --only`로 커밋한 뒤 공개 worktree는 깨끗했다. `github/main`에는 이 커밋이 없고 같은 이름의 원격 작업 브랜치도 없다. 실서버 웹후크 확인은 TASK-06에 남아 있다.
+
+### 11회차 판정에 따른 TASK-02 수정
+
+공개 브랜치 `hejo-buttons-public-20261127`의 검토 커밋은 `c39ebb5f9a8513295b87d5b065dec288d2dd6b2a`다. 기준 `147d929`에서 `gate/discord.py`와 `tests/acceptance/test_discord_buttons.py`를 수정했다.
+
+- 메모·메모+노션은 ✎, 제작해는 ▶를 붙이고, 표에 없는 라벨은 그대로 표시한다. AT-HB-20과 AT-HB-27b에서 글자 전체와 원래 승인 버튼의 primary 스타일을 검사했다.
+- 시작 맞추기는 기록장 이력의 현재 질문 투영을 읽는다. 답한 옛 질문 세 개와 기다림 질문 한 개로 시작한 시험에서 디스코드 본문 조회·고침은 기다림 질문 한 개에만 발생했다. 이전의 전체 레코드 질문 재판정을 제거했다. AT-HB-22 재시작 시험은 저장된 출처로 계산한 결과 줄과 이미 게시된 글을 대조한다.
+- 실시간 답·취소 고침은 질문의 마지막 변화 시각을 기준으로 정착을 기다린다. 직원이 같은 스레드의 다른 글을 쓰고 편집하는 동안에도 승인 결과를 표시하고 취소하면 버튼 줄을 복원했다. 일반 사장 답의 결과 줄은 한 번 고쳐졌다.
+- 누름이 발생한 디스코드 글·스레드와 버튼을 보내기 대응표 및 현재 질문과 대조한다. 다른 글을 가리키는 누름과 짝 교체 전 모달 제출은 안내만 하고 기록·전달하지 않았다. 답 기록 후 직원 전달 실패 때는 본인에게만 전달 확인을 못 했다는 안내와 hejo 다시 보내기 위치를 표시했다.
+
+| 검사 | 결과 | 공개 worktree 로그 (`.build/buttons/`) |
+|---|---|---|
+| Hermes venv 디스코드 수락 시험 4개 파일 | 종료 0, 132 통과 | `task02-r11-discord-final.log` |
+| AT-HB-27b 비교 | 기준 커밋 사본에 같은 최종 시험을 넣어 여섯 사례 모두 기존 동작에서 실패함을 확인했다(종료 1). | `task02-r11-before-final.log` |
+| `bash scripts/test.sh` | 종료 1, 713 통과. 기준본과 같은 `test_at_htr_02_tracked_sources` 한 건으로 pytest 단계에서 종료했다. 새 실패 0건. | `task02-r11-full-final.log`, `task02-r11-comparison.log` |
+| 임시 홈 개인값 검사·게이트웨이 전달 | 각각 종료 0 | `task02-r11-private-final.log`, `task02-r11-delivery-final.log` |
+
+자체 시험은 격리 홈과 가짜 디스코드에서 실행했다. 실서버 웹후크 확인은 TASK-06에 남아 있다.
