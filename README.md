@@ -50,7 +50,7 @@ Hermes 모듈·pytest·pytest-asyncio·aiohttp·jsonschema·psutil·ruamel.yaml�
 
 ## Mac 앱
 
-`bash app/scripts/build.sh`는 swiftc 한 번으로 `app/.build/hejo.app`을 만들고 서명을 검사한다. 기본 인증서 이름은 `AIpet Local Development`이며 `HEJO_SIGNING_IDENTITY`로 바꾼다. 인증서가 없으면 빌드는 중단된다. 번들 식별자는 `io.github.hermes-hejo.hejo`다. 빌드한 앱은 응용 프로그램 폴더로 옮겨 실행할 수 있다.
+`bash app/scripts/build.sh`는 swiftc 한 번으로 `app/.build/hejo.app`을 만들고 서명을 검사한다. 기본 인증서 이름은 `hejo Local Development`이며 `HEJO_SIGNING_IDENTITY`로 바꾼다. 이미 쓰는 인증서가 있으면 그 이름을 `HEJO_SIGNING_IDENTITY`로 넘겨 계속 쓴다(인증서가 바뀌면 키체인 접근 허용을 다시 묻는다). 인증서가 없으면 빌드는 중단되고 찾은 이름을 오류에 보여 준다. 번들 식별자는 `io.github.hermes-hejo.hejo`다. 빌드한 앱은 응용 프로그램 폴더로 옮겨 실행할 수 있다.
 
 펫을 누르면 대화 자리가 펼쳐진다. 다시 누르거나 Esc·“펫으로 접기”로 접는다. 4px 넘게 끌면 펫과 열린 자리가 함께 이동한다. 메뉴 막대는 보조 입구다. 로그인 시 실행은 설치한 앱에서만 선택하며 macOS의 승인이 필요할 수 있다. 펼친 화면은 ddots의 대화 배치를 AppKit으로 옮겼다. 왼쪽 직원 탭 줄(68px)은 가장자리를 끌어 목록(180~300px)으로 넓히거나 숨길 수 있다. 한 목록에서 스레드 카드를 열고 접으며 한 번에 하나만 펼친다. 입력 줄에서 새 글/답글을 전환한다. 직원별 안 읽은 수, 검색·서식·스트리밍·작성 중·버튼·첨부를 표시하며 접힌 펫에도 안 읽은 배지가 뜬다. 머리글의 오른쪽 클릭 메뉴로 “펫으로 접기”를 선택할 수 있다. Enter는 보내기, Shift Enter는 줄바꿈이다. 파일은 선택·놓기·붙여넣기로 첨부하며 업로드 뒤 문의 확인 글을 받아야 입력을 비운다. 끊기면 원래 입력을 보존하고 재동기화하며 자동으로 다시 보내지 않는다.
 
