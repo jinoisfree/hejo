@@ -2,7 +2,7 @@
 
 | TASK | 내용 | REQ/AC · 시험 | 선행 | worktree(로컬 경로는 `AGENTS.local.md`) | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 | 원인 재현(실제 서버 Python·환경, 홈 해석만, 읽기 전용) → 후보: 하위 프로그램 실행 환경(또는 시설 해석) 고침, `watch.py` 자리 표시 차단·모든 갈래 결과 알림·`outcome_unknown`·`refuse_button` 결과 알림, 사전 처리기 부모 확인·stderr 로그, 시험, `./airport-check`, 후보 패치·파일별 sha256 | REQ-AR-01~04 · AT-AR-01~13 | 독립 검토 통과 | 운영 저장소 HEAD(`836dc77`)에서 만든 새 worktree | 대기 |
+| TASK-01 | 원인 재현(실제 서버 Python·환경, 홈 해석만, 읽기 전용) → 후보: 하위 프로그램 실행 환경(또는 시설 해석) 고침, `watch.py` 자리 표시 차단·모든 갈래 결과 알림·`outcome_unknown`·`refuse_button` 결과 알림, 사전 처리기 부모 확인·stderr 로그, 초안·보내기 도구 수신자 검사(REQ-AR-05), 시험, `./airport-check`, 후보 패치·파일별 sha256 | REQ-AR-01~05 · AT-AR-01~18 | 독립 검토 통과 | 운영 저장소 HEAD(`836dc77`)에서 만든 새 worktree | 대기 |
 | TASK-02 | 서버 적용: 사전 확인 → 롤백 연습 → 원본 보관 → 후보 교체 → `hermes-plugin-store --check` → 재시작 1회 → AT-AR-20 → 운영 저장소 main `./sync`·`./airport-check`·`git commit --only` | AC-01·12 · AT-AR-20 | TASK-01 판정 완료 | TASK-01 worktree + 서버 | 대기 |
 | 사장 | 다음 실제 초안 승인 때 결과 알림 확인. 오늘 안 나간 초안 처리(아래) | AT-AR-21 | TASK-02 | — | 대기 |
 | 계획 담당 | 판정 뒤 운영 저장소 `docs/흑우.md`(승인 결과 알림)·hejo 현재 명세 영향 없음 확인 | — | 판정 | — | 대기 |

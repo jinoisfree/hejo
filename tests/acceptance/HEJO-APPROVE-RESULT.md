@@ -1,6 +1,6 @@
 # HEJO-APPROVE-RESULT 수락 시험 명세
 
-- 상태: 명세 확정(spec 3판) · 코드 미작성 · 미실행 · 독립 검토 2회차 반영(차단 0)
+- 상태: 명세 확정(spec 4판) · 코드 미작성 · 미실행 · 독립 검토 3회차 반영
 - 기대값 출처: [spec.md](../../docs/changes/HEJO-APPROVE-RESULT-20261128/spec.md) 3절
 - 코드 위치(구현 담당이 옮김): 고객 응대 플러그인 시험 폴더 `instagram-dm/tests/test_approval_result.py`(새). 홈 해석 원인이 시설이면 team-kit `tests/`에 AT-AR-02b를 더한다. 기대값을 바꾸지 않는다.
 - 공통 조건:
@@ -41,6 +41,11 @@
 | AT-AR-11 | AC-11 | 기존 instagram-dm·team-kit 시험 전체 | 기준 실행과 같은 통과·실패 목록(기준 로그와 비교) |
 | AT-AR-12 | AC-12 | AT-AR-05~08g 전체의 `_deliver` 호출 기록 + 모듈 다시 불러오기(재시작 흉내) 뒤 대기 초안이 있는 상태 | 0회 |
 | AT-AR-13 | NFR-AR-01 | (1) AT-AR-08b에서 가짜 하위 프로그램이 3초 걸림 (2) 상태 잠금을 다른 프로세스가 쥔 채 부모 알림·AC-08c 알림·`refuse_button` 실행 | (1) `skip` 반환이 하위 시작 직후(0.3초 안) (2) 잠금 대기 동안 이벤트 루프의 다른 작업이 계속 실행됨 |
+| AT-AR-14 | AC-13 | 가짜 `state.db`에 세션(승인 채널, 고객 A 스레드 id), 가짜 대화 상태 A·B. 실제 `register`로 등록된 처리기를 그 세션 id로 불러 `instagram_dm_draft(username=B)`. hejo(36자 id)·slack(17자 id) 형식 각각, `recipient_id` 인자로도 | `ok:false`, AC-13 문구(A 이름 포함), 대기 초안 장부 그대로 |
+| AT-AR-15 | AC-14 | (1) 같은 세션 `username=A`(hejo·slack) (2) 사장 DM 세션 `username=B` (3) 자동 초안 턴(`source`=`tool`) (4) 세션 id 없음 (5) 압축 뒤 자식 세션(같은 `chat_id`·`thread_id`) `username=A` (6) A 대화의 `earlier` 스레드 세션 `username=A` (7) 같은 id인데 플랫폼이 다른 대화만 있음 | 모두 지금과 같이 기록(`ok:true`) |
+| AT-AR-16 | AC-15 | AT-AR-14 세션에서 B에게 `instagram_dm_send`(B 초안 존재·사장 승인 한마디 있음) | 보내지 않음(`_deliver` 0회), AC-13 문구 |
+| AT-AR-17 | AC-16 | (1) 한 스레드 id가 대화 A·C의 `earlier`에 모두 있음 → B 거부, A·C 기록 (2) 대화 상태 파일 손상 | (1) 기대대로 (2) `_draft`는 기록 + 경고 로그 한 줄, 같은 조건 `_send(B)`는 거부·`_deliver` 0회 |
+| AT-AR-18 | AC-17 | AT-AR-14 → A 앞 초안 등록 → 그 초안을 보여 준 가짜 직원 글에 버튼 누름으로 사전 처리기 호출 → 하위 프로그램 실행 | 사전 처리기 `skip`(send), 가짜 `_deliver`가 A에게 1회, 결과 알림 1개 "승인받고 `A`한테 보냈어" |
 
 실환경(TASK-02, 증거 3·4):
 
