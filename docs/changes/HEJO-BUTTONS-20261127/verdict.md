@@ -336,3 +336,34 @@
 10. `env.sh`의 basetemp를 실행마다 새로 만든다(로컬 파일, 커밋 안 함). 전체 시험(기준 비교), 앱 시험, 빌드, scan, delivery, 스냅숏 다크·라이트를 다시 실행하고 `git commit --only`한다.
 
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료, condition 교차 모델.
+
+## 14회차 (2026-11-28) — TASK-03 완료 · 작업 전체 미완료(TASK-05·06 남음)
+
+- 대상: 공개 worktree 커밋 `6b03e8d`(부모 `f1c4160`), 14개 파일(+350/−81). 계획 담당이 소스 diff 전체와 시험 추가분을 직접 읽었다.
+- 직접 실행: `.build/buttons/env.sh` 환경에서 `result_done_fixture.py app/.build/app-tests buttons` → "AT-HB-31/32/33/33b/33c/34/35/36/37/38 PASS", `APP_TEST_OK`, 종료 0. 구현 담당 로그와도 대조했다: 전체 713 통과·1 실패(기준과 같은 `test_at_htr_02_tracked_sources`, 새 실패 0, `r13-comparison.log`), 앱 시험·빌드·서명·scan·delivery 모두 종료 0, 스냅숏 25장.
+
+### 13회차 결함 처리
+| ID | 결과 | 근거 |
+|---|---|---|
+| TK4-01 | 해결 | 마감 카드 단언(올리기 전, 사각형, `완료로 닫기` 이름)을 되살렸다(`AT-CD-01 deadline before hover`, `AT-CD-12 deadline action name`) |
+| TK4-02 | 해결 | 가짜 문에 옛 버튼·메모·결과·체크리스트 질문을 섞었다. 31 기본·옛·실제 click, 32 갈래 문구·체크리스트·의견 끼워 넣기 없음, 33 결과 알약 실제 누름·승인 초록·메모 파랑·원래 모양 복귀, 33b "확인 중"·다시 연결 뒤 남은 파이(1.6~2.2초), 34 질문 번호 없음, 35 막대 색·"▸ 답한 질문 1개"·초록 요약·옛 문, 36 실패한 줄 옆에만 오류, 37 카드 아래·섬·알림·펫 접근성 이름, 38 주된 버튼 파란 테두리·아이콘 픽셀을 단언한다. 다크 스냅숏은 불투명 배경이다 |
+| TK4-03 | 해결 | 알약은 알약 모양으로 잘라 남은 비율만큼 왼쪽부터 채우고(55% 채움), 글자는 위에 그린다. 동그라미는 같은 잘라내기 안에서 파이로 그린다. `workspace-dark.png`에서 "의견 보냄"·"승인함"이 읽힌다 |
+| TK4-04 | 해결 | `PetPanel.cancelOperation`이 서랍 닫기보다 먼저 `cancelComposerBranch`를 부른다(입력창에 포커스가 있고 갈래 표시가 보일 때). 시험은 Esc 키 이벤트와 ✕를 쓴다 |
+| TK4-05 | 해결 | `click`이 10초 넘게 응답이 없으면 요청을 풀고 이력으로 다시 맞춘다. 시험 "legacy button accepts next press" |
+| TK4-06 | 해결 | 모아서 보내기 실패는 `batchFailures[질문]`으로 그 줄 옆에 주황 글로 보인다. 공통 알림은 쓰지 않는다 |
+| TK4-07 | 해결 | 남은 시간은 `click_ack` 받은 때의 앱 시계 + `undo_seconds`(연결 세대가 같을 때)다. 다시 연결한 뒤에는 이력 `undo_until`에서 HTTP `Date`로 잰 문·앱 시각 차를 뺀다. 분모는 `undo_seconds` 또는 `until−at`이다 |
+| TK4-08 | 해결 | `ConversationView`의 `split` 사용을 지웠고, `split`은 `HEJO_LEGACY_REFERENCE` 안으로 들어갔다 |
+| TK4-09 | 해결 | 평소 테두리는 흰색 22%, 말줄임(`truncatesTitle`)은 `BubbleActionButton`에서 되살렸다 |
+| TK4-10 | 해결 | TK4-09와 같은 변경 |
+
+### 받아들인 한계(결함 아님)
+- 다시 연결한 뒤의 파이 길이는 이력의 `undo_until`(문 기준 6초 여유)까지라서 화면 5초보다 최대 1초 길 수 있다. 그 사이 취소는 문이 받으므로 동작은 맞다.
+- 시각 차는 HTTP `Date`(초 단위)로 재므로 ±0.5초 오차가 있다.
+
+### 설계 적합성(4.2)
+- 칸·원본은 명세대로다. 앱은 문이 준 모양 값과 이력 `answer`·`asks*`만 그린다. 버튼 규칙 사본은 출시 경로에 없다(`split` 포함). 시각 차 보정값은 메모리에만 두고 저장하지 않는다. 새 저장 파일이나 두 번째 원본은 없다.
+
+### 판정
+- TASK-03 **완료**. 작업 전체는 **미완료**다. 남은 순서: TASK-05 운영 문 줄 → TASK-06 서버 적용 → 사장 앱 0.2.11 게시·설치·관측 → 계획 담당의 현재 명세 반영 → 푸시 승인.
+- TASK-05 선행 확인: FOLLOW 운영 문 `9acf0567694a4bbfebb5b248fb937975624d7acd`가 서버에 설치돼 있다(FOLLOW verdict 재적용 회차, `readlink` 결과 `9acf0567694a-discord-follow`).
+- verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델(이번 회차는 계획 담당이 직접 검토, 직전 회차는 교차 검토).

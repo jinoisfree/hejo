@@ -156,3 +156,22 @@ AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙
 | `python scripts/scan_private.py --home <임시 홈>`, `python -m gate.tests.gateway_delivery` | 각각 0 | `.build/buttons/task03-last-private.log`, `.build/buttons/task03-last-delivery.log` |
 
 공개 worktree는 커밋 뒤 깨끗했다. 같은 이름의 원격 브랜치는 조회되지 않았고 이 커밋은 `github/main`에 포함되지 않았다. 스냅숏과 시안 31 B+C 대조는 계획 담당 검토에, 실제 앱 설치와 운영 관측은 후속 단계에 남긴다.
+
+### 13회차 판정에 따른 TASK-03 수정
+
+공개 브랜치 `hejo-buttons-public-20261127`에서 기준 `f1c4160df57d577ce26bbf51742d8d4b3691f581` 위에 `6b03e8d17e71f0ed9470293f914a0b921f7b50b9`를 커밋했다. 바뀐 앱 소스와 시험은 14개 경로다.
+
+- TK4-01·02. 마감 카드의 올림 전 완료 영역과 끝 글자, 올린 뒤 상태 글자와 완료 영역의 간격, 접근성 이름 ‘완료로 닫기’를 다시 검사한다. 가짜 문은 표준 모양의 발급 버튼, 모양 값이 없는 발급 버튼, 기본 4개, 결과·메모·체크리스트 질문을 보낸다. 시험은 AppKit 컨트롤과 문이 받은 프레임을 함께 본다. 여섯 질문을 써서 발급 버튼과 기본 버튼의 ID를 따로 확인하고, 가운데 창 시험에서는 다섯 질문을 기다림, 하나를 답함으로 둔다.
+- TK4-03·09·10. 동그라미에는 원형 파이를, 알약에는 남은 비율만큼의 채움을 그린 뒤 글자를 그린다. 평소 테두리는 양쪽 모드에서 옅은 흰색이다. 마우스 올림 시험은 주된 버튼의 파란 테두리와 아이콘을 각각 픽셀로 확인한다. 펫 말풍선의 긴 동작 이름은 끝을 줄이고 접근성 이름은 온전히 유지한다.
+- TK4-04·05·08. 입력창에 포커스가 있을 때 Esc가 갈래를 먼저 풀며, 갈래의 ✕도 같은 동작을 한다. 연결된 문에서 10초 동안 누름 확인이 없으면 해당 요청의 대기를 끝내고 이력으로 맞춘다. 시험은 같은 질문을 다시 누를 수 있음을 확인한다. 질문 본문은 한 글로 유지하고, 옛 제목·상세 분할 함수는 레거시 빌드 조건 안에만 남긴다.
+- TK4-06·07. 모아서 보내기 오류는 해당 질문 줄에 표시한다. 취소 시간은 응답을 받은 앱 시각과 문의 `undo_seconds`로 정한다. 재연결 때는 인증된 이력 HTTP 응답의 `Date`로 문과 앱의 시각 차를 보정한다. HTTP 날짜는 초 단위여서 그 초의 중간값을 사용한다. 문 시계를 앱보다 10분 늦춘 시험에서 8초 응답의 절반 채움, 재연결한 기존 답의 남은 2초, 다른 창에서 만든 새 답의 남은 3초를 확인했다.
+
+| 명령 | 종료 코드와 결과 | 공개 worktree 로그 (`.build/buttons/`) |
+|---|---|---|
+| `bash scripts/test.sh` | 1. 713 통과. 착수 기준본과 같은 `test_at_htr_02_tracked_sources` 한 건으로 pytest에서 종료. 새 실패 0건 | `r13-final-gate.log`, `r13-comparison.log` |
+| `bash app/scripts/test.sh` | 0. 마감 카드, 알림 전송 21개, 기존 앱 회귀와 설정·다운로드 메타데이터 검사 통과 | `r13-app.log` |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0. 최종 서명된 시험 실행 파일과 가짜 문으로 버튼 수락 시험 통과 | `r13-signed-buttons.log` |
+| `bash app/scripts/build.sh` (앱 시험에서 호출), `codesign --verify --deep --strict` | 각각 0. 출시 번들 0.2.11/13 | `r13-build.log`, `r13-bundle.log` |
+| `python scripts/scan_private.py --home <임시 홈>`, `python -m gate.tests.gateway_delivery` | 각각 0 | `r13-final-private.log`, `r13-final-delivery.log` |
+
+스냅숏은 `snap/`에 25장이다. 다크·라이트 각 12장의 배경은 모든 픽셀이 불투명하며, 마우스가 떠난 뒤 두 버튼 모양 모두 평소와 픽셀이 같다. `snap/result-half-dark.png`, `snap/result-half-light.png`에서 반만 찬 알약과 글자를, `snap/pet-short-actions.png`에서 좁은 펫 말풍선의 말줄임을 확인할 수 있다. 크기·알파·해시는 `r13-snapshots.log`에 있다. 검증마다 로컬 `env.sh`가 새 임시 홈과 pytest 임시 경로를 만들었다. 앱 실설치·운영 관측은 후속 단계에 남는다.
