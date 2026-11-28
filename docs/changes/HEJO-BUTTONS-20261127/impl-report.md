@@ -91,3 +91,30 @@ Hermes 소스를 읽어 확인했다. `resolve_gateway_approval`의 0은 해결�
 | 개인값 검사·게이트웨이 전달 | 격리 홈에서 각각 종료 0 | `task02-private.log`, `task02-delivery.log` |
 | 실제 SDK 오프라인 검사 | discord.py 2.7.1로 View·Modal 생성과 버튼 직렬화 통과. 실제 디스코드 서버 적용 검증은 TASK-06에 남아 있다. | `task02-sdk.log` |
 | 앱 회귀 | 앱 스크립트는 pytest 임시 경로가 사라져 종료 1. 새 임시 경로로 49행부터 끝까지 재실행해 21개 시험과 후속 검사를 통과했다(종료 0). | `task02-app.log`, `task02-app-tail.log` |
+
+### TASK-02 출처 수정과 최종 자체 시험
+
+사용자가 공용 `click`에 내부 출처 인자를 추가하도록 승인했다. 디스코드 호출은 `source='discord'`를 넘기고, 문은 최초 답과 같은 레코드의 비공개 `_meta.undo.source`에 그 값을 쓴다. 공개 앱 요청 형식은 기존 규격을 따른다. 기록장을 다시 열고 디스코드 문을 재생성한 시험에서 FOLLOW가 질문을 `○ 승인함 · 디스코드에서`로 복원했고, 직원 전달 횟수는 한 번이었다. 앱용 프레임 검사기는 `source`를 추가한 누름 요청을 거부했다.
+
+검토 대상은 공개 브랜치 `hejo-buttons-public-20261127`의 `8edd63ebdf3401f56f9a2f8803a16ceb42f97230`이다. `gate/adapter.py`, `gate/discord.py`, `tests/acceptance/test_discord_buttons.py` 세 경로만 커밋했다. 공개 worktree는 깨끗하다. 구현자 자체 시험을 마쳤고 실서버 웹후크 확인은 TASK-06에 남아 있다.
+
+| 검사 | 결과 | 공개 worktree의 로그 (`.build/buttons/`) |
+|---|---|---|
+| 디스코드 버튼 수락 | 8 통과, 종료 0 | `task02-source-acceptance.log` |
+| 전체 문·수락 시험 | 첫 실행 705 통과·2 실패. 마감 시간 제한 시험은 단독 재실행에서 통과했다. 같은 변경본으로 전체 재실행 시 706 통과·1 실패, 종료 1. 착수 기준본의 `test_at_htr_02_tracked_sources`만 남았다. | `task02-source-full.log`, `task02-source-time-budget.log`, `task02-source-full-retry.log`, `task02-source-comparison.log` |
+| 임시 홈 개인값 검사·게이트웨이 전달 | 각각 종료 0. 최종 전체 스크립트는 pytest 단계에서 종료되었고, 앱 시험의 앞선 실행 결과는 위 표에 있다. | `task02-source-private.log`, `task02-source-delivery.log` |
+
+### 10회차 판정 보충 시험
+
+공개 브랜치에는 출처 구현 커밋 `8edd63e`가 이미 있었다. 그 위에 `147d929acb7f47a5fd0bf8970cbd614b6e5428fe`를 추가했다. 공용 누름은 내부 출처 인자를 받은 경우에만 답의 비공개 메타데이터에 기록한다. 디스코드에 표시하는 버튼 답 결과 줄도 이 값으로 출처를 정한다. 일반 대화 글은 기존 디스코드 수신 경로의 출처 판정을 유지한다.
+
+AT-HB-22에서 실제 시험용 WebSocket으로 `origin`, `source`를 각각 붙여 보냈다. 두 요청 모두 해당 요청 ID의 `invalid_frame`을 받았다. 기록장 순번은 그대로였고 질문의 답과 직원 전달은 모두 없었다. 같은 연결에서 정상 누름을 보내자 답이 한 번 전달되고 `_meta.undo`에 `source` 키가 없었으며, 질문 글에는 ‘승인함 · hejo에서’가 표시됐다. 디스코드 출처는 기록장과 디스코드 문을 다시 연 뒤에도 복원됐다.
+
+| 명령 | 종료 코드와 결과 | 공개 worktree의 로그 (`.build/buttons/`) |
+|---|---|---|
+| `pytest -q tests/acceptance/test_discord_buttons.py` | 0, 9 통과 | `task02-r10-buttons.log` |
+| `bash scripts/test.sh` | 1, 707 통과. 착수 기준본과 같은 `test_at_htr_02_tracked_sources`만 실패해 pytest에서 종료 | `task02-r10-full.log`, `task02-r10-comparison.log` |
+| `scripts/scan_private.py --home <임시 홈>` | 0 | `task02-r10-private.log` |
+| `python -m gate.tests.gateway_delivery` | 0 | `task02-r10-delivery.log` |
+
+세 파일을 `git commit --only`로 커밋한 뒤 공개 worktree는 깨끗했다. `github/main`에는 이 커밋이 없고 같은 이름의 원격 작업 브랜치도 없다. 실서버 웹후크 확인은 TASK-06에 남아 있다.
