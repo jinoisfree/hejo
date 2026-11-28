@@ -311,6 +311,22 @@ async def test_at_dk_06_duplicate_report(example):
     assert not example.attempts
 
 
+async def test_at_haf_03_layout_copy_is_restored_from_the_app_report(example):
+    """HEJO-ARCH-FIT REQ-HAF-03: layout.json is a copy; with the file gone, the app's next report writes it back."""
+    await configured(example)
+    before = example.written('layout.json')
+    path = example.dir / 'layout.json'
+    path.unlink()
+    assert not path.exists() and example.gate.discord.layout() is None
+    reply = await example.report(ref='l9')
+    assert reply['type'] == 'discord_status' and reply['ref'] == 'l9'
+    assert path.read_bytes() == before and json.loads(before) == example.layout
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    timestamp = path.stat().st_mtime_ns
+    await example.report(ref='l10')  # AC-02 gate side: the same layout does not rewrite the copy
+    assert path.stat().st_mtime_ns == timestamp
+
+
 async def test_at_dk_07_no_layout(example):
     await example.activate()
     assert [c.name for c in example.guild.channels.values() if isinstance(c, Category)] == ['hejo']

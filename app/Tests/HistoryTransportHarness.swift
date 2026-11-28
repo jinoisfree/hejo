@@ -14,7 +14,7 @@ private final class HistoryTransportCredentials: GateCredentialStore {
             try HistoryHTTP.validate(["id":"bad-state","status":"missing","eligible":true],kind:"message_state")
             throw HistoryFailure.server("invalid_message_state_accepted",retryable:false)
         } catch HistoryFailure.invalidResponse {}
-        let bubble=BubbleReveal(store:store),now=Date(timeIntervalSince1970:1800000000)
+        let bubble=BubbleReveal(store:store,memberState:MemberState(store:store)),now=Date(timeIntervalSince1970:1800000000)
         var input=BubbleReveal.Input(ready:true,history:.init(baseline:10,through:10,deletedIDs:[]))
         guard !bubble.update(input,now:now) else {throw HistoryFailure.invalidResponse}
         input.messages=[fixture]
@@ -777,9 +777,9 @@ private final class HistoryTransportCredentials: GateCredentialStore {
         if args[5] == "controller-questions" {
             guard model.history.questions.count==2,model.history.notices.isEmpty,model.messages.count==1 else {throw HistoryFailure.server("fixture_question_scope",retryable:false)}
             let reminderID=model.history.questions.first!.id
-            try client.store.update{$0.reminders=[reminderID:1]}
+            try model.memberState.setReminders(schedule:[reminderID:1])
             try await wait {!model.history.refreshing && !controller.historyLoading.busy}
-            let bubble=BubbleReveal(store:client.store),resolver=HistoryBubbleResolver()
+            let bubble=BubbleReveal(store:client.store,memberState:model.memberState),resolver=HistoryBubbleResolver()
             resolver.refresh(client:client,model:model,bubble:bubble,chatOpen:false,now:Date())
             try await wait {resolver.currentStates(context:model.history.context)[reminderID] != nil || resolver.failed}
             guard !resolver.failed,resolver.currentStates(context:model.history.context)[reminderID]?.read == false,

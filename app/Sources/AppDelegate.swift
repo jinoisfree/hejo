@@ -49,6 +49,7 @@ import AppKit
             client = GateClient(store: store); pet = PetController(store: store, atlas: try SpriteAtlas())
             OptionWindows.petLevel = { [weak self] in self?.pet?.panel.level ?? .floating }
             conversation = try ConversationController(client: client)
+            bubble.memberState = conversation.model.memberState
             calendar = MacCalendar()
             calendar.onChange = { [weak self] events in self?.conversation.calendarEvents = events }
             bubbleReply=BubbleReplyCard(controller:conversation);pet.pet.installBubbleReply(bubbleReply)

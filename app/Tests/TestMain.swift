@@ -378,6 +378,7 @@ final class MemoryCredentials: GateCredentialStore {
         try await review55Tests()
         try await review56Tests()
         try await memberStateTests()
+        try await reminderStateTests()
         try await sidebarTests()
         try await cardTests()
         try await scrollTests()

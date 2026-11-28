@@ -4,6 +4,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import time
 import uuid
 
@@ -137,6 +138,14 @@ class RestartJobs:
         return {'outcome':outcome,'job':job,'connected':connected}
 
 
+CONNECTION_NAME=re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+
+
+def valid_connection_name(name):
+    """Shape check only: the list of connection names belongs to team-kit, which refuses names it does not know."""
+    return isinstance(name,str) and CONNECTION_NAME.fullmatch(name) is not None
+
+
 class TeamKit:
     """Only the installed fixed entry point is executable. Submitted values use stdin only."""
     def __init__(self, home):
@@ -155,10 +164,10 @@ class TeamKit:
         elif verb in {'permission_request','open_settings'}:
             args=['permission','request' if verb=='permission_request' else 'settings','--profile',profile,'--connection',connection,'--json'];seconds=130 if verb=='permission_request' else 30
         elif verb=='gateway_restart':args=['gateway','restart','--json'];seconds=150
-        elif verb in {'reconnect_start','reconnect_status'} and connection in {'personal','company'}:
+        elif verb in {'reconnect_start','reconnect_status'} and valid_connection_name(connection):
             args=['reconnect',verb.split('_',1)[1],'--account',connection,'--json'];seconds=30
         elif verb=='apps':args=['apps','--json'];seconds=30
-        elif verb in {'account_connect','account_disconnect','account_undo'} and connection in {'google','google-personal','google-company','x','instagram'}:
+        elif verb in {'account_connect','account_disconnect','account_undo'} and valid_connection_name(connection):
             args=['account',verb.split('_',1)[1],'--profile',profile,'--connection',connection,'--json'];seconds=30
         elif verb in {'app_connect','app_disconnect','app_undo'}:
             args=['app',verb.split('_',1)[1],'--profile',profile,'--app',connection,'--json'];seconds=180

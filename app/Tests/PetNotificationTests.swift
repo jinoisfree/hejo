@@ -6,7 +6,7 @@ private final class NotificationCanvas:NSView {
 @MainActor func petNotificationTests(resourceDirectory:URL,outputDirectory:URL?=nil) async throws {
     let home=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer{try? FileManager.default.removeItem(at:home)}
-    let store=try LocalStore(directory:home),engine=BubbleReveal(store:store)
+    let store=try LocalStore(directory:home),engine=BubbleReveal(store:store,memberState:MemberState(store:store))
     var now=Date(timeIntervalSince1970:1800000000)
     let key=ConversationKey(employee:"alpha",thread:UUID().uuidString.lowercased())
     func message(_ seq:Int,_ text:String="새 답 첫 줄\n둘째 줄",asked:Bool=false)->ConversationMessage {
@@ -36,7 +36,7 @@ private final class NotificationCanvas:NSView {
     now=now.addingTimeInterval(0.01);_=engine.update(input,now:now);try check(engine.notice.kind == .idle,"AT81 deadline closes reply")
     let scheduled=message(5);input.messages.append(scheduled);_=engine.update(input,now:now)
     try check(engine.remindLater(now:now) && engine.reminders[scheduled.id]==now.addingTimeInterval(1800).timeIntervalSince1970,"AT81 schedule thirty minutes")
-    let restored=BubbleReveal(store:try LocalStore(directory:home));_=restored.update(input,now:now)
+    let restoredStore=try LocalStore(directory:home),restored=BubbleReveal(store:restoredStore,memberState:MemberState(store:restoredStore));_=restored.update(input,now:now)
     now=now.addingTimeInterval(1799);_=restored.update(input,now:now);try check(restored.notice.kind == .idle,"AT81 reminder not early after relaunch")
     now=now.addingTimeInterval(1);_=restored.update(input,now:now)
     try check(restored.notice.headline=="직원 A · 다시 알림" && restored.reminders.isEmpty,"AT81 reminder survives restart and fires once")
@@ -51,12 +51,13 @@ private final class NotificationCanvas:NSView {
     let mutedReminder=message(9),dueReply=message(10)
     let otherKey=ConversationKey(employee:"beta",thread:UUID().uuidString.lowercased())
     var laterReply=dueReply;laterReply.key=otherKey
-    try store.update{$0.reminders=[mutedReminder.id:now.timeIntervalSince1970-2,laterReply.id:now.timeIntervalSince1970-1]}
-    let reminders=BubbleReveal(store:store)
+    let dueStore=try LocalStore(directory:home.appendingPathComponent("due")),dueState=MemberState(store:dueStore)
+    try dueState.setReminders(schedule:[mutedReminder.id:now.timeIntervalSince1970-2,laterReply.id:now.timeIntervalSince1970-1])
+    let reminders=BubbleReveal(store:dueStore,memberState:dueState)
     let dueInput=BubbleReveal.Input(messages:[mutedReminder,laterReply],muted:["alpha"],ready:true)
     _=reminders.update(dueInput,now:now);_=reminders.update(dueInput,now:now);_=reminders.update(dueInput,now:now)
     try check(reminders.reminders.isEmpty && reminders.notice.id==laterReply.id,"AT81 muted overdue reminder cannot block other rooms")
-    let failureHome=home.appendingPathComponent("failure"),failureStore=try LocalStore(directory:failureHome),failed=BubbleReveal(store:failureStore)
+    let failureHome=home.appendingPathComponent("failure"),failureStore=try LocalStore(directory:failureHome),failed=BubbleReveal(store:failureStore,memberState:MemberState(store:failureStore))
     var failureInput=BubbleReveal.Input(messages:[],names:input.names,ready:true)
     _=failed.update(failureInput,now:now);failureInput.messages=[message(1)];_=failed.update(failureInput,now:now)
     let moved=home.appendingPathComponent("saved-failure")
