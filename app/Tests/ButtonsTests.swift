@@ -52,6 +52,8 @@ import AppKit
             let buttons=controls.line.arrangedSubviews.compactMap{$0 as? HejoButton}
             try check(buttons.count==4 && buttons[0].tone == .blue && buttons[1].tone == .neutral,"AT-HB-31 initial")
             func capture(_ name:String)throws->Data {
+                // Hover light fades; compare pixels only once the fade has finished.
+                RunLoop.current.run(until:Date(timeIntervalSinceNow:0.5))
                 let rep=canvas.bitmapImageRepForCachingDisplay(in:canvas.bounds)!
                 appearance.performAsCurrentDrawingAppearance {canvas.cacheDisplay(in:canvas.bounds,to:rep)}
                 // Inspect the two-point ring outside the actual controls. Diffuse shadows
