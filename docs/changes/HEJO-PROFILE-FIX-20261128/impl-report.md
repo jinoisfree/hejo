@@ -77,3 +77,18 @@
 - **V-2 (/tmp 임시 폴더)**: 이 작업 env.sh가 만든 `/tmp/pf.XXXXXX`·`/tmp/pft.XXXXXX`·`/tmp/hejo-pf.XXXXXX`(이름 형식이 정확히 일치하는 45개, 소유자·다른 작업 env.sh의 접두어와 겹치지 않음 확인)를 지웠다. 다른 작업 폴더는 건드리지 않았다. 두 worktree의 `.build/profile-fix/env.sh`는 이제 `mktemp`를 쓰지 않고 worktree마다 고정된 짧은 폴더(`/tmp/hejo-pf-ops`, `/tmp/hejo-pf-public`; 게이트 소켓 경로가 짧아야 해서 `.build` 아래로는 못 둠)를 `source` 때 비우고 다시 만들며, 셸 종료 때 `trap`으로 지운다(`pf_clean`). 시험 스크립트의 자체 `trap`은 자식 프로세스라 이와 겹치지 않는다. 확인: 시험 실행 뒤 `ls /tmp/hejo-pf-*`, `/tmp/pf.*`, `/tmp/pft.*`, `/tmp/hejo-pf.*` 모두 없음. env.sh는 `.build` 아래라 커밋 대상이 아니다.
 - **시험 실행**: `bash app/scripts/test.sh` 전체(공개 `1edbdf9`). 한 번은 `--wait-jitter … --trace-subset`가 "wheel target window is unavailable"(창 활성화 포커스 의존, 같은 시각에 다른 작업의 시험이 도는 환경)로 종료 1이었다. 그 단계(활성·비활성 실행 + 해시 비교)를 단독으로 다시 돌려 통과(앞 단계 전부 같은 실행에서 통과, 로그 `.build/profile-fix/candidate-app-v1.log`). 직전 판에서 같은 시험이 기준 실행에서도 포커스에 따라 갈린 전례가 있다. 처음 한 번은 새 env.sh의 pytest basetemp 경로 설정 실수로 카드 알림 pytest가 `FileNotFoundError`로 종료 1이어서 env.sh를 고쳐 다시 돌렸다(코드 문제 아님). `scripts/scan_private.py`(공개 worktree) 종료 0.
 - 증거 수준 3 도달(실제 앱 코드 + 실제 문 통합 시험 + mutation).
+
+## 보완 2 (verdict 1회차 보충 V-3, 2회차 V-2 잔여)
+
+원인 분류: 구현 오류(작음). 서버·운영 worktree·앱 설치·재시작·푸시 0회.
+
+- **V-3 (끌기·막대 UI 경로 시험)**: `PictureCropTests.swift`에 `pictureCropUITests`를 더했다(`pictureCropTests` 끝에서 호출). 화면 밖(−4000,−4000) `NSWindow`에 `PictureCropControls`를 넣고 `PictureCropStage`에 `NSEvent.mouseEvent`로 만든 합성 `mouseDown`·`mouseDragged`·`mouseUp`(창 좌표)을 보낸다. 1600×900 합성 그림, `scale`=288/1600.
+  - 오른쪽 30pt 끌기: `rect.minX`가 `30/scale`(≈166.7)픽셀 늘고 `minY`·변은 그대로(허용 1픽셀). `stage.crop == controls.crop`.
+  - 슬라이더 `doubleValue=2` + `NSApp.sendAction(action, to: target, from:)`: `zoom==2`, 변 450 = 짧은 변(900)/2.
+  - 확대 뒤 아래 30pt 끌기: `rect.minY`가 `30/scale` 늘고 `minX` 그대로.
+  - 마우스 이벤트는 `NSWindow.sendEvent`가 아니라 `stage.mouseDown(with:)` 등을 직접 호출한다(화면 밖 창은 hit test가 불안정). 환산은 `mouseDragged`가 하는 일이라 같은 코드 경로다.
+  - mutation 3개를 각각 만들어 모두 `APP_TEST_FAILED`로 잡힘을 확인하고 원복했다: (1) x 부호 반전(350→183.3), (2) scale을 2배로(350→433.3), (3) y 부호 반전(minY 225→58.3).
+  - 기존 수락 시험 기대값은 바꾸지 않았다.
+- **V-2 잔여**: `/tmp/pf-a6266cd.patch`, `/tmp/pf-public-op.py` 삭제. 같은 작업이 만든 `/tmp/Pictures.swift.orig`, `/tmp/psw.orig`(mutation 원복용 사본)도 지웠다(지시 밖이지만 내가 만든 임시 파일이라 함께 정리, 다른 이름은 건드리지 않음). 시험 뒤 `ls /tmp | grep -E "^pf|hejo-pf"` 비어 있음. mutation 원복 사본은 `$TMPDIR`(env.sh 고정 폴더, 셸 종료 때 삭제)에만 둔다.
+- **시험 실행**: `bash app/scripts/test.sh` 전체 종료 0(이번에는 포커스 의존 wait-jitter 단계도 통과, 단독 재실행 필요 없음; 로그 `.build/profile-fix/candidate-app-v2.log`). `scripts/scan_private.py` 종료 0.
+- 커밋: 공개 worktree 브랜치 `hejo-profile-fix-public-20261128`, `git commit --only app/Tests/PictureCropTests.swift`(소스 변경 없음, 시험만). 증거 수준 3 도달.
