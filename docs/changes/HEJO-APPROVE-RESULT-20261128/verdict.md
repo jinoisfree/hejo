@@ -59,3 +59,14 @@
 ### 판정
 - TASK-01 **완료**(증거 수준 2 + 원인 재현 3). 작업 전체는 **미완료**다. 남은 것은 TASK-02(서버 적용, AT-AR-20)와 사장 관측(AT-AR-21)이다.
 - TASK-02 착수 주의: 운영 저장소 main은 기준 `836dc77` 뒤로 문서 커밋만 앞서 있다(구현 보고 기준 `bd34ee39`). TASK-02 ①에서 실행 원본 두 파일의 sha256이 기준값(`__init__.py` fbc8d88a…, `watch.py` 2fcf9a02…)과 같은지 확인한다.
+
+## 3회차 (2026-11-28) — TASK-02 사전 확인에서 정당하게 멈춤 · 미완료
+
+- 실행: ① 사전 확인(읽기)만 했다. ②~⑧, 서버·운영 저장소 변경은 0이다.
+- 계획 담당 확인(읽기만):
+  - 서버 `instagram-dm/__init__.py`의 sha256은 `8f4d2917462e…`이다. 이는 기준(`fbc8d88a…`)과 다르고 운영 저장소 main `43f0ee2a`(HEJO-BOOKING-UA)의 미러와 같다. 836dc77 이후 차이는 `BOOKING_USER_AGENT` 한 줄과 새 시험 `tests/test_booking_request.py`뿐이다. `watch.py`는 `2fcf9a02…`로 기준과 같다.
+  - 후보 `db43cdc7`을 그대로 교체하면 다른 작업이 서버에 적용한 수정이 지워진다. 그래서 멈춘 것은 spec 5절 ①의 정해진 동작이다.
+  - 구현 담당이 보고한 `git merge-tree`(HEAD 대 `43f0ee2a`)는 충돌이 없다. 바뀐 줄이 서로 겹치지 않는다(머리글 상수 495행 부근 대 승인 처리 2700행 이후·도구 처리기). 두 작업의 의도를 판단할 필요는 없다.
+- 원인 분류: 기준 이동(다른 작업의 서버 적용). 구현 결함이나 설계 결함이 아니다.
+- 판정: TASK-02 **미완료(보류)**. 보완 계획은 이렇다. (1) 운영 저장소 main `43f0ee2a`를 worktree 브랜치에 merge한다(rebase·force 금지). (2) instagram-dm·team-kit 전체 시험을 다시 돌린다. 새 시험 `test_booking_request.py`도 포함된다. (3) 후보 sha256을 다시 만든다. (4) 새 기준값(`__init__.py` 8f4d2917…, `watch.py` 2fcf9a02…)으로 TASK-02 ①~⑧을 다시 한다.
+- verdict: path `docs/changes/HEJO-APPROVE-RESULT-20261128/verdict.md`, judgement 미완료, condition 교차 모델.

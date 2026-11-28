@@ -53,3 +53,12 @@
 7. **미검증:** 실제 서버에서의 세션 id·`state.db` 컬럼 형식(시험은 `sessions(id, source, chat_id, thread_id)`를 가정, 실제 컬럼은 읽기 전용 스키마 조회로 `source`·`chat_id`·`thread_id`가 있음을 확인) 그리고 hejo 세션의 `chat_id`가 `_approval_channel`과 같은지는 기존 `_answered_since`가 같은 가정을 쓰므로 따랐으나 실환경 관측 [미실행].
 8. **검증 역할이 봐 줬으면 하는 곳:** (가) `_thread_recipients`가 일치 대화가 없으면 `None`(검사 안 함)인 점(사전 처리기와 같은 조건), (나) `_send`의 검사 위치(위 4번), (다) 못 읽음 때 `_send` 거부 문구.
 9. **검토 대상 코드 상태:** 커밋 `db43cdc7c828768641b75a69ec6fe12a6a3b58d2`. 후보 패치·sha256 갱신: `.build/approve-result/candidate/`. sha256: `__init__.py` 전 `fbc8d88a…bdca5`(= 서버 실행 원본) 후 `c12dd3bb…7ca5`(전체 값 `SHA256.txt`), `watch.py` 변경 없음(`4a61236f…b813`). 서버 적용 대상 두 파일은 그대로 `__init__.py`·`watch.py`다.
+
+---
+
+## 3회차 TASK-02 — 사전 확인에서 멈춤 (2026-11-28 22:58, 서버 변경 0)
+
+1. **멈춘 이유(spec 5절 ① 불일치):** 서버 실행 원본 `~/.hermes/profiles/black-cow/plugins/instagram-dm/__init__.py`의 sha256이 기준 `fbc8d88a…`이 아니라 `8f4d2917462ebb6f8c88b2f2714339000c93897f902683ec565f23c362383153`이다. 운영 저장소 main(`43f0ee2a`, HEJO-BOOKING-UA 서버 적용 기록)의 미러와 같고, `836dc77`과의 차이는 `BOOKING_USER_AGENT = "…"` 한 줄(`BOOKING_ITEMS_URL` 바로 아래)뿐이다. 그 작업이 22:50경 게이트웨이를 재시작하며 적용했다. `watch.py`(`2fcf9a02…`)와 `team_registry.py`(`9a93aceb…`)는 기준과 같다.
+2. **하지 않은 것:** ②~⑧ 전부. 롤백 연습·보관·교체·재시작·`./sync`·운영 main 커밋·`ops-targets.md` 수정 없음. 후보 `db43cdc7`을 그대로 넣으면 `BOOKING_USER_AGENT` 줄이 사라져 BOOKING-UA 수정이 되돌아간다.
+3. **읽기로 확인한 ① 값:** 게이트웨이 pid 12291, 시작 22:50(현재 22:58, 300초 초과). 대기 초안 키 3개(`a2930408` 15:28·`e0f3f9e5` 19:59·`292f204a` 21:59), `instagram-dm-sent.jsonl` 958줄. 키 `292f204a`는 수신자가 현재 어느 고객 대화(스레드 상태)에도 없는 초안이다(21:59 잘못 만든 초안으로 추정, 지우거나 보내지 않음). `e0f3f9e5`는 스레드 `0c9fd17a…`(waa_summerbeer)에 보인 초안이다. 처리 중 턴 없음은 로그 시각만으로 보았고 마지막 `gateway.log` 활동은 22:52 디스코드 맞추기였다.
+4. **제안:** 후보 브랜치에 `43f0ee2a`를 병합한다. `git merge-tree`로 충돌 없음(결과 트리 `1b28722…`)을 확인했다. 병합본의 `__init__.py` sha256이 새 후보가 되고 기준은 `8f4d2917…`이 된다. 병합 뒤 instagram-dm·team-kit 전체 시험, `./airport-check`(스냅샷 포함), 기록장 전후 수를 다시 보고 TASK-02를 이어간다. 병합 커밋과 새 기준은 계획 담당 승인 뒤에만 만든다.
