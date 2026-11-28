@@ -3,12 +3,46 @@ import ImageIO
 import CoreText
 import UniformTypeIdentifiers
 
+/// The square of a picture that becomes the profile photo, in the picture's own pixels
+/// (top-left origin, like `CGImage.cropping`). One value shared by the crop window and its tests.
+struct PictureCrop: Equatable {
+    static let zoomRange: ClosedRange<CGFloat> = 1...4
+    let imageSize: CGSize
+    private(set) var zoom: CGFloat = 1
+    private(set) var rect: CGRect
+    /// Zoom 1 is the centered square, the same square the photo always used before the crop window existed.
+    init(imageSize: CGSize) {
+        self.imageSize = imageSize
+        let edge = min(imageSize.width, imageSize.height)
+        rect = CGRect(x: ((imageSize.width - edge) / 2).rounded(.down), y: ((imageSize.height - edge) / 2).rounded(.down), width: edge, height: edge)
+    }
+    /// Zooming keeps the square's center, then pulls the square back inside the picture.
+    mutating func setZoom(_ value: CGFloat) {
+        zoom = min(max(value, Self.zoomRange.lowerBound), Self.zoomRange.upperBound)
+        let edge = min(imageSize.width, imageSize.height) / zoom
+        rect = fit(CGRect(x: rect.midX - edge / 2, y: rect.midY - edge / 2, width: edge, height: edge))
+    }
+    mutating func move(dx: CGFloat, dy: CGFloat) { rect = fit(rect.offsetBy(dx: dx, dy: dy)) }
+    private func fit(_ square: CGRect) -> CGRect {
+        CGRect(x: min(max(square.minX, 0), imageSize.width - square.width), y: min(max(square.minY, 0), imageSize.height - square.height),
+               width: square.width, height: square.height)
+    }
+    /// Whole pixels inside the picture: a square edge, then an origin that keeps it inside.
+    var pixelRect: CGRect {
+        let edge = min(max(rect.width.rounded(), 1), imageSize.width, imageSize.height)
+        return CGRect(x: min(rect.minX.rounded(), imageSize.width - edge), y: min(rect.minY.rounded(), imageSize.height - edge), width: edge, height: edge)
+    }
+}
+
 enum PictureCodec {
     static let maximum = 512*1024
-    static func png(_ data: Data) throws -> Data {
+    /// Reads any image the system can decode, at most 2048 pixels on the long side, upright.
+    static func decode(_ data: Data) throws -> CGImage {
         guard let source=CGImageSourceCreateWithData(data as CFData,nil), let image=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceThumbnailMaxPixelSize:2048] as CFDictionary) else { throw FileTransferFailure.invalidFile }
-        let edge=min(image.width,image.height), rect=CGRect(x:(image.width-edge)/2,y:(image.height-edge)/2,width:edge,height:edge)
-        guard let crop=image.cropping(to:rect), let context=CGContext(data:nil,width:256,height:256,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw FileTransferFailure.invalidFile }
+        return image
+    }
+    static func png(_ image: CGImage, crop: PictureCrop) throws -> Data {
+        guard let crop=image.cropping(to:crop.pixelRect), let context=CGContext(data:nil,width:256,height:256,bitsPerComponent:8,bytesPerRow:0,space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { throw FileTransferFailure.invalidFile }
         context.interpolationQuality = .high; context.draw(crop,in:CGRect(x:0,y:0,width:256,height:256))
         let out=NSMutableData()
         guard let resized=context.makeImage(),let writer=CGImageDestinationCreateWithData(out,UTType.png.identifier as CFString,1,nil) else { throw FileTransferFailure.invalidFile }

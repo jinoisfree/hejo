@@ -278,6 +278,8 @@ struct ConversationFailedSend: Identifiable {
             return "이름은 줄바꿈이나 제어 문자 없이 20자까지 쓸 수 있어요."
         } catch FileTransferFailure.unauthorized {
             return "출입증을 확인하지 못했어요. 다시 연결해 주세요."
+        } catch OwnerProfileFailure.unsupported {
+            return Self.gateTooOld
         } catch {
             return "이름을 저장하지 못했어요. 연결을 확인해 주세요."
         }
@@ -289,14 +291,19 @@ struct ConversationFailedSend: Identifiable {
         return CharacterPalette.make(hue:CharacterPalette.hues(colors:colors)[employee],dark:dark)
     }
     var pictureSender: ((String,String,Data?) async throws -> String?)?
-    func changePicture(kind:String,id:String,url:URL?,png:Data?=nil,onFailure:((String)->Void)?=nil) async -> String? {
+    static let gateTooOld = "서버의 hejo 문이 아직 이 기능을 몰라요. 서버 문을 갱신해 주세요."
+    /// Lets the owner crop a chosen image file. nil: cancelled, or the failure was already shown.
+    func croppedPicture(from url:URL,onFailure:((String)->Void)?=nil) async -> Data? {
+        let connection = profileConnection
+        do { return try await PictureCropDialog.choose(url:url) }
+        catch { show(Self.pictureProblem(error),connection:connection,onFailure:onFailure);return nil }
+    }
+    /// `png` is the final 256×256 picture; nil deletes the picture.
+    func changePicture(kind:String,id:String,png data:Data?,onFailure:((String)->Void)?=nil) async -> String? {
         let connection = profileConnection
         let revision = model.ownerRevision
         do {
-            let data:Data?
-            if let png {data=png}
-            else if let url { data=try await Task.detached { try PictureCodec.png(Data(contentsOf:url)) }.value } else { data=nil }
-            guard connection == profileConnection, kind != "owner" || client.isConnected else { throw FileTransferFailure.changed }
+            guard kind != "owner" || client.isConnected else { throw FileTransferFailure.changed }
             let response: GateHTTP.PictureResponse
             if let pictureSender {
                 response = .init(picture:try await pictureSender(kind,id,data),owner:nil)
@@ -307,17 +314,22 @@ struct ConversationFailedSend: Identifiable {
             if kind == "owner", let owner = response.owner, revision == model.ownerRevision { model.setOwner(owner) }
             return response.picture
         } catch {
-            let problem: String
-            switch error {
-            case FileTransferFailure.invalidFile: problem="이미지 파일만 쓸 수 있어요"
-            case FileTransferFailure.tooLarge: problem="사진은 512 KiB까지 쓸 수 있어요"
-            case FileTransferFailure.unauthorized: problem="출입증을 확인하지 못했어요. 다시 연결해 주세요."
-            default: problem="사진을 바꾸지 못했어요. 연결을 확인해 주세요."
-            }
-            if let onFailure { onFailure(problem) }
-            else if connection == profileConnection { notice=problem }
+            show(Self.pictureProblem(error),connection:connection,onFailure:onFailure)
             return nil
         }
+    }
+    private static func pictureProblem(_ error:Error)->String {
+        switch error {
+        case FileTransferFailure.invalidFile: return "이미지 파일만 쓸 수 있어요"
+        case FileTransferFailure.tooLarge: return "사진은 512 KiB까지 쓸 수 있어요"
+        case FileTransferFailure.unauthorized: return "출입증을 확인하지 못했어요. 다시 연결해 주세요."
+        case OwnerProfileFailure.unsupported: return gateTooOld
+        default: return "사진을 바꾸지 못했어요. 연결을 확인해 주세요."
+        }
+    }
+    private func show(_ problem:String,connection:(String,Int,String?),onFailure:((String)->Void)?) {
+        if let onFailure { onFailure(problem) }
+        else if connection == profileConnection { notice=problem }
     }
     private var makingRoom=false
     private var reopeningRoom:String?

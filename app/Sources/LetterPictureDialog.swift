@@ -61,7 +61,7 @@ extension ConversationView {
             guard let png=try LetterPictureDialog.choose(name:name),address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else{return}
             Task {
                 guard address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else{return}
-                if let picture=await controller.changePicture(kind:kind,id:id,url:nil,png:png) {pictureUploaded(picture,id:id,section:section)}
+                if let picture=await controller.changePicture(kind:kind,id:id,png:png) {pictureUploaded(picture,id:id,section:section)}
             }
         } catch {controller.notice="사진을 바꾸지 못했어요. 연결을 확인해 주세요."}
     }

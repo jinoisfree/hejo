@@ -337,7 +337,20 @@ private func post(_ piece:NativeThreadCard.Piece) throws -> NativeThreadCard.Pos
     #if HEJO_PERF_TESTING
     let viewA = ConversationView(controller:a), viewB = ConversationView(controller:b)
     #endif
+    // AT-PF-14: the owner's photo also goes through the crop window; cancelling changes nothing.
+    let oldCrop = PictureCropDialog.present
+    defer { PictureCropDialog.present = oldCrop }
+    var cropWindows = 0, cropResponse = NSApplication.ModalResponse.alertSecondButtonReturn
+    PictureCropDialog.present = { alert in
+        cropWindows += 1
+        try! check(alert.accessoryView is PictureCropControls,"AT-PF-14 owner entrance opens the crop window")
+        return cropResponse
+    }
     await section.selectPicture(red)
+    try check(cropWindows==1 && a.model.owner?.avatar==nil && b.model.owner?.avatar==nil,"AT-PF-14 cancel leaves the owner photo unchanged")
+    cropResponse = .alertFirstButtonReturn
+    await section.selectPicture(red)
+    try check(cropWindows==2,"AT-PF-14 owner confirm after cancel")
     section.name.stringValue = profileName
     await section.saveName()
     try await waitFor(5) { a.model.ownerName==profileName && b.model.ownerName==profileName && pixel(a.ownerAvatar(),0) && pixel(b.ownerAvatar(),0) }
@@ -349,6 +362,7 @@ private func post(_ piece:NativeThreadCard.Piece) throws -> NativeThreadCard.Pos
     try stillConnected()
     let firstAddress = a.model.owner?.avatar
     await section.selectPicture(blue)
+    try check(cropWindows==3,"AT-PF-14 owner replace uses the window")
     try await waitFor(5) { a.model.owner?.avatar != firstAddress && a.model.owner?.avatar==b.model.owner?.avatar &&
                             pixel(a.ownerAvatar(),2) && pixel(b.ownerAvatar(),2) }
     try stillConnected()
