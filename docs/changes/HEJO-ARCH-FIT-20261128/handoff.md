@@ -3,7 +3,7 @@
 0. 기준: base_commit = 공개 `github/main` `8d623e3326484401921d31bd94a44623fd3066e3` / spec 1판·design 1판 / 2026-11-28 / 승인(사용자) / 연합개발(교차 모델)
 
 1. 공식 문서
-   - 근간: 개발 체크아웃 `docs/ARCHITECTURE.md`(TASK-01 개정본, 미커밋). 공개 커밋에 이 파일을 그대로 싣는다.
+   - 근간: 개발 체크아웃 `docs/ARCHITECTURE.md`(TASK-01 개정본, 개발 `main` 커밋 `40b4d26`의 내용). 공개 커밋에 이 파일을 그대로 싣는다.
    - 작업: [spec.md](spec.md), [design.md](design.md)(1절 칸 표·2절 결정), [tasks.md](tasks.md)
    - 현재 명세: `docs/spec/current/hejo-thread-status.md`(판정 원본은 문), `docs/spec/current/hejo-discord.md`
 
@@ -50,7 +50,7 @@
    - worktree
      - 공개 worktree `../.worktrees/hejo-arch-fit-public-20261128`(브랜치 같은 이름, 시작 `github/main` `8d623e3`)를 구현 담당이 만든다.
      - 증거는 그 worktree의 `.build/arch-fit/`에 둔다.
-     - 개발 체크아웃(공유, 미커밋 문서 있음)에서는 merge·commit 하지 않는다.
+     - 개발 체크아웃(공유)에서는 merge·commit 하지 않는다.
    - 커밋
      - 제품+시험 커밋 1개 이상을 만든 뒤, 마지막 문서 커밋을 따로 만든다. 문서 커밋에는 개발 체크아웃의 `docs/ARCHITECTURE.md`·`README.md`·`docs/spec/current/staff-access.md`와 `docs/changes/HEJO-ARCH-FIT-20261128/` 전체를 복사한다.
      - README에는 REQ-HAF-06 빌드 안내 문구만 더한다.

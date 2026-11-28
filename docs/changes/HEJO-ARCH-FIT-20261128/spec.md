@@ -14,7 +14,7 @@
 - [확인] 배포 빌드에 쓰이지 않는 앱 스레드 판정 코드(`ThreadAssessment.assess`, 승인 정규식·단어 목록, `app/Sources/ThreadTools.swift:74-123`)가 들어 있다. 판정 원본은 문 `gate/history_queries.py`다.
 - [확인] 서명 인증서 기본 이름이 운영자 로컬 인증서 이름이다(`app/scripts/build.sh:4`, `app/scripts/test.sh:18`).
 - [확인] 디스코드 창 배치를 문이 `shared/hejo/discord/layout.json`에 저장한다(`gate/discord.py:264-272`). 원본은 허브 회원 상태의 화면 배치라 사본으로 문서화하되, 지워져도 앱이 다시 연결되면 복구되어야 한다.
-- [확인] 문서: 개발 체크아웃과 공개판의 `docs/ARCHITECTURE.md`가 두 판이었고, 칸 표에 없는 저장 위치·`kit/` 부재·6절 축소·2절 사장 계정 위치·README 읽음 설명이 실제와 달랐다. 이 문서들은 계획 담당이 TASK-01로 고쳤다(개발 체크아웃, 미커밋).
+- [확인] 문서: 개발 체크아웃과 공개판의 `docs/ARCHITECTURE.md`가 두 판이었고, 칸 표에 없는 저장 위치·`kit/` 부재·6절 축소·2절 사장 계정 위치·README 읽음 설명이 실제와 달랐다. 이 문서들은 계획 담당이 TASK-01로 고쳤다(개발 `main` `40b4d26`).
 
 ## 2. 범위
 
