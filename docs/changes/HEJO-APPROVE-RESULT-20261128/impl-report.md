@@ -62,3 +62,19 @@
 2. **하지 않은 것:** ②~⑧ 전부. 롤백 연습·보관·교체·재시작·`./sync`·운영 main 커밋·`ops-targets.md` 수정 없음. 후보 `db43cdc7`을 그대로 넣으면 `BOOKING_USER_AGENT` 줄이 사라져 BOOKING-UA 수정이 되돌아간다.
 3. **읽기로 확인한 ① 값:** 게이트웨이 pid 12291, 시작 22:50(현재 22:58, 300초 초과). 대기 초안 키 3개(`a2930408` 15:28·`e0f3f9e5` 19:59·`292f204a` 21:59), `instagram-dm-sent.jsonl` 958줄. 키 `292f204a`는 수신자가 현재 어느 고객 대화(스레드 상태)에도 없는 초안이다(21:59 잘못 만든 초안으로 추정, 지우거나 보내지 않음). `e0f3f9e5`는 스레드 `0c9fd17a…`(waa_summerbeer)에 보인 초안이다. 처리 중 턴 없음은 로그 시각만으로 보았고 마지막 `gateway.log` 활동은 22:52 디스코드 맞추기였다.
 4. **제안:** 후보 브랜치에 `43f0ee2a`를 병합한다. `git merge-tree`로 충돌 없음(결과 트리 `1b28722…`)을 확인했다. 병합본의 `__init__.py` sha256이 새 후보가 되고 기준은 `8f4d2917…`이 된다. 병합 뒤 instagram-dm·team-kit 전체 시험, `./airport-check`(스냅샷 포함), 기록장 전후 수를 다시 보고 TASK-02를 이어간다. 병합 커밋과 새 기준은 계획 담당 승인 뒤에만 만든다.
+
+---
+
+## 4회차 병합과 TASK-02 서버 적용 — 2026-11-28 23:03
+
+1. **병합:** 운영 main이 아직 `43f0ee2a`인 것을 확인하고 후보 브랜치에 `git merge --no-ff 43f0ee2a`를 했다(충돌 0). 병합 커밋 `458399e1da6c73262c26736ae731fd486df609a3`(부모 `db43cdc7`·`43f0ee2a`). `BOOKING_USER_AGENT` 줄이 살아 있음을 확인했다.
+2. **병합본 시험:** instagram-dm 774 통과(= 기준 687 + 내 82 + main의 `test_booking_request.py` 5, 기준 목록 변경·누락 0, `r3-compare-idm.log`). team-kit 5607 통과·10 실패·6 건너뜀으로 기준과 같고 목록 변경 0(`r3-teamkit.log`, `r3-compare-teamkit.log`). 스냅샷 모드 `./airport-check` 종료 0(boundary 80, `r3-airport-snapshot.log`). 기록장 시험 전후 lines 1795·threads 293 동일. candidate/ 패치·sha256을 병합 커밋 기준으로 다시 만들었다(`SHA256.txt`: `__init__.py` 전(서버) `8f4d2917…` → 후 `7e9690b9…7482c`, `watch.py` `2fcf9a02…` → `4a61236f…b813`).
+3. **서버 적용(spec 5절 ①~⑧, 결과 기록은 운영 저장소 `ops-targets.md`):**
+   - ① 사전 확인 통과: 실행 원본 sha256 = 새 기준(`8f4d2917…`·`2fcf9a02…`), 게이트웨이 시작 22:50(12분 경과), 처리 중 턴 없음. 대기 초안 키 3개·`sent.jsonl` 958줄 기록. 잘못 만든 초안은 `292f204a`(21:59, 수신자가 어느 고객 대화에도 없음)로 읽기만 하고 그대로 뒀다.
+   - ② 0700 임시 사본에서 롤백 연습(바이트 동일 복원), ③ 원본 보관(`.build/approve-result/backup/`, 0700, `SHA256.txt`), ④ 23:03:06 `__init__.py`·`watch.py`·`tests/test_instagram_dm.py`·`test_approval_result.py`·`test_booking_request.py`(main 시험이 sync로 지워지지 않게 복사)를 임시 파일 + 이름 바꾸기로 교체(644, sha256 = 후보), ⑤ `hermes-plugin-store --check` 종료 0.
+   - ⑥ `hermes --profile default gateway restart` **1회**(23:03:09, 종료 0). 새 pid 19798, 시작 23:03:11 > 교체 23:03:06. 23:03:23~26 hejo·slack·photon·discord와 프로필 5개 연결, "Gateway running with 14 platform(s)". `gateway.error.log` 새 줄은 매 재시작의 같은 두 줄뿐. 롤백 0회.
+   - ⑦ AT-AR-20 통과(`at-ar-20.log`): 실제 게이트웨이 환경(출력 안 함)과 그 도구 Python으로 실행 원본의 `_approval_command`를 써서 없는 대화 id에 `--approve` → 종료 1, 직원 홈 로그 `approve: no thread` 1줄(0→1), 자리 표시 폴더 로그 4줄 그대로, `sent.jsonl` 958줄 그대로, 기록장 새 글 0, 대기 초안 키 3개 그대로. 이것으로 [미검증]이던 "서버 도구 Python 하위 프로세스에서 새 `PYTHONPATH`가 통함"을 확인했다(child PYTHONPATH 항목 3개, 명부가 읽혀 올바른 홈으로 풀림).
+   - ⑧ `./sync` 종료 0(수집 변경은 미러 4파일뿐), `./airport-check` 종료 0, 운영 저장소 main 커밋 `ffba5e3f64b720df9e4ee209f3a570ae9ed4b07f`(`git commit --only`, 5경로: 미러 4파일 + `docs/changes/HEJO-APPROVE-RESULT-20261128/ops-targets.md`. 다른 작업의 미커밋 변경 `MEMORY.md`·`rules.json` 등은 담지 않았다). 서버 5파일 sha256 = 미러 = 커밋 확인. 원격 `main`은 아직 `836dc77`(푸시 안 함).
+4. **하지 않은 것:** 실제 고객 전송, 미전송 초안 재전송·삭제, 자리 표시 폴더 삭제, git push. 수신자 제한(REQ-AR-05)과 결과 알림(AT-AR-21)은 실제 초안 승인 때 사장 관측이 남아 있다.
+5. **남은 정리:** 보관 원본(`.build/approve-result/backup/`)은 작업 판정 뒤 삭제. 운영 main `ffba5e3f`는 로컬 커밋이며 푸시는 사용자 승인 몫.
+6. **메모:** 병합 커밋 `458399e1`은 운영 main에 직접 올라가지 않았다. main에는 같은 파일 내용을 `./sync`로 새로 커밋했다(미러 sha256 = 병합본).

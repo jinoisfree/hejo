@@ -70,3 +70,25 @@
 - 원인 분류: 기준 이동(다른 작업의 서버 적용). 구현 결함이나 설계 결함이 아니다.
 - 판정: TASK-02 **미완료(보류)**. 보완 계획은 이렇다. (1) 운영 저장소 main `43f0ee2a`를 worktree 브랜치에 merge한다(rebase·force 금지). (2) instagram-dm·team-kit 전체 시험을 다시 돌린다. 새 시험 `test_booking_request.py`도 포함된다. (3) 후보 sha256을 다시 만든다. (4) 새 기준값(`__init__.py` 8f4d2917…, `watch.py` 2fcf9a02…)으로 TASK-02 ①~⑧을 다시 한다.
 - verdict: path `docs/changes/HEJO-APPROVE-RESULT-20261128/verdict.md`, judgement 미완료, condition 교차 모델.
+
+## 4회차 (2026-11-28) — TASK-02 완료 · 구현·서버 적용 완료(사장 관측·푸시 남음)
+
+- 실행: 후보 브랜치에 운영 저장소 main `43f0ee2a`를 `--no-ff`로 merge했다(충돌 0, 병합 커밋 `458399e1`). 재시험 뒤 서버에 적용했다. 순서는 ①~⑧이고, 재시작 1회, 롤백 0회다. 운영 저장소 main 커밋은 `ffba5e3f`(미러 4파일 + `ops-targets.md`)다.
+- 계획 담당 확인(읽기만):
+  - 서버 `__init__.py`·`watch.py`의 sha256(`7e9690b931e3…`·`4a61236fcd71…`)이 운영 커밋 `ffba5e3f`과 후보 `458399e1`과 같다. 서버 파일에 `BOOKING_USER_AGENT`(다른 작업)이 남아 있다. `ffba5e3f`은 `43f0ee2a`을 조상으로 포함한다.
+  - 게이트웨이 pid 19798은 23:03:11에 시작했다(교체 23:03:06 뒤). `gateway.error.log`의 새 줄은 매 재시작 나오는 텔레그램 비활성·재시작 알림 두 종류뿐이다.
+  - AT-AR-20(`at-ar-20.log`): 하위 프로그램은 실패하던 바로 그 도구 Python으로 돌았다(PYTHONPATH 항목 3개). 종료 1이었고 stderr는 0줄이다. 실제 직원 홈 로그에 `approve: no thread for at-ar-20-…`가 1줄 남았다(23:03:47, 직접 확인). 자리 표시 폴더 로그는 4줄 그대로, `instagram-dm-sent.jsonl`은 958줄 그대로다. **원래 결함(자리 표시 홈)이 실제 환경에서 사라졌다.** 증거 수준 3이다.
+  - 재시작 뒤 실제 사장 승인은 아직 없다(기록장 확인). AT-AR-21(사장 관측, 증거 4)은 다음 실제 승인 때 확인한다.
+- 시험(구현 담당 실행, 로그 확인): 병합본 instagram-dm은 774 passed, 기준 대비 변경·누락 0이다. team-kit은 기준과 같다. 기록장은 293 → 293이다.
+- 계획 담당 추가: 운영 저장소 `docs/흑우.md`에 동작·되돌리기를 기록했다(커밋 `d62c8180`, `git commit --only`, pre-commit airport-check 통과).
+
+### 설계 적합성(4.2)
+- spec 4판의 REQ-AR-01~05와 5절 적용 절차대로 했다. 원본은 실행 원본이고, 미러는 `./sync`로 맞췄다. 다른 작업의 미커밋 변경은 커밋에 넣지 않았다. 새 칸·두 번째 원본은 없다.
+
+### 판정
+- TASK-01·TASK-02 **완료**. 작업 전체 판정은 **완료**(구현·서버 적용 기준)다. 다만 최종은 아니다. 남은 것은 넷이다.
+  1. 푸시 승인: 운영 저장소 `origin/main` `836dc77` → `d62c8180`(빨리감기).
+  2. 사장 관측 AT-AR-21: 다음 실제 초안 승인·거절 때 그 스레드에 결과 글 하나가 보이는지 확인한다.
+  3. 사장 결정 대기: 자리 표시 폴더 `profiles/(no-customers-agent)/` 삭제. 서버의 미전송 초안 3개(소급 전송 없음)는 사장이 처리한다.
+  4. 보관 원본(`.build/approve-result/backup/`) 삭제는 AT-AR-21 뒤에 한다.
+- verdict: path `docs/changes/HEJO-APPROVE-RESULT-20261128/verdict.md`, judgement 완료, condition 교차 모델.
