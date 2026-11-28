@@ -120,9 +120,10 @@ private final class RaiseCountingWindow:NSWindow {
     let pet=PetController(store:store,atlas:try SpriteAtlas(resourceDirectory:resourceDirectory))
     defer {disposeDrawerFixture(pet,controller,view)}
     pet.pet.installConversation(view);pet.installDrawer(view);pet.reducedMotion={true};pet.showChat()
-    let oldLevel=OptionWindows.petLevel,oldActivate=OptionWindows.activate,oldAlert=OptionWindows.alertResponse,oldLetter=LetterPictureDialog.present
+    let oldLevel=OptionWindows.petLevel,oldActivate=OptionWindows.activate,oldAlert=OptionWindows.alertResponse,oldLetter=LetterPictureDialog.present,oldCrop=PictureCropDialog.present
     let oldActive=OptionWindows.isActive
-    defer {OptionWindows.petLevel=oldLevel;OptionWindows.activate=oldActivate;OptionWindows.isActive=oldActive;OptionWindows.alertResponse=oldAlert;LetterPictureDialog.present=oldLetter}
+    defer {OptionWindows.petLevel=oldLevel;OptionWindows.activate=oldActivate;OptionWindows.isActive=oldActive;OptionWindows.alertResponse=oldAlert;LetterPictureDialog.present=oldLetter;PictureCropDialog.present=oldCrop}
+    PictureCropDialog.present={_ in .alertFirstButtonReturn}
     OptionWindows.petLevel={pet.panel.level};OptionWindows.isActive={true}
     var activations=0
     OptionWindows.activate={activations+=1}

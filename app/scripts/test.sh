@@ -46,6 +46,7 @@ printf '%s\n' 'AT-HF-23 PASS'
 "${HEJO_PYTHON:-python3}" Tests/test_hooks.py
 
 bash Tests/OwnerProfileTransport.sh
+"${HEJO_PYTHON:-python3}" Tests/owner_status_fixture.py .build/app-tests
 (
   cd ..
   export HEJO_CARD_ALERT_BINARY=app/.build/app-tests
