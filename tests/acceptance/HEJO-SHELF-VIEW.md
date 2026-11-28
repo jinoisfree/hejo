@@ -13,7 +13,8 @@
 | AT-SV-04 | SV-01.AC-03 | `core_toolsets`+`easy` guide.yaml, 그리고 모르는 키 `x`가 있는 guide.yaml | 앞의 것은 `declarations()`가 받고 값이 easy가 없을 때와 같다. 뒤의 것은 `invalid_declaration` |
 | AT-SV-05 | SV-01.AC-03 | 운영 홈 읽기 전용 `hermes-config-assemble --check`, 쉬운 설명 넣기 전후 | 차이 요약이 같다(증거: 두 출력 파일) |
 | AT-SV-06 | SV-01.AC-04 | 실제 운영 worktree의 우리 `SKILL.md` 전부 | Hermes 앞머리 해석 결과의 `name`·`description`이 기준 커밋과 같다. 가짜 홈에 조립했을 때 Hermes 스킬 목록 개수가 같다 |
-| AT-SV-07 | SV-02.AC-01·02·03 | 가짜 홈: 직원 2명(A: 직책 칸 1 + 팩 칸 1, 팩이 다른 팩을 requires / B: 팩 칸 없음). 가이드북 5권: 우리 것 easy 있음, Hermes 기본 쪽지 있음, Hermes 기본 쪽지 없음, 직원이 만든 것, `hejo`에서 끈 것 | 문서 v1이 손으로 쓴 기대 JSON과 같다. 끈 것은 빠진다. 출처가 `shelf`/`hermes`/`hermes`/`staff`다. 쪽지 없는 기본 것은 `easy:false`이고 `what`이 description이다. A의 도구에 required 팩 도구가 있다. B의 도구가 비고 기본 도구 묶음은 직책 칸 선언과 같다 |
+| AT-SV-07 | SV-02.AC-02·03 (도구 부분은 2판 AT-SV-07b가 대신함) | 가짜 홈: 직원 2명(A: 직책 칸 1 + 팩 칸 1, 팩이 다른 팩을 requires / B: 팩 칸 없음). 가이드북 5권: 우리 것 easy 있음, Hermes 기본 쪽지 있음, Hermes 기본 쪽지 없음, 직원이 만든 것, `hejo`에서 끈 것 | 문서 v1이 손으로 쓴 기대 JSON과 같다. 끈 것은 빠진다. 출처가 `shelf`/`hermes`/`hermes`/`staff`다. 쪽지 없는 기본 것은 `easy:false`이고 `what`이 description이다. A의 도구에 required 팩 도구가 있다. B의 도구가 비고 기본 도구 묶음은 직책 칸 선언과 같다 |
+| AT-SV-07b | SV-02.AC-01(2판) | 가짜 홈: 직원 3명. C는 팩 설정이 없음, D는 팩 설정 `enabled`가 팩 1개(그 팩이 다른 팩을 requires), E는 팩 설정이 있고 `tool_granted`가 도구 하나를 거절함. 출입증은 셋 다 직책 칸뿐 | 손으로 쓴 기대: C의 도구 = 플랫폼에서 쓸 수 있는 모든 팩의 도구. D = 그 팩 + 필요 팩의 도구. E = 설정한 팩 도구에서 거절된 하나를 뺀 것. 시험 앞뒤로 가짜 홈에 새 파일이 없다. 실행 쪽 등록 판단(`PackContext`/`AppContext.register_tool`)을 같은 가짜 홈에 돌린 결과와 직원별로 같다 |
 | AT-SV-08 | SV-02.AC-04 | AT-SV-07 출력 | `/`로 시작하는 글과 가짜 홈 경로 조각이 없다. 두 번 실행한 출력이 바이트 단위로 같다 |
 | AT-SV-09 | SV-02.AC-05 | 명부 없는 가짜 홈 / 깨진 `pack.yaml` | 종료 0 아님, 출력이 `{"error":…}` 한 줄 |
 

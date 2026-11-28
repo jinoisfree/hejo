@@ -53,3 +53,20 @@
 [인계 전 점검]
 - `github/main` = `8d623e3`, 서버 문 링크 = `3fa3461fe95f-owner`, 운영 HEAD = `bd34ee39` [확인 2026-11-28].
 - G1: spec 3절과 사장 결정. G2: spec 0·1·4절, GAP-SV-01(차단 없음). G3: 수락 시험 명세(독립 검토 없음, 고위험이므로 최종 판정 때 교차 모델 검증). G4: 위험·롤백·REQ→AC→시험→TASK(tasks.md), TASK-06 차단 조건.
+
+---
+[보완 인계 1: 2026-11-29, 판정 1(verdict.md) 뒤]
+- 근거: [verdict.md](verdict.md) V-1~V-3, spec 2판 REQ-SV-02 AC-01, 수락 시험 AT-SV-07b(새)와 AT-SV-07(도구 부분은 07b 규칙으로).
+- **TASK-01b**(운영 team-kit worktree, 같은 브랜치 `c0f56aca` 위):
+  - V-1: 직원 도구를 실행 중 등록 규칙 그대로 바꾼다. 팩 설정 해석(`AppContext.get_config('packs')`와 같은 해석) → 없거나 비면 모든 팩, 있으면 `selected(enabled)` → 플랫폼에서 못 쓰는 팩 제외 → `tool_granted(home, name) is False` 제외.
+  - 규칙을 복사하지 않는다. 실행 쪽 함수를 그대로 부르거나, 실행 쪽과 함께 쓰는 순수 함수로 뽑는다. 뽑을 때는 기존 team-kit 시험으로 동작 보존을 보인다.
+  - 읽기 전용이어야 한다. 홈에 파일이 생기지 않아야 하며 AT-SV-08이 그대로 지킨다.
+  - 읽기 전용으로 계산할 수 없으면(게이트웨이를 띄워야만 알 수 있으면) 멈추고 보고한다.
+  - AT-SV-07b를 추가하고, AT-SV-07의 도구 기대값을 2판 규칙으로 고친다. 그 밖의 수락 시험 기대값은 바꾸지 않는다.
+  - V-2: 이름 규칙에 맞지 않는 스킬을 조용히 건너뛰지 않는다. 계속 건너뛴다면 그 동작과 이유를 시험과 주석으로 드러낸다.
+  - 운영 홈 읽기 전용 `hermes-shelf --json`을 다시 실행하고 직원별 도구 개수를 보고한다(`.build/shelf/live-shelf.json`).
+  - team-kit 전체 pytest(기준 대비 새 실패 0), `./airport-check --snapshot .`
+- **V-3**(공개 worktree):
+  - PROFILE-FIX 공개 브랜치의 현재 tip(`8efaf34` 이상, 그 판정 대상)을 `hejo-shelf-public-20261128`에 병합한다. 충돌에서 의도 판단이 필요하면 멈추고 보고한다.
+  - 앱 `unit()` 전체와 `--shelf`, 문 pytest, `scan_private.py`를 다시 돌린다.
+- 금지·TASK-06 차단은 9절 그대로다. 문·앱 코드는 V-3 병합 외에 바꾸지 않는다(문서 모양 v1 그대로).
