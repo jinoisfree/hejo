@@ -2,9 +2,9 @@
 
 | TASK | 내용 | REQ/AC | 수락 시험 | 담당 | 선행 | 위험도·증거 | 상태 |
 |---|---|---|---|---|---|---|---|
-| TASK-01 | 시험 먼저: 포인터 경로 재생기와 AT-BH-01~11을 `app/Tests/`에 쓰고 기준본 `8d623e3`에서 돌려 정착 픽셀 기준본과 실패 기록을 남긴다 | 전체 | AT-BH-01~11(기준본) | 구현 | 없음 | 일반 · 2 | 대기 |
-| TASK-02 | `HejoButton` 줄 단위 hover와 전환 그리기, 기존 시험 기다림 보강 | REQ-BH-01·02 | AT-BH-01~11 | 구현 | TASK-01 | 일반 · 2 | 대기 |
-| TASK-03 | 전체 회귀와 보고(`impl-report.md`) | NFR-BH-01 | AT-BH-12 | 구현 | TASK-02 | 일반 · 2 | 대기 |
+| TASK-01 | 시험 먼저: 포인터 경로 재생기와 AT-BH-01~11을 `app/Tests/`에 쓰고 기준본 `8d623e3`에서 돌려 정착 픽셀 기준본과 실패 기록을 남긴다 | 전체 | AT-BH-01~11(기준본) | 구현 | 없음 | 일반 · 2 | 완료([verdict.md](verdict.md) 2회차, `789fc0c`) |
+| TASK-02 | `HejoButton` 줄 단위 hover와 전환 그리기, 기존 시험 기다림 보강 | REQ-BH-01·02 | AT-BH-01~11 | 구현 | TASK-01 | 일반 · 2 | 완료([verdict.md](verdict.md) 2회차, `789fc0c`) |
+| TASK-03 | 전체 회귀와 보고(`impl-report.md`) | NFR-BH-01 | AT-BH-12 | 구현 | TASK-02 | 일반 · 2 | 완료([verdict.md](verdict.md) 2회차, `789fc0c`) |
 | TASK-04 | 현재 명세 반영: 공개판 버튼 모양 규칙(HEJO-BUTTONS AC-27의 "마우스가 나가면 평소 상태로")에 줄 단위·전환 시간 추가, 이 문서 "적용" | 전체 | 없음(문서) | 기획설계 | 검증 완료 | 경미 · 1 | 대기 |
 
 - 병렬 갈래: 없음(파일 겹침: `app/Sources/HejoButton.swift`·`app/Tests/ButtonsTests.swift`를 TASK-01·02가 함께 다룸, 갈래 3개 미만).
@@ -18,4 +18,4 @@
 - D-04(2026-11-28 기획설계, GAP-BH-01): 버튼이 모두 누를 수 없는 줄에서는 hover 효과를 전부 없앤다(주된 버튼 blue 유지). 이유: 승인된 AC-10 본문("누를 수 없는 버튼은 가리켜도 강조·전환이 없다")의 뜻과 같고, 줄 단위 규칙을 그대로 쓰면 연결이 끊긴 줄에 마우스를 지날 때마다 승인이 꺼졌다 켜져 이번 작업의 목적(깜박임 제거)에 어긋난다. 평소 모양·누를 수 있는 줄의 모양은 바뀌지 않는다.
 
 ## GAP
-- GAP-BH-01(구현 TASK-01 기준본 확인, [impl-report.md](impl-report.md)): spec 1판 AC-10이 "지금처럼 tone 변화 없음"이라고 적었으나 기준본 `8d623e3` `HejoButton.swift:50`은 누를 수 없는 줄에서도 거절을 가리키면 승인을 outline으로 바꾼다(AT-BH-10 기준본 FAIL, `baseline.log` 11행). 원인: 수락 시험·명세의 기준본 근거 오류(기획설계). 결정 D-04로 spec 2판 AC-10·수락 시험 2판 AT-BH-10을 고침. 재검증: 구현 대기.
+- GAP-BH-01(구현 TASK-01 기준본 확인, [impl-report.md](impl-report.md)): spec 1판 AC-10이 "지금처럼 tone 변화 없음"이라고 적었으나 기준본 `8d623e3` `HejoButton.swift:50`은 누를 수 없는 줄에서도 거절을 가리키면 승인을 outline으로 바꾼다(AT-BH-10 기준본 FAIL, `baseline.log` 11행). 원인: 수락 시험·명세의 기준본 근거 오류(기획설계). 결정 D-04로 spec 2판 AC-10·수락 시험 2판 AT-BH-10을 고침. 재검증: 2회차 완료(AT-BH-10 PASS).
