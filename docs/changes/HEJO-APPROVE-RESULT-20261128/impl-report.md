@@ -32,3 +32,24 @@
     - sha256(`__init__.py`): 전 `fbc8d88a…bdca5`(= 서버 실행 원본) 후 `28a65729…a5`. `watch.py`: 전 `2fcf9a02…3bf1`(= 서버 실행 원본) 후 `4a61236f…b813`. 전체 값은 `SHA256.txt`.
     - TASK-02에서 사전 확인할 것: 서버 실행 원본 sha256이 위 "전" 값과 같을 것. 교체 대상은 `__init__.py`·`watch.py` 두 파일뿐이고 롤백도 두 파일이다.
     - 운영 저장소 main(`bd34ee39`)은 base 이후 문서만 바뀌어 두 파일에 변화가 없다. 운영 저장소 main에 얹는 일은 TASK-02 몫이다.
+
+---
+
+## 2회차 보완 (검증 1회차 판정 V1-01·V1-02) — 2026-11-28
+
+1. **받은 설계:** [verdict.md](verdict.md) 1회차, [spec.md](spec.md) 4판 REQ-AR-05(AC-13~17)·4.2b, 수락 시험 AT-AR-14~18. 기준 커밋 `0e75b258f62a4e3db65adbfffd37ab5fa17b1a68`, 보완 커밋 `db43cdc7c828768641b75a69ec6fe12a6a3b58d2`(같은 브랜치 `hermes-hejo-jino-approve-result-20261128`, 시설·`watch.py` 변경 없음). 구현자 판단 상태: 구현 완료.
+2. **V1-01 REQ-AR-05 (`__init__.py`):**
+   - `_session_row(session_id)`: `state.db`를 읽기 전용으로 열어 source·chat_id·thread_id를 한 번에 읽는 함수 하나. `_session_source`는 이 함수의 `source`만 돌려주는 얇은 보기로 남겼다(피드 도구와 기존 시험이 문자열 반환형을 쓰고 있어 반환형을 넓히지 않았다).
+   - `_thread_recipients(session_id)`: 세션 chat_id가 승인 채널이고 thread_id가 같은 플랫폼 고객 대화의 `ts`·`earlier`에 있으면 `{recipient_id: username}`. 그 밖은 `None`(검사 없음). 여러 대화에 걸치면 그 집합, 일치하는 대화가 없으면 `None`. 상태 파일·채널을 못 읽으면 `_ThreadStateUnreadable`.
+   - `_recipient_problem`: 수신자가 집합 밖이면 AC-13 문구(여러 명이면 이름마다 백틱). 못 읽음이면 `_draft`는 경고 로그 한 줄 + 통과, `_send`는 거부("이 스레드의 고객을 확인하지 못해서 보내지 않았어. 잠시 뒤 다시 시도해 줘.").
+   - `_draft`: `@_guarded`를 빼고 `session_id`를 받는 래퍼(`_draft_checked`)로 바꿨다(`_send`/`_send_checked`와 같은 모양). `InstagramError` → `ok:false` 처리는 래퍼 안에 있다. `_guarded` 자체는 그대로.
+   - 검사 자리: `_draft_checked`·`_send_checked` 모두 `_reply_target` 직후, `_reply_target`의 일반 오류(길이·24시간 중복)보다 앞, `_record_draft`·승인 검사보다 앞.
+3. **V1-02:** `_after_approval_run`의 "감시자 없는 실행 직접 poll" 갈래와 그 표시용 `_APPROVAL_WATCHED`를 지웠다. 이제 이 함수는 `_APPROVAL_RUNS` 항목이 사라지기를 기다리기만 한다(`poll` 호출처는 `_watch_approval_run` 하나). 이 갈래에 기대던 기존 시험 3개(`test_instagram_dm.py`의 `test_the_next_message_waits_for_the_send_the_approval_started`·`test_a_send_that_never_ends_stops_holding_the_message`·`test_the_next_message_also_waits_while_the_approval_is_still_being_checked`)는 구성만 고쳐 `_start_approval_watch`를 거치게 했고 AT-AR-08f 주석을 달았다. 두 번째 시험은 루프가 끝나면 감시자가 취소되며 항목이 지워지므로, "기다림을 그만둘 때 항목이 아직 남아 있음"을 루프 안에서 확인하도록 위치만 옮겼다(기대 의미 같음).
+4. **설계와 달라진 점·판단:**
+   - 인계 지시의 "피드 대기·`_recorded_draft`보다 앞"은 코드 순서상 `_reply_target`보다 앞이라 수신자를 알 수 없다. 그래서 "`_reply_target` 직후, `_record_draft`·승인 검사 앞"으로 구현했다(`_send`의 피드 대기 거부와 `_recorded_draft`의 "기록된 초안 없음" 거부는 어느 쪽이든 보내지 않는다).
+   - `_session_source`는 반환형을 넓히지 않고 `_session_row`를 새로 두었다(위 2번). spec의 "함수 하나"는 읽기 함수 하나로 충족했다.
+5. **시험:** `test_approval_result.py`에 14개 추가(총 82개, 슬랙·hejo 형식 각각 id 17자·36자). AT-AR-14(실제 `register`가 넘긴 `_draft` 처리기, `username`·`recipient_id` 둘 다), AT-AR-15(7가지 경우), AT-AR-16, AT-AR-17(1)(2), AT-AR-18(거부 → 맞는 고객 초안 → 버튼 → 실제 `bind_button_draft` → `--approve` 인자로 `_settle_approval` → A에게 1회, 알림 하나). **mutation 3개:** (가) `_draft` 수신자 검사 제거 → AT-AR-14·17(1)·18 포함 10개 실패, (나) `_send` 검사 제거 → AT-AR-16·17(2) 포함 4개 실패, (다) 상태 못 읽음 때 `_send` 거부 제거 → AT-AR-17(2) 2개 실패. 모두 복원 확인.
+6. **실행한 검증** (로그 `.build/approve-result/`, 접두어 r2): instagram-dm 769 통과(= 기준 687 + 신규 82, `r2-compare-idm.log`로 기준 목록 변경/누락 0), team-kit 전체 5607 통과·10 실패·6 건너뜀으로 기준과 같고 통과·실패 목록 변경 0(`r2-compare-teamkit.log`). `./airport-check` 종료 0(`r2-airport-check.log`, 실제 홈 기준), 스냅샷 모드 종료 0·boundary 80·줄일 수 있음 33으로 기준과 동일(`r2-airport-snapshot.log`). 실제 기록장 스레드 수 전후 293 = 293, 줄 수 1795 = 1795(`journal-before-r2.txt`·`journal-after-r2.txt`). 라이브 가드 "0 monitored paths changed".
+7. **미검증:** 실제 서버에서의 세션 id·`state.db` 컬럼 형식(시험은 `sessions(id, source, chat_id, thread_id)`를 가정, 실제 컬럼은 읽기 전용 스키마 조회로 `source`·`chat_id`·`thread_id`가 있음을 확인) 그리고 hejo 세션의 `chat_id`가 `_approval_channel`과 같은지는 기존 `_answered_since`가 같은 가정을 쓰므로 따랐으나 실환경 관측 [미실행].
+8. **검증 역할이 봐 줬으면 하는 곳:** (가) `_thread_recipients`가 일치 대화가 없으면 `None`(검사 안 함)인 점(사전 처리기와 같은 조건), (나) `_send`의 검사 위치(위 4번), (다) 못 읽음 때 `_send` 거부 문구.
+9. **검토 대상 코드 상태:** 커밋 `db43cdc7c828768641b75a69ec6fe12a6a3b58d2`. 후보 패치·sha256 갱신: `.build/approve-result/candidate/`. sha256: `__init__.py` 전 `fbc8d88a…bdca5`(= 서버 실행 원본) 후 `c12dd3bb…7ca5`(전체 값 `SHA256.txt`), `watch.py` 변경 없음(`4a61236f…b813`). 서버 적용 대상 두 파일은 그대로 `__init__.py`·`watch.py`다.

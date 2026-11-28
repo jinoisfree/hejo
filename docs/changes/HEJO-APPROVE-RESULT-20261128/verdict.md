@@ -33,3 +33,29 @@
 ### 판정
 - TASK-01 **부분 완료**. V1-01·02를 보완한 뒤 재검토한다(재검토 범위는 REQ-AR-05 관련 코드·시험, `_after_approval_run`, 전체 시험 재실행). TASK-02는 그 뒤에 한다.
 - verdict: path `docs/changes/HEJO-APPROVE-RESULT-20261128/verdict.md`, judgement 부분 완료, condition 교차 모델(구현 다른 모델, 검증 이 대화).
+
+## 2회차 (2026-11-28) — TASK-01 완료 · 작업 전체 미완료(TASK-02 남음)
+
+- 대상: 같은 worktree, 커밋 `db43cdc7c828768641b75a69ec6fe12a6a3b58d2`(부모 `0e75b258`). 바뀐 파일은 `__init__.py`, `tests/test_approval_result.py`, `tests/test_instagram_dm.py` 3개이고 `watch.py`는 바뀌지 않았다. 보고와 같다.
+
+### 직접 확인
+- instagram-dm 시험: 769 passed, EXIT=0(`/tmp/ar-verify2-idm.log`).
+- team-kit 전체 시험(구현 담당이 돌린 실행의 끝을 직접 확인): 5607 passed, 10 failed, 6 skipped. 실패 목록은 기준 `baseline-teamkit.log`와 같다(diff 0). 이번 변경은 team-kit 파일을 건드리지 않았다.
+- 실제 기록장 스레드 수: 293 → 293.
+- 코드를 읽었다.
+  - REQ-AR-05: `_session_row`가 source·chat_id·thread_id를 읽기 전용으로 가져온다. `_thread_recipients`는 승인 채널이 아니거나 고객 대화가 일치하지 않으면 `None`(검사 안 함)이고, 상태를 못 읽으면 예외를 낸다. `_recipient_problem`은 상태를 못 읽었을 때 보내기는 거부하고 초안은 경고 뒤 통과시킨다. `_draft`에서 `@_guarded`를 빼고 같은 `InstagramError` 처리를 함수 안에 두었다. `_send_checked`는 `_reply_target` 바로 뒤에서 검사한다.
+  - V1-02: `_APPROVAL_WATCHED`와 직접 `poll` 갈래가 지워졌다. 이제 `_after_approval_run`은 `_APPROVAL_RUNS` 정리를 기다리기만 한다.
+- 시험: AT-AR-14~18이 파일에 있다. AT-AR-14는 등록된 처리기를 거치고 hejo·slack 두 형식을 쓴다. 구현자 보고의 mutation 3개를 확인했다(수신자 검사 제거 → 실패).
+
+### 설계와 달라진 점 판정
+- (가) `_session_source`를 넓히지 않고 `_session_row`를 새로 두고 `_session_source`가 그것을 쓰게 했다. 기존 반환형을 지키는 방식이며 원본은 하나다. **수용**.
+- (나) `_send` 검사 위치가 spec의 "피드 대기·`_recorded_draft`보다 앞"이 아니라 `_reply_target` 직후다. 수신자를 알아야 검사할 수 있으므로 spec의 문구가 틀렸다. 피드 대기 거부는 보내지 않고 끝나므로 안전에 영향이 없다. **수용**(spec 문구는 현재 명세 반영 때 고친다).
+- (다) 고객 대화가 일치하지 않으면 검사하지 않는다. AC-14의 "고객 스레드가 아닌 세션"과 같은 처리다. **수용**.
+- 상태를 못 읽었을 때의 `_send` 거부 문구는 구현자가 정했다. AC-16의 뜻(보내지 않음)에 맞으므로 **수용**한다.
+
+### 설계 적합성(4.2)
+- REQ-AR-01~05 모두 설계대로 구현됐다. 칸·원본은 spec 0절 그대로이고, 새 칸·장부·필드는 없다. 대체한 경로(DEVNULL stderr, 조기 종료 무알림, 직접 poll, `Popen` 실패 rewrite)는 같은 변경에서 지워졌다.
+
+### 판정
+- TASK-01 **완료**(증거 수준 2 + 원인 재현 3). 작업 전체는 **미완료**다. 남은 것은 TASK-02(서버 적용, AT-AR-20)와 사장 관측(AT-AR-21)이다.
+- TASK-02 착수 주의: 운영 저장소 main은 기준 `836dc77` 뒤로 문서 커밋만 앞서 있다(구현 보고 기준 `bd34ee39`). TASK-02 ①에서 실행 원본 두 파일의 sha256이 기준값(`__init__.py` fbc8d88a…, `watch.py` 2fcf9a02…)과 같은지 확인한다.
