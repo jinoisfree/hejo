@@ -341,16 +341,27 @@ private func post(_ piece:NativeThreadCard.Piece) throws -> NativeThreadCard.Pos
     let oldCrop = PictureCropDialog.present
     defer { PictureCropDialog.present = oldCrop }
     var cropWindows = 0, cropResponse = NSApplication.ModalResponse.alertSecondButtonReturn
+    var changeAddressWhileOpen: String?
     PictureCropDialog.present = { alert in
         cropWindows += 1
         try! check(alert.accessoryView is PictureCropControls,"AT-PF-14 owner entrance opens the crop window")
+        if let changeAddressWhileOpen { try! a.client.store.update { $0.address = changeAddressWhileOpen } }
         return cropResponse
     }
     await section.selectPicture(red)
     try check(cropWindows==1 && a.model.owner?.avatar==nil && b.model.owner?.avatar==nil,"AT-PF-14 cancel leaves the owner photo unchanged")
-    cropResponse = .alertFirstButtonReturn
+    // V-1: the connection identity is taken before the modal window; if it changed while open, nothing is uploaded.
+    let openAddress = a.client.store.settings.address
+    var sends = 0
+    a.pictureSender = { _, _, _ in sends += 1;return nil }
+    cropResponse = .alertFirstButtonReturn;changeAddressWhileOpen = "changed.invalid"
     await section.selectPicture(red)
-    try check(cropWindows==2,"AT-PF-14 owner confirm after cancel")
+    changeAddressWhileOpen = nil;a.pictureSender = nil;try a.client.store.update { $0.address = openAddress }
+    await pause(0.2)
+    try check(cropWindows==2 && sends==0 && a.model.owner?.avatar==nil && b.model.owner?.avatar==nil,
+              "AT-PF-14 account change while the crop window is open sends no picture and leaves the photo")
+    await section.selectPicture(red)
+    try check(cropWindows==3,"AT-PF-14 owner confirm after cancel")
     section.name.stringValue = profileName
     await section.saveName()
     try await waitFor(5) { a.model.ownerName==profileName && b.model.ownerName==profileName && pixel(a.ownerAvatar(),0) && pixel(b.ownerAvatar(),0) }
@@ -362,7 +373,7 @@ private func post(_ piece:NativeThreadCard.Piece) throws -> NativeThreadCard.Pos
     try stillConnected()
     let firstAddress = a.model.owner?.avatar
     await section.selectPicture(blue)
-    try check(cropWindows==3,"AT-PF-14 owner replace uses the window")
+    try check(cropWindows==4,"AT-PF-14 owner replace uses the window")
     try await waitFor(5) { a.model.owner?.avatar != firstAddress && a.model.owner?.avatar==b.model.owner?.avatar &&
                             pixel(a.ownerAvatar(),2) && pixel(b.ownerAvatar(),2) }
     try stillConnected()
