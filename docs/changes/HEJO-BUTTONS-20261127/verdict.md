@@ -454,3 +454,19 @@
   2. 사장: 앱 0.2.11 게시·설치, AT-HB-41 실물 확인(질문 하나 승인 → 5초 안 취소 → 다시 승인, 모아서 보내기 2개, 디스코드 승인·의견). 디스코드 누름은 짝지은 사장만 한다.
   3. 계획 담당: 판정 뒤 ARCHITECTURE·`docs/spec/current` 반영.
 - verdict: path `docs/changes/HEJO-BUTTONS-20261127/verdict.md`, judgement 부분 완료(작업 전체 기준), condition 단일 모델.
+
+## 19회차 (2026-11-28) — 앱 0.2.11 릴리스 준비(사용자 지시로 계획 담당이 직접)
+
+- 사용자 지시("릴리즈도 진행하자", "너가 직접 진행해 릴리즈")로 계획 담당이 릴리스 준비를 직접 했다. 원격 쓰기(main 반영, GitHub 릴리스 게시)는 하지 않았다. main 반영은 플러그인 푸시 승인으로, 게시는 사장의 `hejo-ship publish`로 한다.
+- 절차 독립 검토: APPROVED(다른 대화, `install/hejo-ship`·`build_info.py` 대조). 0.2.10 선례(버전 올림 커밋, `refs/heads/public`, 분리 worktree 준비)와 같다. 차이는 하나다. 작업 브랜치 끝 `6b03e8d`의 부모가 이미 0.2.11이어서, 원격 main `6fdb0e0`(0.2.10/12) 위에 `--no-ff` 병합 커밋을 릴리스 커밋으로 만들었다(첫 부모 = `6fdb0e0`).
+- 결과:
+  - 릴리스 커밋 `8d623e3`. 부모는 `6fdb0e0`·`6b03e8d`이고, 트리 `9381068`은 `6b03e8d`의 트리와 같다.
+  - `refs/heads/public`을 `740f3af`에서 `8d623e3`으로 옮겼다.
+  - 깨끗한 빌드: BuildInfo tree = 커밋 트리, dirty false, codesign 통과, 0.2.11/13.
+  - 시험: `scripts/test.sh` 713 통과·1 실패(기준과 같은 `test_at_htr_02_tracked_sources`), `app/scripts/test.sh` 종료 0, scan·delivery 종료 0. worktree 상태는 깨끗하다.
+  - `hejo-ship prepare` 종료 0: `hejo-0.2.11-arm64.zip`, 6971365 B, sha256 `d8572cda…`, 서명 확인.
+- 남은 순서:
+  1. 푸시 승인: github main `6fdb0e0`→`8d623e3`(빨리감기), 운영 저장소 main `836dc77`.
+  2. 사장 `publish`(원격 main = `8d623e3`일 때만 통과).
+  3. 앱 업데이트·AT-HB-41 확인.
+  4. 계획 담당의 작업 문서·현재 명세 공개 커밋(publish 뒤에 push).
