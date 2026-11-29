@@ -87,6 +87,9 @@ import Foundation
     try await quiet()
     try await status()
     try await waitFor { reports.count == 1 }
+    // REQ-HAF-03 AC-01/02: a new connection reports the current layout once (the gate's layout.json copy is restored from it), then stays quiet.
+    try await Task.sleep(nanoseconds: 300_000_000)
+    try check(reports.count == 1 && reports[0]["type"] as? String == "discord_layout" && (reports[0]["sections"] as? [[String: Any]])?.isEmpty == false, "HAF03 AC-01 reconnect sends the layout exactly once")
 
     let text = client.discord.statusText
     let request = reports.removeLast()

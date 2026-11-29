@@ -6,7 +6,17 @@ import Network
 enum AirportFinder {
     struct LocalPair: Equatable { var port: Int; var code: String }
     static let port = 47820
-    static var defaultHome: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".hermes") }
+    /// The airport home: `HERMES_HOME` when set (a leading `~` means the user's home), else the Hermes default place.
+    /// This is the only place the default folder name is written; the app finds the airport, it never hard-codes one.
+    static func home(environment: [String: String] = ProcessInfo.processInfo.environment,
+                     userHome: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        let value = (environment["HERMES_HOME"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return userHome.appendingPathComponent(".hermes") }
+        if value == "~" { return userHome }
+        if value.hasPrefix("~/") { return userHome.appendingPathComponent(String(value.dropFirst(2))) }
+        return URL(fileURLWithPath: value)
+    }
+    static var defaultHome: URL { home() }
     static var deviceName: String { String((Host.current().localizedName ?? "Mac").prefix(100)) }
     static let tailscaleCandidates = ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]
 
