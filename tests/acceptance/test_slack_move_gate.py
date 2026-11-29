@@ -65,7 +65,8 @@ async def test_at_sm_02_edit_state_buttons_images_delete(gate, local, airport, c
     # HEJO-TELEGRAM-REMOVE removed the HEJO-TELEGRAM definitions only
     # AT-HB-15: the wire contract adds targeted replies, undo and explicit delivery.
     # TK1-05 also projects question button transitions on state frames.
-    assert hashlib.sha256(wire.read_bytes()).hexdigest() == '2c176e7c1291a822611e730f01028ff83ee5b2093afb243bfe351d3444816f4d'
+    # HEJO-SHELF-VIEW added the shelf request and status frames with their definitions only (AT-SV-15).
+    assert hashlib.sha256(wire.read_bytes()).hexdigest() == 'f3473f4f1591d74890d748527057c856adb8c2253482413d02539988e5890640'
     assert RECORD_TYPES == {'message', 'edit', 'delete', 'state', 'room', 'room_delete'}
     ws, welcome = await client.pair()
     assert 'history' not in welcome

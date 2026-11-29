@@ -1,0 +1,108 @@
+import AppKit
+
+/// One employee's card: photo, name, and what they may enter, open and take out, in plain words. Read only.
+@MainActor final class StaffCardWindow: NSObject, NSWindowDelegate {
+    let window: NSWindow
+    let employee: String
+    private let model: ShelfModel
+    private let people: ShelfPeople
+    let column = ShelfColumn(frame: .zero)
+    private let header = NSView()
+    var onClose: (() -> Void)?
+
+    init(employee: String, model: ShelfModel, people: ShelfPeople) {
+        self.employee = employee; self.model = model; self.people = people
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 620), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        window.title = "직원 카드 · " + people.name(employee); window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 440, height: 420)
+        window.delegate = self
+        let root = ShelfBackground()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        column.translatesAutoresizingMaskIntoConstraints = false
+        let separator = NSBox(); separator.boxType = .separator; separator.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(header); root.addSubview(separator); root.addSubview(column)
+        window.contentView = root
+        NSLayoutConstraint.activate([
+            header.topAnchor.constraint(equalTo: root.topAnchor, constant: 16), header.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18),
+            header.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -18),
+            separator.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12), separator.leadingAnchor.constraint(equalTo: root.leadingAnchor), separator.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            column.topAnchor.constraint(equalTo: separator.bottomAnchor), column.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: root.trailingAnchor), column.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        buildHeader()
+        model.observe(self) { [weak self] in self?.rebuild() }
+        rebuild()
+    }
+    func show() {
+        model.refresh()
+        OptionWindows.show(window)
+    }
+    func windowWillClose(_ notification: Notification) { onClose?() }
+
+    private func buildHeader() {
+        let photo = ShelfAvatarButton(employee: employee, size: 56, people: ShelfPeople(name: people.name, aliases: people.aliases, avatar: people.avatar, open: { _ in }))
+        let name = NSTextField(labelWithString: people.name(employee))
+        name.font = .systemFont(ofSize: 20, weight: .bold); name.textColor = .labelColor
+        var labels: [NSView] = [name]
+        let aliases = people.aliases(employee)
+        if !aliases.isEmpty {
+            let nick = NSTextField(labelWithString: "별칭 · " + aliases.joined(separator: ", "))
+            nick.font = .systemFont(ofSize: 12); nick.textColor = .secondaryLabelColor
+            labels.append(nick)
+        }
+        let text = NSStackView(views: labels); text.orientation = .vertical; text.alignment = .leading; text.spacing = 3
+        let row = NSStackView(views: [photo, text]); row.orientation = .horizontal; row.alignment = .centerY; row.spacing = 14
+        row.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(row)
+        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: header.leadingAnchor), row.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor),
+                                     row.topAnchor.constraint(equalTo: header.topAnchor), row.bottomAnchor.constraint(equalTo: header.bottomAnchor)])
+    }
+
+    private func rebuild() {
+        if let message = model.message { column.replace(with: [ShelfColumn.note(message)]); return }
+        if model.state != .ready { column.replace(with: [ShelfColumn.note("불러오는 중이에요…")]); return }
+        guard model.knows(employee) else { column.replace(with: [ShelfColumn.note(ShelfModel.missingEmployee)]); return }
+        var views: [NSView] = [ShelfColumn.heading("들어갈 수 있는 창고 칸")]
+        let cells = model.cells(for: employee)
+        views += cells.isEmpty ? [ShelfColumn.note("들어갈 수 있는 칸이 없어요.")] : cells.map { ShelfRowView(withoutPeople($0), people: people) }
+        views.append(ShelfColumn.heading("펼칠 수 있는 가이드북"))
+        let books = model.guidebooks(for: employee)
+        views += books.isEmpty ? [ShelfColumn.note("펼칠 수 있는 가이드북이 없어요.")] : books.map { ShelfRowView(withoutPeople($0), people: people) }
+        views.append(ShelfColumn.heading("꺼낼 수 있는 도구"))
+        var tools: [NSView] = []
+        for section in model.tools(for: employee) {
+            if let title = section.title { tools.append(ShelfColumn.heading(title)) }
+            tools += section.rows.map { ShelfRowView(withoutPeople($0), people: people) }
+        }
+        views += tools.isEmpty ? [ShelfColumn.note("꺼낼 수 있는 도구가 없어요.")] : tools
+        views.append(ShelfColumn.note(ShelfModel.cardNote))
+        column.replace(with: views)
+    }
+    /// On a card the employee is the only person, so the row's photo strip is left out.
+    private func withoutPeople(_ row: ShelfRow) -> ShelfRow { var plain = row; plain.people = []; return plain }
+}
+
+/// The open cards, one window per employee: opening an open card brings it forward.
+@MainActor final class StaffCards {
+    private(set) var windows: [String: StaffCardWindow] = [:]
+    private let model: ShelfModel
+    private let people: () -> ShelfPeople
+    var appearance: () -> NSAppearance? = { nil }
+    var onClosed: () -> Void = {}
+    init(model: ShelfModel, people: @escaping () -> ShelfPeople) { self.model = model; self.people = people }
+    @discardableResult func show(_ employee: String) -> StaffCardWindow {
+        let card = windows[employee] ?? {
+            let made = StaffCardWindow(employee: employee, model: model, people: people())
+            made.onClose = { [weak self, weak made] in
+                guard let self, let made else { return }
+                self.model.stopObserving(made); self.windows[employee] = nil; self.onClosed()
+            }
+            windows[employee] = made
+            return made
+        }()
+        card.window.appearance = appearance()
+        card.show()
+        return card
+    }
+    var anyVisible: Bool { windows.values.contains { $0.window.isVisible } }
+}

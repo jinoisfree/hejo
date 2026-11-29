@@ -183,6 +183,11 @@ enum OutgoingFileProblem:Error,Equatable {
         guard let http = response as? HTTPURLResponse else { throw FileTransferFailure.unavailable }
         switch http.statusCode { case 200..<300: return; case 401: throw FileTransferFailure.unauthorized; case 413: throw FileTransferFailure.tooLarge; case 415: throw FileTransferFailure.invalidFile; default: throw FileTransferFailure.unavailable }
     }
+    /// The owner profile routes are newer than the gate in some installs; 404/405 there means "gate too old".
+    private func checkOwner(_ response: URLResponse) throws {
+        if let status=(response as? HTTPURLResponse)?.statusCode,status==404 || status==405 { throw OwnerProfileFailure.unsupported }
+        try check(response)
+    }
     func picture(_ path:String) async throws -> Data {
         guard let uri=URLComponents(string:path),uri.scheme==nil,uri.host==nil,uri.fragment==nil else { throw FileTransferFailure.invalidFile }
         let segments=uri.path.split(separator:"/").map(String.init)
@@ -203,7 +208,7 @@ enum OutgoingFileProblem:Error,Equatable {
         request.httpBody = try JSONSerialization.data(withJSONObject:["name": (name as Any?) ?? NSNull()])
         let (data, response) = try await session.data(for:request)
         if (response as? HTTPURLResponse)?.statusCode == 400 { throw OwnerProfileFailure.invalidName }
-        try check(response)
+        try checkOwner(response)
         struct Response: Decodable { let owner: OwnerProfile }
         return try JSONDecoder().decode(Response.self, from:data).owner
     }
@@ -215,7 +220,8 @@ enum OutgoingFileProblem:Error,Equatable {
         var request=try client.authorizedRequest(components:["v1","pictures",kind,id])
         request.httpMethod=data==nil ? "DELETE" : "PUT";request.httpBody=data
         request.setValue("image/png",forHTTPHeaderField:"Content-Type")
-        let (result,response)=try await session.data(for:request);try check(response)
+        let (result,response)=try await session.data(for:request)
+        if kind=="owner" {try checkOwner(response)} else {try check(response)}
         return try JSONDecoder().decode(PictureResponse.self, from:result)
     }
     nonisolated static func prepareUploads(_ urls:[URL]) throws ->[Int] {

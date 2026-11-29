@@ -21,7 +21,8 @@ struct OwnerProfile: Decodable, Equatable {
     }
 }
 
-enum OwnerProfileFailure: Error { case invalidName }
+/// `unsupported`: the server's door answered 404/405, so it does not know the owner profile yet.
+enum OwnerProfileFailure: Error { case invalidName, unsupported }
 
 struct Employee: Codable, Equatable, Identifiable {
     var id: String

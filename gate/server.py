@@ -16,6 +16,7 @@ from .connection_manager import Connections
 from .connections import ConnectionFailure
 from .deadlines import Deadlines
 from .files import MAX_FILE_BYTES, UnknownFile
+from .shelf import Shelf
 from .pictures import Pictures, MAX_PICTURE_BYTES, picture_address, valid_png
 from .journal import HejoJournalError
 from .history import HistorySession, HistoryError, encoded, PAGE_BYTES
@@ -75,7 +76,7 @@ class Connection:
     features: set = field(default_factory=set)
 
     history: object = None
-    deadline_waiters: set = field(default_factory=set)
+    command_waiters: set = field(default_factory=set)
 
     outgoing: deque = field(default_factory=deque)
     sender: object = None
@@ -135,6 +136,7 @@ class GateServer:
         self.local = None
         self.home = Path(get_hermes_home())
         self.deadlines = Deadlines(self.home)
+        self.shelf = Shelf(self.home)
         self.admin_connections = Connections(self.home, adapter.employees)
         runner = getattr(adapter, "_message_handler", None)
         runner = getattr(runner, "__self__", None)
@@ -178,6 +180,7 @@ class GateServer:
             await self.local.stop()
             self.local = None
         await self.deadlines.stop()
+        await self.shelf.stop()
         for task in self.tasks:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -194,6 +197,14 @@ class GateServer:
             await conn.send({'v': 1, 'type': 'deadlines_status', 'ref': ref, **result})
         except (ConnectionError, RuntimeError, TimeoutError):
             log.warning('deadlines_failed reason=connection_closed')
+
+    async def send_shelf(self, conn, ref):
+        served = {e['id'] for e in self.adapter.employees()} | {'default'}
+        try:
+            result = await self.shelf.read(served)
+            await conn.send({'v': 1, 'type': 'shelf_status', 'ref': ref, **result})
+        except (ConnectionError, RuntimeError, TimeoutError):
+            log.warning('shelf_failed reason=connection_closed')
 
     async def send_deadline_close(self, conn, frame):
         employees = {e['id'] for e in self.adapter.employees()} | {'default'}
@@ -757,13 +768,17 @@ class GateServer:
                         await conn.send(self.roster_frame(frame["id"], owner.profile(self.home)))
                     elif frame['type'] == 'deadlines':
                         waiter = asyncio.create_task(self.send_deadlines(conn, frame['id']))
-                        conn.deadline_waiters.add(waiter)
-                        waiter.add_done_callback(conn.deadline_waiters.discard)
+                        conn.command_waiters.add(waiter)
+                        waiter.add_done_callback(conn.command_waiters.discard)
+                    elif frame['type'] == 'shelf':
+                        waiter = asyncio.create_task(self.send_shelf(conn, frame['id']))
+                        conn.command_waiters.add(waiter)
+                        waiter.add_done_callback(conn.command_waiters.discard)
                     elif frame['type'] == 'deadline_close':
                         # The close itself is shielded inside Deadlines: dropping this waiter never stops it.
                         waiter = asyncio.create_task(self.send_deadline_close(conn, frame))
-                        conn.deadline_waiters.add(waiter)
-                        waiter.add_done_callback(conn.deadline_waiters.discard)
+                        conn.command_waiters.add(waiter)
+                        waiter.add_done_callback(conn.command_waiters.discard)
                     elif frame['type'] in {'connections','connection_action'}:
                         try:
                             if frame['type']=='connections':
@@ -812,9 +827,9 @@ class GateServer:
             if conn:
                 self.connections.discard(conn)
                 self.admin_connections.disconnected(conn.device_id)
-                for waiter in tuple(conn.deadline_waiters):
+                for waiter in tuple(conn.command_waiters):
                     waiter.cancel()
-                await asyncio.gather(*conn.deadline_waiters, return_exceptions=True)
+                await asyncio.gather(*conn.command_waiters, return_exceptions=True)
                 if conn.sender is not None and not conn.sender.done():
                     conn.sender.cancel()
                     await asyncio.gather(conn.sender, return_exceptions=True)
