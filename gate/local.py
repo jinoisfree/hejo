@@ -164,7 +164,7 @@ class LocalIngress:
             thread = data.get('thread') or str(uuid.uuid4())
             meta = {'hermes_profile': data['employee'], 'thread_id': thread,
                     '_hejo_local': {'source': 'local', **({'client_id': key} if key is not None else {})}}
-            for field in ('buttons', 'checklist', 'reply_state'):
+            for field in ('buttons', 'checklist', 'reply_state', 'button_policy_version'):
                 if field in data:
                     meta['hejo_' + field] = data[field]
             if 'checklist' in data:
@@ -217,8 +217,9 @@ class LocalIngress:
             a = self.adapter
             row = self.authored(request.match_info['msg_id'], data['employee'])
             chat = self.scope(data['employee'], row.get('room'), row['thread'])
-            if 'text' in data or 'buttons' in data:
-                meta = {'hejo_buttons': data['buttons']} if 'buttons' in data else None
+            if any(field in data for field in ('text', 'buttons', 'button_policy_version')):
+                meta = {'_hejo_local': True, **{'hejo_' + field: data[field]
+                        for field in ('buttons', 'button_policy_version') if field in data}}
                 self.checked(await a.edit_message(chat, row['msg_id'], data.get('text', row['text']), finalize=True, metadata=meta))
             if 'reply_state' in data:
                 await a.set_reply_state(row['msg_id'], data['reply_state'])

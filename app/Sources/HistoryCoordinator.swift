@@ -391,7 +391,8 @@ import Foundation
     func inputsChanged() {
         guard client.store.historyMode, client.isConnected, let current = client.historySession else { return }
         do {
-            var fields = try model.historyContext(generation:0)
+            model.memberState.scheduleSend()
+            var fields = try model.historyContext(generation:0,deferReady:model.memberState.canDefer)
             fields.removeValue(forKey:"now")
             let encoded = try JSONSerialization.data(withJSONObject:fields,options:.sortedKeys)
             let newSession = current != session
@@ -525,7 +526,7 @@ import Foundation
         if !contextDirty, let current = model.history.context { return current }
         generation += 1
         let currentGeneration = generation, version = contextVersion
-        let token = try await client.history.context(model.historyContext(generation:currentGeneration))
+        let token = try await client.history.context(model.historyContext(generation:currentGeneration,deferReady:model.memberState.canDefer))
         try check(run)
         model.history.beginContext(token,generation:currentGeneration); contextDirty = version != contextVersion
         return token
@@ -644,6 +645,21 @@ import Foundation
                 let page = try await query("receipt",scope:room,context:context,run:run,fields:["target":Array(ids[start..<min(start+50,ids.count)])])
                 onReceipts?(page["items"] as! [[String:Any]])
             }
+        }
+        if model.memberState.canDefer {
+            let deferred = model.memberState.items.compactMap { key, entry in
+                MemberState.isDefer(key) && entry.v == "1" ? String(key.dropFirst("defer:".count)) : nil
+            }.sorted()
+            var settled: [String:String?] = [:]
+            for start in stride(from: 0, to: deferred.count, by: 50) {
+                let targets = Array(deferred[start..<min(start + 50, deferred.count)])
+                let page = try await query("message_state", scope:"home", context:context, run:run, fields:["target":targets])
+                for row in page["items"] as! [[String:Any]] where row["finalDecision"] as? Bool == true {
+                    if let id = row["id"] as? String, targets.contains(id) { settled.updateValue(nil, forKey:"defer:" + id) }
+                }
+            }
+            let newest = settled.keys.compactMap { model.memberState.items[$0]?.at }.max() ?? 0
+            try model.memberState.set(settled, at:max(Date().timeIntervalSince1970, newest.nextUp))
         }
         model.history.refreshing = dirty || contextDirty
         if model.visible && (model.memberState.account.isEmpty || model.memberState.hasFetched) {

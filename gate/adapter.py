@@ -1,5 +1,6 @@
 """Hermes adapter: routes normalized events and commits outbound frames before delivery."""
 import asyncio
+import hashlib
 from datetime import datetime, timedelta, timezone
 from weakref import WeakValueDictionary
 from dataclasses import replace
@@ -31,6 +32,7 @@ _primary = None
 # default profile. No process-global current employee or second message store.
 _delivery_scope = ContextVar("hejo_delivery_scope", default=None)
 _reply_task = ContextVar("hejo_reply_task", default=None)
+_project_delivery = ContextVar("hejo_project_delivery", default=None)
 REPLY_STATES = {"asked", "answered", "closed"}
 
 
@@ -101,6 +103,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return SendResult(success=False, error="hejo_primary_unavailable")
         if method in {"owner_message", "employee_message", "latest_employee_message"}:
             return await getattr(target, method)(self._owner_profile, chat_id, *args)
+        delivery = _project_delivery.get()
+        if delivery and delivery["target"] == self._owner_profile and chat_id == delivery["chat"]:
+            if method in {"send", "send_typing", "stop_typing"}:
+                return await getattr(target, method)(chat_id, *args, metadata={
+                    **(metadata or {}), "thread_id": delivery["thread"],
+                    "hermes_profile": self._owner_profile if chat_id.startswith("room:") else chat_id,
+                }, **kwargs)
+            return SendResult(success=False, error="project_transport_unsupported")
         if method == "edit_message":
             if target.journal.room_id({"type":"edit","msg_id":args[0]}) in target.journal.deleted_rooms:
                 log.warning("room_deleted_drop")
@@ -332,6 +342,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             mappings[button_id] = {**context, **entry, "button_id": button_id}
         return reply_rules.styled(buttons), {"buttons": mappings} if mappings else None
 
+    def _button_policy_metadata(self, metadata, internal):
+        version = (metadata or {}).get("hejo_button_policy_version")
+        if version is None:
+            return internal
+        if type(version) is not int or version != reply_rules.EXPLICIT_BUTTONS_VERSION:
+            raise ValueError("invalid_frame")
+        return {**(internal or {}), "button_policy_version": version}
+
     def _sending_employee(self, chat_id, metadata):
         return (metadata or {}).get("hermes_profile") or (
             (getattr(self, "_owner_profile", None) or "default") if chat_id.startswith("room:") else chat_id)
@@ -348,6 +366,11 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return SendResult(success=False, error="room_not_found")
         if not metadata.get("hejo_buttons"):
             content = native_buttons.plain_labels(content)
+        delivery = _project_delivery.get()
+        if delivery and chat_id == delivery["chat"] and not chat_id.startswith("room:") and not metadata.get("_project_prefixed"):
+            speaker = next((e["name"] for e in self.employees() if e["id"] == delivery["target"]), delivery["target"])
+            content = f"{speaker} · 인계 답변\n\n{content}"
+            metadata = {**metadata, "_project_prefixed": True}
         chunks = split_text(content, LIMITS["text_bytes"])
         employee = self._sending_employee(chat_id, metadata)
         if room and employee not in self.journal.rooms[room]['members']:
@@ -379,6 +402,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         context = dict(msg_id=msg_id, employee=employee, thread=thread, message_text=content, **({"room":room} if room else {}))
         try:
             buttons, internal = self._buttons(metadata, context)
+            internal = self._button_policy_metadata(metadata, internal)
+            if metadata.get("_project_referral"):
+                internal = {**(internal or {}), "project_referral": metadata["_project_referral"]}
             if metadata.get("_hejo_local"):
                 internal = {**(internal or {}), "local": metadata["_hejo_local"]}
             if metadata.get("_hejo_file_registration"):
@@ -410,6 +436,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return SendResult(success=False, error="message_not_found", error_kind="not_found")
         chunks = split_text(content, LIMITS["text_bytes"])
         if len(chunks) > 1 or message_id in self._stream_parts:
+            policy = self.journal.history.message(message_id) or {}
+            if reply_rules.explicit_buttons_only(policy):
+                metadata = {**(metadata or {}), "hejo_button_policy_version": reply_rules.EXPLICIT_BUTTONS_VERSION}
             return await self._edit_split(chat_id, message_id, previous, chunks, finalize, metadata or {})
         frame = {"type": "edit", "msg_id": message_id, "text": content, "final": finalize}
         if previous.get("room"):
@@ -428,6 +457,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 return SendResult(success=False, error=str(exc))
         elif reply_rules.has_native_buttons(previous):
             frame["buttons"] = []
+        try:
+            internal = self._button_policy_metadata(metadata, internal)
+        except ValueError as exc:
+            return SendResult(success=False, error=str(exc))
         async with self._edit_lock:
             self._pending_edits[message_id] = (frame, internal)
             if finalize:
@@ -481,7 +514,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                                                    for key, value in mappings.items()}}
                     if previous.get("room"):
                         frame["room"] = previous["room"]
-                    await self._record(frame, internal)
+                    await self._record(frame, self._button_policy_metadata(piece, internal))
                 for extra in parts[len(chunks):]:
                     await self._record({"type":"delete", "msg_id":extra})
                 del parts[len(chunks):]
@@ -571,11 +604,15 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         actual_chat = "room:" + room if room else message.get("employee")
         if not profile or chat_id != actual_chat:
             return None
+        delivery = _project_delivery.get()
+        carried = (delivery is not None and (profile, chat_id, thread_id, msg_id) ==
+                   (delivery["target"], delivery["chat"], delivery["thread"], delivery["message"]))
         if room:
             if (room not in self.journal.rooms or room in self.journal.deleted_rooms
-                    or profile not in message.get("_meta", {}).get("recipients", [])):
+                    or (profile not in message.get("_meta", {}).get("recipients", []) and
+                        not (carried and profile in self.journal.rooms[room]["members"]))):
                 return None
-        elif message.get("employee") != profile:
+        elif message.get("employee") != profile and not carried:
             return None
         return {"msg_id": message["msg_id"], "text": message["text"], "chat_id": actual_chat,
                 "thread_id": message["thread"], "answer_to": message.get("answer_to"), "ts": message["ts"]}
@@ -668,9 +705,73 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             pass
 
     def register_click_handler(self, kind, handler):
-        if kind != "reply" or not callable(handler):
+        if kind not in {"reply", "project_referral", "project_connection"} or not callable(handler):
             raise ValueError("invalid_click_handler")
         self._click_handlers[kind] = handler
+
+    def project_scope(self):
+        gate = _primary if self.forwarder else self
+        if not gate or not gate.server:
+            return None
+        return "hejo:" + hashlib.sha256(str(gate.server.home.resolve()).encode()).hexdigest()
+
+    def project_recipient(self, source, target):
+        if self.forwarder:
+            return _primary is not None and _primary.project_recipient(source, target)
+        if (not self.is_connected or source.get("scope_id") != self.project_scope() or
+                not self._is_sender_authorized("owner", "dm", source["chat_id"], thread_id=source["thread_id"]) or
+                target not in {employee["id"] for employee in self.employees()}):
+            return False
+        chat = source["chat_id"]
+        if not chat.startswith("room:"):
+            return True
+        room = self.journal.rooms.get(chat[5:])
+        return bool(room and chat[5:] not in self.journal.deleted_rooms and target in room["members"])
+
+    def project_connection_question(self, identifier, profile):
+        row = self.journal.message(identifier)
+        if not row or row.get("role") != "employee" or row.get("employee") != profile:
+            return None
+        pending = self.journal.history.resolve(identifier, include_policy=True)
+        proposal = row.get("_meta", {}).get("project_referral")
+        if not pending or pending.get("answer") or not reply_rules.defer_decision(pending):
+            return None
+        if proposal and not self.project_recipient(proposal["source"], profile):
+            return None
+        return proposal, row
+
+    async def recheck_project_connection(self, identifier, profile):
+        question = self.project_connection_question(identifier, profile)
+        handler = self._click_handlers.get("project_connection")
+        if not question or not question[0] or not handler:
+            return {"status":"unavailable", "notice":"원 요청을 다시 열어 연결과 결정 상태를 확인해 주세요."}
+        return await handler(*question, profile)
+
+    async def deliver_project(self, source, target, delivery_id):
+        if self.forwarder:
+            return await _primary.deliver_project(source, target, delivery_id)
+        if not self.project_recipient(source, target):
+            raise ValueError("recipient_unavailable")
+        chat, thread, msg = source["chat_id"], source["thread_id"], source["message_id"]
+        original = await self.owner_message(source["profile"], chat, thread, msg)
+        row = self.journal.message(msg)
+        if not original or not row or row["files"] or original.get("answer_to"):
+            raise ValueError("original_unavailable")
+        transport = self.build_source(chat, user_id="owner", thread_id=thread, message_id=msg,
+                                      scope_id=self.project_scope())
+        transport.profile = target
+        if self._source_session_key(transport) in self._active_sessions:
+            raise ValueError("recipient_busy")
+        event = MessageEvent(text=original["text"], source=transport, user_id="owner", message_id=msg,
+            allow_gateway_control=False, raw_message={"text": original["text"]},
+            metadata={"project_continuation": True, "project_delivery": delivery_id})
+        token = _project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
+        scope = _delivery_scope.set((target, chat, thread))
+        try:
+            await self.handle_message(event)
+        finally:
+            _delivery_scope.reset(scope)
+            _project_delivery.reset(token)
 
     def _question_lock(self, identifier):
         return self._question_locks.setdefault(identifier, asyncio.Lock())
@@ -708,16 +809,17 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         identifier = frame["msg_id"]
         async with self._reply_errors(frame, conn), self._question_lock(identifier):
             original = self.journal.message(identifier)
-            projected = self.journal.history.resolve(identifier)
+            projected = self.journal.history.resolve(identifier, include_policy=True)
             if not original or not projected or "answer" not in projected:
                 return await self.server.error("button_expired", frame.get("id"), conn)
             if error := self._question_error(original, conn):
                 return await self.server.error(error, frame.get("id"), conn)
             button_id = frame["button_id"]
             button = next((b for b in projected["buttons"] if b["id"] == button_id), None)
-            if button_id == "std:comment":
+            if button_id == "std:comment" and not reply_rules.explicit_buttons_only(projected):
                 button = reply_rules.standard()[2]
-            if not button:
+            if not button or (reply_rules.defer_decision(projected) and (
+                    not getattr(conn, "defer_ready", False) or button["role"] == "confirm")):
                 return await self.server.error("button_expired", frame.get("id"), conn)
             text = button["label"]
             if button["role"] == "comment":
@@ -729,8 +831,20 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 return await self.server.error("invalid_text", frame.get("id"), conn)
             if projected["answer"] and not button["repeat"]:
                 return await self.server.error("button_expired", frame.get("id"), conn)
+            proposal = original.get("_meta", {}).get("project_referral")
+            referral_decision = proposal and button["role"] in {"approve", "reject"}
+            if referral_decision:
+                handler = self._click_handlers.get("project_referral")
+                if source is not None or not handler or not getattr(conn, "defer_ready", False):
+                    raise FrameError("button_expired")
+                outcome = await handler(proposal, original, button["role"])
+                if outcome != "accepted":
+                    await self.send("room:" + original["room"] if original.get("room") else original["employee"],
+                                    outcome, metadata={"hermes_profile":original["employee"],
+                                    "thread_id":original["thread"], "hejo_button_policy_version":1})
+                    raise FrameError("dispatch_failed")
             now = self._reply_clock()
-            until = (now + timedelta(seconds=reply_rules.UNDO_GRACE_SECONDS)).isoformat()
+            until = (now if referral_decision else now + timedelta(seconds=reply_rules.UNDO_GRACE_SECONDS)).isoformat()
             undo = dict(until=until, button_id=button_id, kind=button["kind"], label=button["label"])
             if source is not None:
                 undo["source"] = source
@@ -740,7 +854,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 thread=original["thread"], role="owner", text=text, files=[], buttons=[], reply_state=None,
                 client_msg_id=str(uuid.uuid4()), ts=now.isoformat(), answer_to=identifier, undo_until=until, **room),
                 {"undo":undo, **({"recipients":[original["employee"]]} if room else {})})
-            await self._deliver_answer(original, answer, undo, conn, retry=False, prior_context=prior_context)
+            if referral_decision:
+                await self._record(dict(type="state", msg_id=answer["msg_id"], **room),
+                                   {"delivered": self._reply_clock().isoformat()})
+                await conn.send(dict(v=1, type="click_ack", msg_id=identifier, button_id=button_id,
+                    answer_id=answer["msg_id"], undo_seconds=0, undo_until=until))
+            else:
+                await self._deliver_answer(original, answer, undo, conn, retry=False, prior_context=prior_context)
 
     async def _deliver_answer(self, question, answer, undo, conn, *, retry, prior_context=None):
         room = {"room": question["room"]} if question.get("room") else {}
@@ -748,6 +868,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if undo["kind"] == "reply":
             click = dict(msg_id=identifier, button_id=undo["button_id"], label=undo["label"],
                          employee=question["employee"], thread=question["thread"], message_text=question["text"], **room)
+            policy = self.journal.history.message(identifier) or {}
+            if reply_rules.defer_decision(policy):
+                click["defer_decision"] = True
             handler = self._click_handlers.get("reply")
             if not handler or not await handler(click):
                 metadata = dict(label=undo["label"], message_id=identifier, message_text=question["text"])
@@ -809,6 +932,11 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if not answer.get("answer_to"):
                 raise FrameError("already_sent" if frame["type"] == "redeliver" else "retract_expired")
             question = self.journal.message(answer["answer_to"])
+            if question and question.get("_meta", {}).get("project_referral"):
+                raise FrameError("already_sent" if frame["type"] == "redeliver" else "retract_expired")
+            policy = self.journal.history.message(answer["answer_to"]) or {}
+            if reply_rules.defer_decision(policy) and not getattr(conn, "defer_ready", False):
+                raise FrameError("retract_expired")
             undo = self.journal.history.undo(identifier)
             if frame["type"] == "redeliver":
                 if not undo or undo.get("delivered"):
@@ -912,7 +1040,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
         async def deliver(target):
             source = self.build_source(chat_id="room:"+room_id if room else employee, chat_type="dm",
-                                       user_id="owner", thread_id=thread, message_id=msg_id, **source_name)
+                                       user_id="owner", thread_id=thread, message_id=msg_id,
+                                       scope_id=self.project_scope(), **source_name)
             source.profile = target
             text = with_context(contexts.get(target, ""), frame["text"], "방 대화 — 받기 전 글") if room else frame["text"]
             text = with_context(branch, text, "이전 스레드 대화")

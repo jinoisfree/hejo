@@ -10,7 +10,7 @@ from collections import deque
 from pathlib import Path
 from aiohttp import web, WSMsgType
 from jsonschema import Draft202012Validator
-from . import owner
+from . import owner, reply_rules
 from .auth import AuthRejected
 from .connection_manager import Connections
 from .connections import ConnectionFailure
@@ -76,6 +76,10 @@ class Connection:
     features: set = field(default_factory=set)
 
     history: object = None
+
+    @property
+    def defer_ready(self):
+        return bool(self.history and self.history.defer_ready and reply_rules.HISTORY_DEFER in self.features)
     command_waiters: set = field(default_factory=set)
 
     outgoing: deque = field(default_factory=deque)
@@ -137,7 +141,7 @@ class GateServer:
         self.home = Path(get_hermes_home())
         self.deadlines = Deadlines(self.home)
         self.shelf = Shelf(self.home)
-        self.admin_connections = Connections(self.home, adapter.employees)
+        self.admin_connections = Connections(self.home, adapter.employees, project=adapter)
         runner = getattr(adapter, "_message_handler", None)
         runner = getattr(runner, "__self__", None)
         self.pictures = Pictures(self.home, getattr(getattr(runner, "config", None), "multiplex_profiles", True))
@@ -232,7 +236,7 @@ class GateServer:
         if not history_search_available():
             return web.json_response({'code': 'unavailable', 'request': None, 'retryable': True}, status=503)
         return web.json_response({'version': 1, 'mode': 'history-v1', 'limits': HISTORY_SCHEMA['x-limits']},
-                                 headers={'Cache-Control': 'no-store'})
+                                 headers={'Cache-Control': 'no-store', 'X-Hejo-History-Defer': reply_rules.HISTORY_DEFER})
 
     async def history_request(self, request):
         ref = None
@@ -265,6 +269,8 @@ class GateServer:
             session = conn.history
             rooms = {e['id'] for e in self.adapter.employees()} | set(self.adapter.journal.rooms)
             if kind == 'context':
+                if document.get('deferReady') and reply_rules.HISTORY_DEFER not in conn.features:
+                    raise HistoryError('invalid_query')
                 context = session.set_context(document, rooms)
                 result = {'context': context.token, 'generation': document['generation'],
                           'memberRevision': document['memberRevision']}
@@ -341,6 +347,11 @@ class GateServer:
                              'read': item['revision'] <= max(context.read('read:'+key[0]),
                                                             context.read('thread:'+key[0]+'/'+key[1])),
                              'eligible': item['role'] == 'employee' and not thinking(item['text'])}
+                if session.defer_ready and context.defer_ready and state['status'] == 'present':
+                    projected = session.index.resolve(identifier, include_policy=True)
+                    if projected and reply_rules.defer_decision(projected):
+                        answer = projected.get('answer')
+                        state['finalDecision'] = bool(answer and answer.get('role') in ('approve', 'reject'))
                 result['items'].append(state)
             return result
         if kind in ('receipt', 'resolve'):
@@ -353,7 +364,7 @@ class GateServer:
                     if 'key' in item and item['key']['room'] not in allowed:
                         item = {'client_msg_id': identifier, 'status': 'not_found'}
                 else:
-                    item = session.index.resolve(identifier)
+                    item = session.index.present(identifier, defer_ready=session.defer_ready and context.defer_ready)
                     key = session.index._keys.get(identifier)
                     if key is not None and key[0] not in allowed:
                         item = None
@@ -614,16 +625,20 @@ class GateServer:
         if room and "rooms" not in conn.features:
             return {"v": 1, "type": "delete", "seq": frame["seq"], "msg_id": frame.get("msg_id", "room:" + room)}
         public = self.adapter.journal.replay(frame)
-        if public.get("type") == "message" and public.get("role") == "employee":
-            from .history_queries import question_buttons
-            public["buttons"] = question_buttons(public)
-        elif public.get("type") in ("edit", "state"):
-            from . import reply_rules
-            defaults = self.adapter.journal.history.default_button_change(public["seq"])
-            if defaults is not None:
-                public["buttons"] = reply_rules.standard() if defaults else []
+        if public["type"] in ("message", "edit", "state"):
+            projected = self.adapter.journal.history.button_change(public["seq"])
+            if projected is not None:
+                public["buttons"] = projected
+            elif public["type"] == "message" and public.get("role") == "employee":
+                from .history_queries import question_buttons
+                public["buttons"] = question_buttons(public)
             elif "buttons" in public:
+                from . import reply_rules
                 public["buttons"] = reply_rules.styled(public["buttons"])
+        if (public["type"] in ("message", "edit", "state")
+                and public["seq"] in self.adapter.journal.history.defer_frames
+                and not getattr(conn, "defer_ready", False)):
+            public["buttons"] = []
         return public
 
     async def sync(self, conn, since, ref):

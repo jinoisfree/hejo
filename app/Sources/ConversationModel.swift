@@ -69,6 +69,7 @@ struct MessageButton: Codable, Equatable, Identifiable {
     var style: String
     var acceptsComment: Bool {role=="comment" || role==nil && label=="의견"}
     var role: String?, icon: String?, primary: Bool?, accent: String?, `repeat`: Bool?
+    var deferOnly: Bool { id.hasPrefix("defer:") }
 }
 struct QuestionAnswer: Codable, Equatable {
     var answerID: String, label: String?, role: String, result: String?, text: String?, at: String?
@@ -489,17 +490,20 @@ struct ConversationThread: Identifiable {
         }
     }
     /// Context input is a view of existing member state, never another member-state store.
-    func historyContext(generation: Int) throws -> [String:Any] {
+    func historyContext(generation: Int, deferReady: Bool = false) throws -> [String:Any] {
         let values = memberState.items.filter { key, _ in
             ["read:","thread:","bell:","confirm:","check:"].contains(where:key.hasPrefix)
+                || (deferReady && MemberState.isDefer(key))
         }
         let items = try JSONSerialization.jsonObject(with:JSONEncoder().encode(values))
         let allowed = Set(rooms.map(\.id))
-        return ["generation":generation,"memberRevision":memberState.document.rev,
+        var context: [String:Any] = ["generation":generation,"memberRevision":memberState.document.rev,
                 "ready":memberState.account.isEmpty || memberState.hasFetched,"items":items,
                 "home":homeScope.filter{allowed.contains($0)},"hidden":hidden.intersection(allowed).sorted(),
                 "names":Dictionary(uniqueKeysWithValues:rooms.map{($0.id,name($0.id))}),
                 "now":noticeClock().timeIntervalSince1970,"locale":Locale.current.identifier]
+        if deferReady { context["deferReady"] = true }
+        return context
     }
     func beginHistorySession(through: Int) {
         let intent = history.readIntent

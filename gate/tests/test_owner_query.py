@@ -73,7 +73,8 @@ async def test_receive_exposes_same_message_id_in_real_gateway_context(gate, cli
     tokens=GatewayRunner._set_session_env(host,context)
     try:
         assert get_session_env('HERMES_SESSION_MESSAGE_ID')==row['msg_id']==runner.events[0].message_id
-        assert get_session_env('HERMES_SESSION_SCOPE_ID')==''
+        assert get_session_env('HERMES_SESSION_SCOPE_ID') == source.scope_id == gate.project_scope()
+        assert source.scope_id.startswith('hejo:')
         assert get_session_env('HERMES_SESSION_THREAD_ID')==thread
     finally:
         clear_session_vars(tokens)

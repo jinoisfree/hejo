@@ -34,13 +34,16 @@
         "ready": {
           "type": "boolean"
         },
+        "deferReady": {
+          "type": "boolean"
+        },
         "items": {
           "type": "object",
           "propertyNames": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^(read:|thread:|bell:|confirm:|check:)[^\\n]+$"
+            "pattern": "^(read:|thread:|bell:|confirm:|check:|defer:)[^\\n]+$"
           },
           "additionalProperties": {
             "type": "object",
@@ -1274,6 +1277,9 @@
           "type": "boolean"
         },
         "eligible": {
+          "type": "boolean"
+        },
+        "finalDecision": {
           "type": "boolean"
         }
       },

@@ -11,9 +11,9 @@
 | 시험 | AC | 입력·절차 | 기대값 | 기준본 기대 |
 |---|---|---|---|---|
 | AT-TIDY-01 | 01.AC-01 | `git merge-base --is-ancestor <원격 tip> <통합>`, `--is-ancestor a6d5e9a <통합>`, `--is-ancestor 1ca2cbb <통합>` | 셋 다 종료 0 | — |
-| AT-TIDY-02 | 01.AC-02 | 통합 트리에서 실행: DISCORD-SECTIONS 6판 시험, TELEGRAM-REMOVE 5판 시험(AT-HTR-04 통합 비교 포함), OWNER-PROFILE 시험, ALERT-SEEN 시험(`test_history_queries.py`, `history_transport_app.py`), 런타임 Python `scripts/scan_private.py`, `bash app/scripts/build.sh` | 각각 종료 0 | — |
-| AT-TIDY-02a | 01.AC-01a | 규격 JSON 의미 비교 세 번. T0 = 시작 원격 tip, M1 = 병합 1 커밋, M2 = 최종 커밋. ① `T0:schemas/hejo-wire-v1.json` 대 `M1:` ② `M1:` 대 `M2:` ③ `T0:` 대 `M2:`. 최종 트리에서 AT-HTR-04 상시 검사와 AT-DK-22 6판 (a)(b)(c)도 실행 | ① 차이 = `$defs.discord_layout` 추가 + `clientFrame.oneOf`·루트 `oneOf`에 `#/$defs/discord_layout` 각 1개 추가, 그 외 0 ② M2 = M1에서 `$defs`의 `telegram*` 6종과 그 `$ref` 항목만 뺀 값 ③ 차이 = ①의 추가 + ②의 제거, 그 외 0. AT-SM-02 해시 = sha256(M2 규격). 상시 검사 종료 0 | — |
-| AT-TIDY-03 | 01.AC-03 | 원격 tip 기준선과 통합에서 전체 pytest JUnit·`bash scripts/test.sh` | 새 실패·오류 0. 노드 증감은 TELEGRAM-REMOVE AT-HTR-32의 허용 목록과 DISCORD-SECTIONS 신규 노드만 | 기준선 실패 목록 기록 |
+| AT-TIDY-02 | 01.AC-02 | 통합 트리에서 실행: DISCORD-SECTIONS 6판 시험, HEJO-TELEGRAM-REMOVE 5판 시험(AT-HTR-04 통합 비교 포함), OWNER-PROFILE 시험, ALERT-SEEN 시험(`test_history_queries.py`, `history_transport_app.py`), 런타임 Python `scripts/scan_private.py`, `bash app/scripts/build.sh` | 각각 종료 0 | — |
+| AT-TIDY-02a | 01.AC-01a | 규격 JSON 의미 비교 세 번. T0 = 시작 원격 tip, M1 = 병합 1 커밋, M2 = 최종 커밋. ① `T0:schemas/hejo-wire-v1.json` 대 `M1:` ② `M1:` 대 `M2:` ③ `T0:` 대 `M2:`. 최종 트리에서 AT-HTR-04 상시 검사와 AT-DK-22 6판 (a)(b)(c)도 실행 | ① 차이 = `$defs.discord_layout` 추가 + `clientFrame.oneOf`·루트 `oneOf`에 `#/$defs/discord_layout` 각 1개 추가, 그 외 0 ② M2 = M1에서 `$defs`의 AT-HTR-04에 열거한 플랫폼 정의 6종과 그 `$ref` 항목만 뺀 값 ③ 차이 = ①의 추가 + ②의 제거, 그 외 0. AT-SM-02 해시 = sha256(M2 규격). 상시 검사 종료 0 | — |
+| AT-TIDY-03 | 01.AC-03 | 원격 tip 기준선과 통합에서 전체 pytest JUnit·`bash scripts/test.sh` | 새 실패·오류 0. 노드 증감은 HEJO-TELEGRAM-REMOVE AT-HTR-32의 허용 목록과 DISCORD-SECTIONS 신규 노드만 | 기준선 실패 목록 기록 |
 | AT-TIDY-04 | 02.AC-01·02 | 임시 폴더 A에 자기(빌드 10)와 같은 ID 사본 빌드 9·10·11을 만든다(최소 `Contents/Info.plist`). 정리 실행 | 휴지통 처리기 호출 = 빌드 9 사본 1건. 나머지와 자기는 그대로 | 재현(기능 없음) |
 | AT-TIDY-04b | 02.AC-01b | 임시 폴더 A(시스템 폴더 역할)·B(사용자 폴더 역할)를 정리 대상 목록으로 주입. A·B에 각각 같은 ID 빌드 9 사본. (i) 자기(빌드 10)를 A에 둠 (ii) 자기를 B에 둠 | (i)(ii) 각각 처리기 호출 = A의 사본 1건 + B의 사본 1건, 정확히 2건. 자기는 그대로 | 재현 |
 | AT-TIDY-05 | 02.AC-03 | 폴더 A에 다른 ID 빌드 1, Info.plist 없는 `x.app`, `CFBundleVersion`="abc"인 같은 ID 사본 | 처리기 호출 0건 | 재현 |

@@ -456,6 +456,7 @@ struct ConversationFailedSend: Identifiable {
         if isUpdating { changePending = true } else { historyChangePending = false; onChange?() }
     }
     var onConnectionsFrame: (([String:Any])->Void)?
+    var onConnectionOpinion: ((String, String, ConversationKey) -> Bool)?
     var onRevealThread: ((ConversationKey, Bool) -> Void)?
     @discardableResult private func revealThread(_ key: ConversationKey, direct: Bool = false) -> Bool {
         guard !paused || !client.store.historyMode, let onRevealThread else { return false }
@@ -612,6 +613,12 @@ struct ConversationFailedSend: Identifiable {
         }
         model.memberState.onFailure = { [weak self] failed in
             self?.stateFailure = failed ? IslandFailure(message: "화면 상태를 맞추지 못했어요", firstWords: "") : nil
+        }
+        model.memberState.deferTransportAllowed = { [weak client] in
+            client?.isConnected == true && client?.historyDeferSupported == true
+        }
+        model.memberState.onDeferFailure = { [weak self] in
+            self?.notice = "보류를 저장하지 못했어요. 이 요청에서 결정을 다시 선택할 수 있어요."
         }
         model.memberState.onUnpinned = { [weak self] count in self?.notice = "고정 자리 5개를 넘어 \(count)개의 고정을 풀었어요." }
         client.discord.onChange = { [weak self] in self?.notifyChange() }
@@ -1007,11 +1014,43 @@ struct ConversationFailedSend: Identifiable {
     func clearBranch() {branchTarget=nil;replyChanged()}
     func click(_ button: MessageButton, messageID:String,key:ConversationKey,buttons:[MessageButton],text:String?=nil,batch:Bool=false) async {
         guard buttons.contains(button) || (button.id=="std:comment" && text != nil) else { return }
+        if button.deferOnly {
+            do { try model.memberState.set(["defer:" + messageID: "1"]) }
+            catch { model.memberState.onDeferFailure?() }
+            return
+        }
+        if button.id == "std:confirm", !client.historyDeferSupported, model.memberState.hasFetched,
+           let message = model.messages[messageID] {
+            model.confirm(message)
+            return
+        }
         if button.acceptsComment && text==nil {
             if !revealThread(key,direct:true) {model.select(key)}
             editingComments[messageID]=button;replyChanged();return
         }
+        if button.acceptsComment, let text, buttons.contains(where: \.deferOnly),
+           text.filter({ !$0.isWhitespace }) == "이직원에게도구를연결해줘" {
+            guard canSend, let message = model.messages[messageID], message.key == key,
+                  message.role == "employee", message.buttons.contains(button),
+                  message.buttons.contains(where: \.deferOnly),
+                  currentAnswer(messageID, history:message.answer, revision:message.latestSeq) == nil,
+                  model.employees.contains(where: { $0.id == message.speaker }) else {
+                notice = "이 요청을 다시 열어 직원과 결정 상태를 확인해 주세요."
+                return
+            }
+            commentDrafts[messageID] = text
+            if onConnectionOpinion?(message.speaker, messageID, key) != true {
+                notice = "열려 있는 연결 작업을 마친 뒤 다시 연결해 주세요."
+            }
+            return
+        }
         await requestReply("click",question:messageID,key:key,button:button,text:text,batch:batch)
+    }
+    func resumeConnectionDecision(_ id: String, key: ConversationKey, notice: String) {
+        self.notice = notice
+        if let message = model.messages[id], message.key != key { return }
+        if !revealThread(key,direct:true) { model.select(key) }
+        replyChanged()
     }
     func requestReply(_ kind:String,question:String,key:ConversationKey,button:MessageButton?=nil,text:String?=nil,answerID:String?=nil,batch:Bool=false) async {
         batchFailures[question]=nil

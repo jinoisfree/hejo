@@ -28,6 +28,22 @@ def has_native_buttons(message):
     return any(button.get("kind") in ("approval", "clarify", "slash") for button in message.get("buttons") or ())
 
 
+EXPLICIT_BUTTONS_VERSION = 1
+HISTORY_DEFER = "history-defer-v1"
+
+
+def explicit_buttons_only(post):
+    return post.get("button_policy_version") == EXPLICIT_BUTTONS_VERSION
+
+
+def defer_decision(post):
+    if "defer_decision" in post:
+        return post["defer_decision"]
+    return (explicit_buttons_only(post)
+            and tuple(b.get("label") for b in post.get("buttons") or ()) == STANDARD
+            and all(b.get("kind") == "reply" for b in post["buttons"]))
+
+
 def word(label):
     if label.startswith(":") and ":" in label[1:]:
         return label.split(":", 2)[2].strip()

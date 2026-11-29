@@ -167,8 +167,13 @@ class TeamKit:
         elif verb in {'reconnect_start','reconnect_status'} and valid_connection_name(connection):
             args=['reconnect',verb.split('_',1)[1],'--account',connection,'--json'];seconds=30
         elif verb=='apps':args=['apps','--json'];seconds=30
-        elif verb in {'account_connect','account_disconnect','account_undo'} and valid_connection_name(connection):
+        elif verb in {'account_connect','account_disconnect','account_undo','account_status','account_cancel'} and valid_connection_name(connection):
             args=['account',verb.split('_',1)[1],'--profile',profile,'--connection',connection,'--json'];seconds=30
+            if verb in {'account_status','account_cancel'}:
+                session = (options or {}).get('session')
+                if not valid_connection_name(session):
+                    raise ConnectionFailure('invalid_action')
+                args.extend(['--session', session])
         elif verb in {'app_connect','app_disconnect','app_undo'}:
             args=['app',verb.split('_',1)[1],'--profile',profile,'--app',connection,'--json'];seconds=180
             options=options or {}

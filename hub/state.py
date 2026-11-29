@@ -12,6 +12,10 @@ import uuid
 from .store import Rejected
 
 MAX_BYTES = 1024 * 1024
+DEFER_PREFIX = "defer:"
+DEFER_HEADER = "X-Hejo-State-Defer"
+MAX_DEFER_BYTES = MAX_BYTES // 4
+MAX_DEFER_ITEMS = 2000
 MAX_VALUE_BYTES = 4096
 READ_PREFIXES = ("read:", "thread:")
 CAPS = {"thread:": 3000, "bell:": 1000, "remind:": 1000, "confirm:": 2000, "check:": 2000}
@@ -27,7 +31,7 @@ def read_value(entry):
     return int(entry["v"]) if entry and entry["v"] is not None else 0
 
 
-def validate(items):
+def validate(items, *, defer=False):
     if not isinstance(items, dict):
         raise Rejected("bad_state")
     for key, entry in items.items():
@@ -43,6 +47,11 @@ def validate(items):
                 or not valid_time
                 or not isinstance(device, str) or not 1 <= len(device.encode()) <= 200 or "\n" in device):
             raise Rejected("bad_state")
+        if key.startswith(DEFER_PREFIX):
+            if not defer:
+                raise Rejected("defer_unsupported")
+            if key == DEFER_PREFIX or value not in ("1", None):
+                raise Rejected("bad_state")
         if key.startswith(READ_PREFIXES + DECIMAL_PREFIXES) and value is not None:
             if not value.isascii() or not value.isdecimal() or len(value) > 16 or int(value) > 2 ** 53 - 1:
                 raise Rejected("bad_state")
@@ -97,8 +106,8 @@ class MemberStateStore:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
-    def patch(self, member, items):
-        validate(items)
+    def patch(self, member, items, *, defer=False):
+        validate(items, defer=defer)
         ceiling = time.time() + 300
         items = {key: {**entry, "at": min(entry["at"], ceiling)} for key, entry in items.items()}
         with self.locked(member) as path:
@@ -106,16 +115,25 @@ class MemberStateStore:
             merged = {key: {**entry, "at": min(entry["at"], ceiling)} for key, entry in doc["items"].items()}
             for key, entry in items.items():
                 if wins(key, entry, merged.get(key)):
-                    merged[key] = entry
+                    if key.startswith(DEFER_PREFIX) and entry["v"] is None:
+                        merged.pop(key, None)
+                    else:
+                        merged[key] = entry
             for prefix, keep in CAPS.items():
                 keys = [key for key in merged if key.startswith(prefix)]
                 def rank(key):
                     return read_value(merged[key]) if key.startswith(READ_PREFIXES) else merged[key]["at"]
                 for key in sorted(keys, key=lambda key: (rank(key), key), reverse=True)[keep:]:
                     del merged[key]
+            adding_defer = any(key.startswith(DEFER_PREFIX) and entry["v"] == "1"
+                               and wins(key, entry, doc["items"].get(key)) for key, entry in items.items())
+            if adding_defer:
+                deferred = {key: entry for key, entry in merged.items() if key.startswith(DEFER_PREFIX)}
+                if len(deferred) > MAX_DEFER_ITEMS or len(encoded(deferred)) > MAX_DEFER_BYTES:
+                    raise Rejected("defer_full")
             result = {"rev": doc["rev"] + 1, "items": merged}
             data = encoded(result)
             if len(data) > MAX_BYTES:
-                raise Rejected("bad_state")
+                raise Rejected("defer_full" if adding_defer else "bad_state")
             self.write(path, data)
             return result

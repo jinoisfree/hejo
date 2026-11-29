@@ -59,6 +59,9 @@ import AppKit
             pet.pet.avatarForEmployee = { [weak self] id in self?.conversation.avatar(id) ?? ProfileAvatar(color:PictureCodec.color(name:id,hex:nil)) }
             conversationView = ConversationView(controller: conversation)
             conversationView.onConnections={ [weak self] profile in self?.showConnections(profile) }
+            conversation.onConnectionOpinion = { [weak self] profile, id, key in
+                self?.showConnectionsForOpinion(profile, id:id, key:key) ?? false
+            }
             conversationView.onStaffCard={ [weak self] employee in self?.showStaffCard(employee) }
             conversationView.homePetImage=pet.pet.atlas.image(row:0,frame:0)
             pet.pet.installConversation(conversationView)
@@ -370,11 +373,21 @@ import AppKit
     @objc private func openChat() { pet.showChat() }
     @objc private func signOut() { conversation.model.memberState.disconnect(); currentAccount = ""; petSettings?.accountName.stringValue = "로그인 전"; Task { await client.signOut(); petSettings?.updateConnection(client.status.text); connection.present() } }
     @objc private func openAgentConnections() { showConnections() }
-    private func showConnections(_ profile:String?=nil){
+    private func showConnections(_ profile:String?=nil, question:String?=nil){
         if toolsWindow==nil {toolsWindow=ConnectionsWindow(controller:conversation)}
         toolsWindow?.window.appearance=pet.panel.appearance
         OptionWindows.activate();toolsWindow?.setPreferredLevel(OptionWindows.level(active:true))
-        toolsWindow?.show(profile:profile);updateConnectionsLevel()
+        toolsWindow?.show(profile:profile, question:question);updateConnectionsLevel()
+    }
+    private func showConnectionsForOpinion(_ profile: String, id: String, key: ConversationKey) -> Bool {
+        if let toolsWindow, !toolsWindow.canShowForOpinion(profile, question:id) { return false }
+        showConnections(profile, question:id)
+        toolsWindow?.model.onProjectRecheck = { [weak self] message, status in
+            guard message == id, let self else { return }
+            self.toolsWindow?.window.close()
+            self.conversation.resumeConnectionDecision(id, key:key, notice:status)
+        }
+        return true
     }
     private func updateConnectionsLevel() { toolsWindow?.setPreferredLevel(OptionWindows.level(active:NSApp.isActive)) }
     func applicationDidResignActive(_ notification:Notification) { updateConnectionsLevel();OptionWindows.updateLevels(active:false) }

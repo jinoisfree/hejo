@@ -44,12 +44,13 @@ def row(identifier,label,group='account',*,state='unknown',reason='CONFIG_ONLY',
 
 
 class Connections:
-    def __init__(self, home, employees, *, admin=None, snapshot=runtime_snapshot):
+    def __init__(self, home, employees, *, admin=None, snapshot=runtime_snapshot, project=None):
         self.home=Path(home);self.employees=employees;self.admin=admin or AdminClient(home)
         self.secrets=SecretTransactions(home,self.admin);self.team=TeamKit(home)
         self.audit=ActionJournal(home);self.jobs=RestartJobs(home,self.admin,snapshot=snapshot)
         self.snapshot=snapshot;self.sessions={}
         self.documents={};self.input_fields={};self.app_checks={}
+        self.project=project
 
     def disconnected(self, device):
         for key in list(self.input_fields):
@@ -239,10 +240,29 @@ class Connections:
         profile,connection,verb=frame['profile'],frame['connection'],frame['action']
         if profile not in self.profiles():return {'outcome':'refused','reason':'UNKNOWN_PROFILE'}
         if verb=='job_status':return self.jobs.result(connection,device)
-        if verb=='oauth_poll':
+        if verb in {'oauth_poll','oauth_cancel'}:
             owned=self.sessions.get(connection)
             if not owned or owned[:2]!=(device,profile):return {'outcome':'refused','reason':'UNKNOWN_JOB'}
             provider=owned[2]
+            if provider == 'employee-account':
+                name=owned[4]
+                if verb == 'oauth_cancel':
+                    self.sessions.pop(connection,None)
+                    return public(await self.team.run('account_cancel',profile=profile,connection=name,
+                                                       options={'session':connection}))
+                result=await self.team.run('account_status',profile=profile,connection=name,
+                                           options={'session':connection})
+                if self.sessions.get(connection) != owned:
+                    return {'status':'error'}
+                if result.get('outcome') != 'done':
+                    return {'status':'pending' if result.get('outcome') == 'pending' else 'error'}
+                self.sessions.pop(connection,None)
+                question=owned[3]
+                if question and self.project:
+                    verdict=await self.project.recheck_project_connection(question,profile)
+                    return {'status':'approved','project_recheck':verdict['status'],'instruction':verdict['notice']}
+                return {'status':'approved'}
+            if verb != 'oauth_poll':return {'outcome':'refused','reason':'UNKNOWN_JOB'}
             if provider.startswith('team:'):
                 result=await self.team.run('reconnect_status',connection=provider.split(':',1)[1])
                 return {'status':'approved' if result.get('state')=='connected' else 'pending' if result.get('state')=='running' else 'error'}
@@ -304,6 +324,19 @@ class Connections:
             restart=(lambda:self.team.run('gateway_restart')) if self.team.available else None
             return await self.jobs.start(device,profile,restart=restart)
         if kind=='team':
+            if item.get('verified_by')=='employee_binding' and verb=='account_connect':
+                question = values.get('project_question')
+                if question:
+                    original = self.project.project_connection_question(question,profile) if self.project else None
+                    if not original:
+                        return {'outcome':'refused','reason':'PROJECT_REQUEST_CHANGED'}
+                    if not original[0]:
+                        question = None
+                result=await self.team.run(verb,profile=profile,connection=name)
+                session=result.get('session_id')
+                if result.get('outcome') == 'pending' and isinstance(session,str):
+                    self.sessions[session]=(device,profile,'employee-account',question,name)
+                return public(result)
             if verb in {'account_connect','account_disconnect','account_undo'} and values.get('resume')=='gateway_restart':
                 return await self.jobs.start(device,profile,restart=lambda:self.team.run('gateway_restart'))
             target=item.get('reconnect') or item.get('scope')

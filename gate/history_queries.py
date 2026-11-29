@@ -61,29 +61,42 @@ def question(post):
 
 
 def has_default_buttons(post):
-    return not post.get('buttons') and post.get('checklist') is None and question(post)
+    return (not reply_rules.explicit_buttons_only(post) and not post.get('buttons')
+            and post.get('checklist') is None and question(post))
 
 
 def question_buttons(post):
+    if reply_rules.explicit_buttons_only(post) and post.get('reply_state') == 'closed':
+        return []
     buttons = post.get('buttons') or []
     if buttons:
-        return reply_rules.styled(buttons)
+        styled = reply_rules.styled(buttons)
+        if reply_rules.defer_decision(post):
+            for button in styled:
+                if button["role"] == "confirm":
+                    button["id"] = "defer:" + button["id"]
+        return styled
     if has_default_buttons(post):
         return reply_rules.standard()
     return []
 
 
 def answer_positions(posts):
-    answers, targeted, general = {}, {}, None
+    answers, targeted, decisions, general = {}, {}, {}, None
     for i in reversed(range(len(posts))):
         post = posts[i]
         target = targeted.get(post['msg_id'])
-        answers[i] = general if target is None and not reply_rules.has_native_buttons(post) else target
+        if reply_rules.defer_decision(post):
+            answers[i] = decisions.get(post['msg_id'])
+        else:
+            answers[i] = general if target is None and not reply_rules.has_native_buttons(post) else target
         if post['role'] == 'owner':
             if post.get('answer_to') is None:
                 general = i
             else:
                 targeted[post['answer_to']] = i
+                if post.get('final_decision_receipt'):
+                    decisions[post['answer_to']] = i
     return answers
 
 
@@ -118,6 +131,9 @@ def thread_fields(lines, undos, resolved_native):
             is_question = target is not None
         else:
             is_question = question(post)
+            if is_question and reply_rules.explicit_buttons_only(post):
+                is_question = (bool(question_buttons(post)) or post.get('checklist') is not None
+                               or (target is not None and target.get('answer_to') == identifier))
         if is_question:
             branch = None
             answer = answer_fields(target, undos.get(target['msg_id'])) if target else None
@@ -126,6 +142,8 @@ def thread_fields(lines, undos, resolved_native):
             if post['role'] == 'owner':
                 branch = post.get('answer_to')
             fields[identifier] = dict(branch=branch)
+            if reply_rules.explicit_buttons_only(post):
+                fields[identifier]['buttons'] = []
     return fields
 
 
@@ -153,9 +171,20 @@ def ask_row(post):
                 buttons=buttons, answer=answer)
 
 
+def held_by_member(post, context):
+    if reply_rules.defer_decision(post):
+        return context.value('defer:' + post['msg_id']) == '1'
+    return context.value('confirm:' + post['msg_id']) is not None
+
+
+def actionable(post, context):
+    return not reply_rules.defer_decision(post) or context.defer_ready
+
+
 def assess(lines, context):
     posts = [p for p in lines if p['role'] == 'owner' or not thinking(p['text'])]
-    asks = [i for i, p in enumerate(posts) if 'answer' in p or ('branch' not in p and question(p))]
+    asks = [i for i, p in enumerate(posts) if 'answer' in p or
+            (('branch' not in p or reply_rules.explicit_buttons_only(p)) and question(p))]
     result = {'requestID': None, 'pendingID': None, 'working': False, 'settled': False, 'approved': False}
     if not asks:
         return result, set(), posts
@@ -173,7 +202,7 @@ def assess(lines, context):
         for i in reversed(candidates):
             post = posts[i]
             if (answer(i) is None and post.get('reply_state') not in ('answered', 'closed')
-                    and context.value('confirm:' + post['msg_id']) is None):
+                    and not held_by_member(post, context)):
                 return i
         latest = candidates[-1]
         if answer(latest) is None:
@@ -190,7 +219,7 @@ def assess(lines, context):
         elif request.get('reply_state') == 'answered':
             found['working'] = True
         elif answered is None:
-            if context.value('confirm:' + request['msg_id']) is None:
+            if not held_by_member(request, context):
                 found['pendingID'] = request['msg_id']
         else:
             found['approved'] = trimmed_answer(posts[answered]['text']) in YES
@@ -203,12 +232,17 @@ def assess(lines, context):
     if asks[-1] in held and result['pendingID'] is None:
         result = {'requestID': posts[asks[-1]]['msg_id'], 'pendingID': None, 'working': False, 'settled': True, 'approved': False}
     waiting = {p['msg_id'] for i, p in enumerate(posts) if p['role'] == 'employee'
-               and context.value('confirm:' + p['msg_id']) is None
+               and not held_by_member(p, context) and actionable(p, context)
                and p.get('buttons') and p.get('reply_state') not in ('answered', 'closed') and answer(i) is None}
     if len(waiting) < 2:
-        waiting = {result['pendingID']} if result['pendingID'] else set()
+        pending = next((p for p in posts if p['msg_id'] == result['pendingID']), None)
+        waiting = {p['msg_id'] for p in posts
+                   if p['msg_id'] in waiting and reply_rules.explicit_buttons_only(p)}
+        if pending is not None and (not reply_rules.explicit_buttons_only(pending)
+                                    or pending.get('checklist') is not None):
+            waiting.add(result['pendingID'])
     waiting |= {posts[i]['msg_id'] for i in held if posts[i].get('reply_state') not in ('answered', 'closed')
-                and context.value('confirm:' + posts[i]['msg_id']) is None}
+                and not held_by_member(posts[i], context) and actionable(posts[i], context)}
     return result, waiting, posts
 
 
@@ -248,7 +282,8 @@ class HistoryQueries:
 
     def asks(self, key):
         return [ask_row(post) for identifier in self.index.ids(key)
-                if (post := self.index.resolve(identifier)) and 'answer' in post]
+                if (post := self.index.resolve(identifier, include_policy=True)) and 'answer' in post
+                and actionable(post, self.context)]
 
     async def summary(self, key):
         revision = self.index.thread_revision(key)
@@ -257,7 +292,7 @@ class HistoryQueries:
             return cached[1]
         lines = []
         for number, identifier in enumerate(list(self.index.ids(key))):
-            message = self.index.resolve(identifier)
+            message = self.index.resolve(identifier, include_policy=True)
             if message is not None:
                 lines.append(message)
             if number % 50 == 49:
@@ -273,7 +308,9 @@ class HistoryQueries:
         original = max(p['seq'] for p in lines)
         read = max(self.context.read('read:' + key[0]), self.context.read('thread:' + key[0] + '/' + key[1]))
         unread = sum(p['role'] == 'employee' and p['seq'] > read and not thinking(p['text']) for p in lines)
-        confirmed = state['requestID'] and self.context.value('confirm:' + state['requestID']) is not None
+        selected = next((p for p in posts if p['msg_id'] == state['requestID']), None)
+        confirmed = selected is not None and (held_by_member(selected, self.context)
+                                              or not actionable(selected, self.context))
         bell_read = self.context.read('bell:' + key[0] + '/' + key[1])
         notice = None
         expires = None
@@ -304,7 +341,7 @@ class HistoryQueries:
         if notice and notice['questions']:
             questions = [p for p in posts if 'answer' in p]
             pending = [p for p in questions if p['answer'] is None
-                       and self.context.value('confirm:' + p['msg_id']) is None
+                       and not held_by_member(p, self.context) and actionable(p, self.context)
                        and p.get('reply_state') not in ('answered', 'closed')]
             previews = []
             for post in pending[:3]:
@@ -372,7 +409,9 @@ class HistoryQueries:
                     message = self.index.message(identifier)
                     if (message is not None and message['role'] == 'employee'
                             and message.get('reply_state') == 'asked' and not result_notice(message)
-                            and self.context.value('confirm:' + identifier) is None):
+                            and not held_by_member(message, self.context) and actionable(message, self.context)
+                            and (not reply_rules.defer_decision(message) or
+                                 not self.index.resolve(identifier).get('answer'))):
                         first = next((line for line in message['text'].splitlines() if line), '')
                         result.append({'id': identifier, 'key': {'room': key[0], 'thread': key[1]},
                                        'seq': message['seq'], 'revision': message['revision'],

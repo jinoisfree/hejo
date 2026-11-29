@@ -301,8 +301,14 @@ class HejoButton: NSButton {
             }
             button.configure(option.label,icon:option.icon,shape:circles ? .circle:.pill,
                 primary:selected.map{$0==option.id} ?? option.primary ?? (index==0),green:option.accent=="green",action:action)
-            button.invoke=action;button.isEnabled=controller.canSend
+            let deferred = option.deferOnly && controller.model.memberState.value("defer:" + row.messageID) == "1"
+            button.invoke=action;button.isEnabled=controller.canSend && !deferred
             line.addArrangedSubview(button)
+            if deferred {
+                let status=NSTextField(labelWithString:"보류 중")
+                status.textColor = .secondaryLabelColor
+                line.addArrangedSubview(status)
+            }
             if circles {button.widthAnchor.constraint(equalToConstant:22).isActive=true;button.heightAnchor.constraint(equalToConstant:22).isActive=true}
         }
         if let editing,row.answer==nil {

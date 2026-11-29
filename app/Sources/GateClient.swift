@@ -52,6 +52,7 @@ struct ReconnectDelay {
     var hasPendingHistory: Bool { knownHead.map { $0 > store.settings.applied } ?? false }
     private(set) var replayComplete = false
     private(set) var connectionEpoch = 0
+    private(set) var historyDeferSupported = false
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
     var onStatus: ((ConnectionStatus) -> Void)?
@@ -115,6 +116,7 @@ struct ReconnectDelay {
         socket?.cancel(with: .goingAway, reason: nil); socket = nil; pairCode = nil; signInFields = nil; token = nil
         knownHead = nil
         discord.reset(); historySession = nil; historyThrough = 0; liveSequence = 0
+        historyDeferSupported = false
         backoff.reset(); welcomed = false; syncing = false; replayComplete = false
     }
     private func connectLoop(run: Int) async {
@@ -128,10 +130,12 @@ struct ReconnectDelay {
         while !Task.isCancelled && run == generation {
             knownHead = nil
             historySession = nil
+            historyDeferSupported = false
             status = .connecting; welcomed = false; syncing = false; replayComplete = false
             do {
-                if store.historyMode { try await history.preflight(address: store.settings.address) }
+                let deferSupported = store.historyMode ? try await history.preflight(address: store.settings.address) : false
                 guard run == generation, !Task.isCancelled else { return }
+                historyDeferSupported = deferSupported
                 let url = try Self.endpoint(store.settings.address)
                 var request = URLRequest(url: url); request.timeoutInterval = 5
                 let ws = URLSession.shared.webSocketTask(with: request); socket = ws; ws.maximumMessageSize = Self.maxFrameBytes; ws.resume()
@@ -141,7 +145,8 @@ struct ReconnectDelay {
                     ws.cancel(with: .goingAway, reason: nil)
                 }
                 defer { deadline.cancel() }
-                var hello: [String: Any] = ["v": 1, "type": "hello", "device_name": store.settings.deviceName, "app_version": AppIdentity.version, "since": store.settings.applied, "features":Self.features + (store.historyMode ? ["history-v1"] : [])]
+                var hello: [String: Any] = ["v": 1, "type": "hello", "device_name": store.settings.deviceName, "app_version": AppIdentity.version, "since": store.settings.applied, "features":Self.features + (store.historyMode ? ["history-v1"] : [])
+                    + (deferSupported ? ["history-defer-v1"] : [])]
                 if let pairCode { hello["pair_code"] = pairCode } else if let signInFields { hello.merge(signInFields) { $1 } } else { hello["token"] = token! }
                 try await ws.send(.string(Self.encoded(hello)))
                 while !Task.isCancelled && run == generation {

@@ -12,7 +12,7 @@ import json
 import secrets
 import time
 
-from .reply_rules import has_native_buttons
+from . import reply_rules
 
 
 class HistoryIndex:
@@ -29,7 +29,8 @@ class HistoryIndex:
         self._fields = {}
         self._resolved_native = set()
         # Sparse transitions for replay: a later edit must not change an earlier frame.
-        self._default_button_changes = {}
+        self._button_changes = {}
+        self.defer_frames = set()
         self._deleted_threads = set()
         self._deleted_rooms = set()
 
@@ -62,7 +63,18 @@ class HistoryIndex:
             self._revisions[identifier] = seq
             if key in self._deleted_threads or key[0] in self._deleted_rooms:
                 return
-            self._messages[identifier] = {k: deepcopy(v) for k, v in row.items() if k != '_meta'}
+            message = self._messages[identifier] = {k: deepcopy(v) for k, v in row.items() if k != '_meta'}
+            if 'button_policy_version' in row.get('_meta', {}):
+                message['button_policy_version'] = row['_meta']['button_policy_version']
+            if undo and undo.get('kind') == 'reply' and undo.get('label') in ('승인', '거절'):
+                message['final_decision_receipt'] = True
+            if reply_rules.defer_decision(message):
+                message['defer_decision'] = True
+                self.defer_frames.add(seq)
+                from .history_queries import question_buttons
+                self._button_changes[seq] = question_buttons(message)
+            elif reply_rules.explicit_buttons_only(message) and (not message.get('buttons') or message.get('reply_state') == 'closed'):
+                self._button_changes[seq] = []
             self._threads.setdefault(key, []).append((seq, identifier))
             self._rooms.setdefault(key[0], set()).add(key)
             self._thread_revisions[key] = seq
@@ -71,21 +83,30 @@ class HistoryIndex:
         elif kind in {'edit', 'state'}:
             message = self._messages.get(identifier)
             if message is not None:
-                track_buttons = message.get('role') == 'employee' and any(
-                    k in row for k in ('buttons', 'text', 'reply_state', 'checklist'))
+                track_buttons = message.get('role') == 'employee' and (
+                    any(k in row for k in ('buttons', 'text', 'reply_state', 'checklist'))
+                    or 'button_policy_version' in row.get('_meta', {}))
                 had_defaults = track_buttons and self._has_default_buttons(message)
                 if kind == 'edit' and 'buttons' in row:
                     if row['buttons']:
                         self._resolved_native.discard(identifier)
-                    elif has_native_buttons(message):
+                    elif reply_rules.has_native_buttons(message):
                         self._resolved_native.add(identifier)
                 # Original sequence is the read boundary, revision is the update boundary.
                 message.update({k: deepcopy(v) for k, v in row.items()
                                 if k not in {'v', 'type', 'seq', '_meta'}})
-                if track_buttons and not row.get('buttons'):
+                if 'button_policy_version' in row.get('_meta', {}):
+                    message['button_policy_version'] = row['_meta']['button_policy_version']
+                if reply_rules.defer_decision(message):
+                    message['defer_decision'] = True
+                    self.defer_frames.add(seq)
+                if track_buttons and reply_rules.explicit_buttons_only(message):
+                    from .history_queries import question_buttons
+                    self._button_changes[seq] = question_buttons(message)
+                elif track_buttons and not row.get('buttons'):
                     defaults = self._has_default_buttons(message)
                     if defaults != had_defaults or (defaults and 'buttons' in row):
-                        self._default_button_changes[seq] = defaults
+                        self._button_changes[seq] = reply_rules.standard() if defaults else []
                 self._revisions[identifier] = seq
                 self._thread_revisions[self._keys[identifier]] = seq
 
@@ -93,8 +114,8 @@ class HistoryIndex:
         from .history_queries import has_default_buttons
         return message['msg_id'] not in self._resolved_native and has_default_buttons(message)
 
-    def default_button_change(self, seq):
-        return self._default_button_changes.get(seq)
+    def button_change(self, seq):
+        return self._button_changes.get(seq)
 
     def _delete(self, identifier, revision):
         message = self._messages.pop(identifier, None)
@@ -131,7 +152,7 @@ class HistoryIndex:
             return None
         return dict(deepcopy(message), revision=self._revisions[identifier])
 
-    def resolve(self, identifier):
+    def resolve(self, identifier, *, include_policy=False):
         message = self.message(identifier)
         if message is not None:
             key = self._keys[identifier]
@@ -142,10 +163,26 @@ class HistoryIndex:
                 lines = [self._messages[i] for i in self.ids(key)]
                 cached = self._fields[key] = (revision, thread_fields(lines, self._undos, self._resolved_native))
             # Answers and branches can change when a different post is edited or deleted.
+            if reply_rules.defer_decision(message):
+                message['defer_decision'] = True
             message.update(deepcopy(cached[1].get(identifier, {'branch': None})), revision=revision)
+            if not include_policy:
+                for key in ('button_policy_version', 'defer_decision', 'final_decision_receipt'):
+                    message.pop(key, None)
             return message
         revision = self._revisions.get(identifier)
         return {'msg_id': identifier, 'deleted': True, 'revision': revision} if revision is not None else None
+
+    def present(self, identifier, *, defer_ready):
+        message = self.resolve(identifier, include_policy=True)
+        if message is None:
+            return None
+        if reply_rules.defer_decision(message) and not defer_ready:
+            message['buttons'] = []
+            message.pop('answer', None)
+        for key in ('button_policy_version', 'defer_decision', 'final_decision_receipt'):
+            message.pop(key, None)
+        return message
 
     def undo(self, identifier):
         return deepcopy(self._undos.get(identifier))
@@ -221,6 +258,7 @@ class HistorySession:
         self._snapshots = {}
         self.contexts = {}
         self.generation = -1
+        self.defer_ready = False
 
     def set_context(self, document, rooms):
         generation = document['generation']
@@ -234,6 +272,7 @@ class HistorySession:
         context = HistoryContext(document, rooms)
         self.contexts[context.token] = context
         self.generation = generation
+        self.defer_ready = context.defer_ready
         while len(self.contexts) > 2:
             removed = next(iter(self.contexts))
             self.contexts.pop(removed)
@@ -243,7 +282,7 @@ class HistorySession:
 
     def context(self, token):
         context = self.contexts.get(token)
-        if context is None:
+        if context is None or (context.defer_ready and not self.defer_ready):
             raise HistoryError('stale_context', 409)
         return context
 
@@ -306,7 +345,7 @@ class HistorySession:
         # same ID window and replace large individual values with content refs.
         allowance = (PAGE_BYTES - len(encoded(result)) - 1024) // limit
         for identifier in snap['ids'][start:end]:
-            item = self.index.resolve(identifier)
+            item = self.index.present(identifier, defer_ready=self.defer_ready and self.context(context).defer_ready)
             if item is None:
                 raise HistoryError('unavailable', 503)
             if len(encoded(item)) > allowance:
@@ -345,7 +384,7 @@ class HistorySession:
         key = self.index._keys.get(identifier)
         if rooms is not None and (key is None or key[0] not in rooms):
             raise HistoryError('target_missing', 404)
-        message = self.index.resolve(identifier)
+        message = self.index.present(identifier, defer_ready=self.defer_ready)
         if message is None or message.get('deleted'):
             raise HistoryError('target_missing', 404)
         if message['revision'] != revision:
@@ -456,6 +495,7 @@ class HistoryContext:
             raise HistoryError('invalid_query')
         if not set(document['names']).issubset(rooms):
             raise HistoryError('invalid_query')
+        self.defer_ready = document.get('deferReady') is True
         items = document['items']
         if len(encoded(items)) > 1024 * 1024:
             raise HistoryError('too_large', 413)
@@ -464,6 +504,8 @@ class HistoryContext:
             if (len(key.encode()) > 200 or len(entry['dev'].encode()) > 200
                     or '\n' in entry['dev'] or not finite(entry['at'])
                     or value is not None and len(value.encode()) > 4096):
+                raise HistoryError('invalid_query')
+            if key.startswith('defer:') and (not self.defer_ready or value not in ('1', None)):
                 raise HistoryError('invalid_query')
             if key.startswith(('read:', 'thread:', 'bell:')) and value is not None:
                 if (not value.isascii() or not value.isdecimal() or len(value) > 16

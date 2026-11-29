@@ -46,7 +46,7 @@ enum HistoryFailure: Error, Equatable {
         }
         return (body, response)
     }
-    func preflight(address: String) async throws {
+    func preflight(address: String) async throws -> Bool {
         var parts = URLComponents(url: try GateClient.endpoint(address), resolvingAgainstBaseURL: false)!
         parts.scheme = parts.scheme == "wss" ? "https" : "http"; parts.path = "/v1/history/capabilities"
         var request = URLRequest(url: parts.url!); request.timeoutInterval = 10
@@ -58,6 +58,7 @@ enum HistoryFailure: Error, Equatable {
         guard let limits = value["limits"] as? [String:Any], Self.integer(limits["page_items"]) == 50,
               Self.integer(limits["page_bytes"]) == Self.pageBytes,
               Self.integer(limits["content_chunk_bytes"]) == 256 * 1024 else { throw HistoryFailure.invalidResponse }
+        return response.value(forHTTPHeaderField:"X-Hejo-History-Defer") == "history-defer-v1"
     }
     private func post(_ path: String, _ fields: [String:Any], retry: Bool = true) async throws -> [String:Any] {
         guard let history = client.historySession, client.isConnected else { throw GateFailure.notConnected }

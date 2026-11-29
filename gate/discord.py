@@ -361,7 +361,7 @@ class Discord:
             if not mapped:
                 return await interaction.response.send_message('지금은 처리할 수 없어요', ephemeral=True)
             if mid != 'x':
-                card = self.adapter.journal.history.resolve(mid) or {}
+                card = self.adapter.journal.history.present(mid, defer_ready=False) or {}
                 choices = ask_row(card)['buttons'] if waiting_card(card) else []
                 button = next((b for b in choices if b['id'] == button_id), None)
                 if not button:
@@ -940,7 +940,7 @@ class Discord:
 
     def question_display(self, row, tag):
         from discord import ButtonStyle
-        projected = self.adapter.journal.history.resolve(row['msg_id']) or {}
+        projected = self.adapter.journal.history.resolve(row['msg_id'], include_policy=True) or {}
         answer = projected.get('answer')
         if answer:
             if answer['label'] is None:
@@ -954,7 +954,7 @@ class Discord:
             icon = reply_rules.LABELS.get(label, (None, None))[1]
             result = discord_label(answer['result'] or '답변함', icon)
             return f'\n{result} · {source}', None
-        if not waiting_card(projected):
+        if reply_rules.defer_decision(projected) or not waiting_card(projected):
             return '', None
         buttons = ask_row(projected)['buttons']
         items = []

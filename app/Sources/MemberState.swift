@@ -24,6 +24,15 @@ struct StateDocument: Codable, Equatable {
     var onChange: (() -> Void)?
     var onFailure: ((Bool) -> Void)?
     var onUnpinned: ((Int) -> Void)?
+    var onDeferFailure: (() -> Void)?
+    var deferTransportAllowed: () -> Bool = { false }
+    private(set) var deferSupported = false
+    private var checkingDefer = false
+    var canDefer: Bool { deferSupported && hasFetched && deferTransportAllowed() }
+    static func isDefer(_ key: String) -> Bool { key.hasPrefix("defer:") }
+    private var sendable: [String: StateEntry] {
+        pending.filter { !Self.isDefer($0.key) || canDefer }
+    }
     var fetch: ((Int?) async throws -> StateDocument)?
     var push: (([String: StateEntry]) async throws -> StateDocument)?
     private(set) var timer: Timer?
@@ -146,19 +155,38 @@ struct StateDocument: Codable, Equatable {
         if releasedPins > 0 { onUnpinned?(releasedPins) }
     }
     func configure(hub: HubClient, token: String) {
-        connect(fetch: { try await hub.state(since: $0, token: token) }, push: { try await hub.patch(state: $0, token: token) }, wait: { try await hub.waitState(revision: $0, token: token) })
+        connect(fetch: { [weak self] in try await hub.state(since: $0, token: token, deferEnabled: self?.deferSupported == true) },
+                push: { [weak self] in try await hub.patch(state: $0, token: token, deferEnabled: self?.deferSupported == true) },
+                wait: { [weak self] in try await hub.waitState(revision: $0, token: token, deferEnabled: self?.deferSupported == true) },
+                probe: { try await hub.supportsDefer(token: token) })
     }
-    func connect(fetch: @escaping (Int?) async throws -> StateDocument, push: @escaping ([String: StateEntry]) async throws -> StateDocument, wait: ((Int) async throws -> (StateDocument, Bool))? = nil) {
+    func connect(fetch: @escaping (Int?) async throws -> StateDocument,
+                 push: @escaping ([String: StateEntry]) async throws -> StateDocument,
+                 wait: ((Int) async throws -> (StateDocument, Bool))? = nil,
+                 probe: (() async throws -> Bool)? = nil) {
         disconnect()
         self.fetch = fetch; self.push = push
         connected = true; generation += 1
+        checkingDefer = probe != nil
         startFallbackTimer()
         if let wait {
             let epoch = generation
             receiver = Task { [weak self] in
                 while !Task.isCancelled {
-                    guard let revision = self?.document.rev, self?.generation == epoch else { return }
+                    guard self?.generation == epoch else { return }
                     do {
+                        if let probe, self?.checkingDefer == true {
+                            let supported = try await probe()
+                            guard self?.generation == epoch, !Task.isCancelled,
+                                  let revision = self?.document.rev else { return }
+                            self?.deferSupported = supported
+                            let full = try await fetch(nil)
+                            guard let state = self, state.generation == epoch, !Task.isCancelled else { return }
+                            state.checkingDefer = false
+                            try state.accept(full, requestedRevision: revision, complete: true)
+                            state.scheduleSend()
+                        }
+                        guard let revision = self?.document.rev else { return }
                         let (remote, supported) = try await wait(revision)
                         guard let self, self.generation == epoch, !Task.isCancelled else { return }
                         try self.accept(remote, requestedRevision:revision)
@@ -169,13 +197,16 @@ struct StateDocument: Codable, Equatable {
                         try await Task.sleep(nanoseconds: 1_500_000_000)
                     } catch {
                         guard let self, self.generation == epoch, !Task.isCancelled else { return }
+                        if let failure = error as? HubClient.Failure, failure == .rejected("defer_unsupported") {
+                            self.resumeCapabilityCheck()
+                        }
                         self.onFailure?(true)
                         do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
                     }
                 }
             }
         } else { activate() }
-        if !pending.isEmpty { scheduleSend() }
+        scheduleSend()
     }
     private func startFallbackTimer() {
         timer = Timer.scheduledTimer(withTimeInterval: Self.interval, repeats: true) { [weak self] _ in
@@ -186,15 +217,16 @@ struct StateDocument: Codable, Equatable {
         hasFetched = false; connected = false; generation += 1; timer?.invalidate(); timer = nil
         sendTimer?.invalidate(); sendTimer = nil; receiver?.cancel(); receiver = nil
         waitingSupported = false; fetch = nil; push = nil
+        deferSupported = false; checkingDefer = false
     }
     func activate() { if !waitingSupported { Task { await sync() } } }
-    private func scheduleSend() {
-        guard connected, sendTimer == nil else { return }
+    func scheduleSend() {
+        guard connected, !checkingDefer, !sendable.isEmpty, sendTimer == nil else { return }
         sendTimer = Timer.scheduledTimer(withTimeInterval: Self.sendInterval, repeats: false) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }; self.sendTimer = nil
                 await self.flush()
-                if !self.pending.isEmpty { self.scheduleSend() }
+                self.scheduleSend()
             }
         }
     }
@@ -203,6 +235,7 @@ struct StateDocument: Codable, Equatable {
         var edits: [String: StateEntry] = [:]
         var rejected=false
         for (key, value) in values {
+            if Self.isDefer(key) && !canDefer { throw HubClient.Failure.rejected("defer_unsupported") }
             let entry = StateEntry(v: value, at: at, dev: dev)
             if Self.wins(key, entry, items[key]) { edits[key] = entry }
             else if !Self.isRead(key),entry.v != items[key]?.v {rejected=true}
@@ -217,30 +250,67 @@ struct StateDocument: Codable, Equatable {
         onChange?(); scheduleSend()
     }
     /// GET gives a complete snapshot on a changed revision, or no items at the same revision.
-    private func accept(_ remote: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:]) throws {
+    private func accept(_ remote: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:],
+                        complete: Bool = false) throws {
         let first = !hasFetched;hasFetched=true
+        var remote = remote
+        if !deferSupported {
+            remote.items.merge(document.items.filter { Self.isDefer($0.key) }) { _, local in local }
+        }
         var queue = pending
         for (key, entry) in sent where queue[key] == entry {
             queue[key] = nil
             if !Self.isRead(key),remote.items[key]?.v != entry.v { needsReconcile = true }
         }
-        let next = remote.rev > document.rev || (remote.rev < document.rev && requestedRevision == document.rev) ? remote : document
+        let useRemote = remote.rev > document.rev ||
+            ((remote.rev < document.rev || complete) && requestedRevision == document.rev)
+        let next = useRemote ? remote : document
         if next != document || queue != pending { try persist(document: next, pending: queue) } else if first {onChange?()}
     }
+    private func resumeCapabilityCheck() {
+        deferSupported = false; checkingDefer = true; hasFetched = false
+        onChange?()
+    }
+    private func sendQueued(_ push: ([String: StateEntry]) async throws -> StateDocument, epoch: Int) async throws {
+        let ordinary = sendable.filter { !Self.isDefer($0.key) }
+        if !ordinary.isEmpty {
+            let revision = document.rev
+            let remote = try await push(ordinary)
+            guard generation == epoch else { return }
+            try accept(remote, requestedRevision: revision, sent: ordinary)
+        }
+        for key in sendable.keys.sorted() where Self.isDefer(key) {
+            guard generation == epoch, canDefer, let entry = pending[key] else { return }
+            let revision = document.rev
+            do {
+                let remote = try await push([key: entry])
+                guard generation == epoch else { return }
+                try accept(remote, requestedRevision: revision, sent: [key: entry])
+            } catch HubClient.Failure.rejected("defer_unsupported") {
+                guard generation == epoch else { return }
+                resumeCapabilityCheck()
+                return
+            } catch HubClient.Failure.rejected(let reason) where reason == "defer_full" {
+                guard generation == epoch else { return }
+                var queue = pending
+                if queue[key] == entry { queue[key] = nil; try persist(document: document, pending: queue) }
+                onDeferFailure?()
+            }
+        }
+    }
     func sync() async {
-        guard !syncing, let fetch, let push else { return }
+        guard !syncing, !checkingDefer, let fetch, let push else { return }
         syncing = true; let epoch = generation
         defer { syncing = false }
         do {
             let revision=document.rev
-            let remote = try await fetch(revision)
+            let first = !hasFetched
+            let remote = try await fetch(first ? nil : revision)
             guard epoch == generation else { return }
-            try accept(remote,requestedRevision:revision)
-            while !pending.isEmpty {
-                let sent = pending, revision=document.rev
-                let response = try await push(sent)
+            try accept(remote,requestedRevision:revision,complete:first)
+            while !sendable.isEmpty {
+                try await sendQueued(push, epoch: epoch)
                 guard epoch == generation else { return }
-                try accept(response,requestedRevision:revision,sent:sent)
             }
             if needsReconcile {
                 let revision=document.rev
@@ -251,13 +321,12 @@ struct StateDocument: Codable, Equatable {
         } catch { if epoch == generation { onFailure?(true) } }
     }
     private func flush() async {
-        guard !syncing, let push, !pending.isEmpty else { return }
-        syncing = true; let epoch = generation; let sent = pending, revision=document.rev
+        guard !syncing, !checkingDefer, let push, !sendable.isEmpty else { return }
+        syncing = true; let epoch = generation
         defer { syncing = false }
         do {
-            let response = try await push(sent)
+            try await sendQueued(push, epoch: epoch)
             guard epoch == generation else { return }
-            try accept(response,requestedRevision:revision,sent:sent)
             if needsReconcile, let fetch {
                 let revision=document.rev
                 let fresh = try await fetch(nil)

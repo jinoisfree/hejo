@@ -34,6 +34,13 @@ import Combine
     var confirmUndo:(String) async ->Bool = {_ in false}
     var confirmDisconnect:(String) async ->Bool = {_ in false}
     var restoreFocus:()->Void={}
+    private(set) var projectQuestion:String?
+    var onProjectRecheck:((String,String)->Void)?
+    private(set) var employeeAccountAttempt:(id:String,profile:String)?
+    func prepareQuestion(_ question:String?) {
+        projectQuestion=question
+        onProjectRecheck=nil
+    }
     private(set) var changeValues:[String:String]=[:]
     private var changeSession:UUID?
     private func clearChange(){changeValues=[:];changeSession=nil}
@@ -135,7 +142,15 @@ import Combine
     }
     private func authenticated() async ->Bool {confirming=true;defer{confirming=false;restoreFocus()};return await confirm()}
 
-    func close(){restartVisible=false;polling?.cancel();polling=nil;pollingID=nil;closeInput()}
+    func close(){
+        restartVisible=false;polling?.cancel();polling=nil;pollingID=nil;closeInput()
+        if let job=employeeAccountAttempt {
+            employeeAccountAttempt=nil;loginURL=nil;code=""
+            Task { _ = try? await send(["v":1,"type":"connection_action","profile":job.profile,
+                "connection":job.id,"action":"oauth_cancel","reauth":false]) }
+        }
+        prepareQuestion(nil)
+    }
     func perform(_ verb:String,item:AgentConnectionItem?=nil,submitted:Bool=false) async {
         guard !busy,let agent,let target=item ?? self.item else{return}
         let isRestart=verb=="gateway_restart" || (submitted && values["resume"]=="gateway_restart")
@@ -167,6 +182,10 @@ import Combine
         if submitted {
             if session != nil {changeValues.merge(values){_,new in new};frame["values"]=changeValues}
             else {frame["values"]=values}
+        }
+        let employeeAccount=requested=="account_connect" && target.verified_by=="employee_binding"
+        if employeeAccount,let projectQuestion {
+            frame["values"]=["project_question":projectQuestion]
         }
         do {
             let result=try await send(frame)
@@ -203,6 +222,14 @@ import Combine
             }
             let outcome=reply["outcome"] as? String ?? "done",reason=reply["reason"] as? String ?? "OK"
             if let sid=reply["session_id"] as? String {
+                if employeeAccount {
+                    if version != inputVersion {
+                        _ = try? await send(["v":1,"type":"connection_action","profile":agent.profile,
+                            "connection":sid,"action":"oauth_cancel","reauth":false])
+                        return
+                    }
+                    employeeAccountAttempt=(sid,agent.profile)
+                }
                 code=reply["user_code"] as? String ?? "";loginURL=(reply["verification_url"] as? String).flatMap(URL.init(string:))
                 if let url=loginURL,url.scheme=="https",url.user==nil {NSWorkspace.shared.open(url)}
                 startPolling(sid,profile:agent.profile,verb:"oauth_poll");return
@@ -280,7 +307,7 @@ import Combine
         return outcome != "pending"
     }
     func startPolling(_ id:String,profile:String,verb:String){
-        polling?.cancel();let token=UUID();pollingID=token
+        polling?.cancel();let token=UUID(), question=projectQuestion;pollingID=token
         polling=Task { [weak self] in
             guard let self else{return}
             defer{if pollingID==token {polling=nil;pollingID=nil}}
@@ -294,8 +321,19 @@ import Combine
                     guard !Task.isCancelled,pollingID==token else{return}
                     let reply=result["reply"] as? [String:Any] ?? [:],state=reply["status"] as? String ?? reply["outcome"] as? String ?? "unknown"
                     if verb=="job_status" {if applyRestartReply(reply) {if state=="done" {await refresh()};return};continue}
-                    if state=="approved" || state=="done" {code="";loginURL=nil;notice="연결을 확인했어요.";await refresh();return}
-                    if !["pending","running","waiting"].contains(state) {notice="결과를 확인하지 못했어요. 서버에서 확인해 주세요.";return}
+                    if state=="approved" || state=="done" {
+                        if employeeAccountAttempt?.id==id {employeeAccountAttempt=nil}
+                        code="";loginURL=nil;notice="연결을 확인했어요.";await refresh()
+                        if !Task.isCancelled,pollingID==token,selected==profile,let question,projectQuestion==question,
+                           reply["project_recheck"] is String,let instruction=reply["instruction"] as? String {
+                            onProjectRecheck?(question,instruction)
+                        }
+                        return
+                    }
+                    if !["pending","running","waiting"].contains(state) {
+                        if employeeAccountAttempt?.id==id {employeeAccountAttempt=nil;code="";loginURL=nil}
+                        notice="결과를 확인하지 못했어요. 서버에서 확인해 주세요.";return
+                    }
                 } catch {continue} // The saved restart job is queried after reconnection; the side effect is never retried.
             }
             guard !Task.isCancelled,pollingID==token else{return}
@@ -419,9 +457,15 @@ import Combine
         if notification.object as? NSWindow === window {dismissConfirmation();model.close();presentInput(false)}
         else if let inputWindow,notification.object as? NSWindow === inputWindow {dismissConfirmation();model.closeInput();presentInput(false)}
     }
-    func show(profile:String?=nil){
+    func canShowForOpinion(_ profile: String, question: String) -> Bool {
+        (model.selected == profile && model.projectQuestion == question) ||
+        (!model.busy && !model.confirming && model.employeeAccountAttempt == nil &&
+            (!window.isVisible || (!model.showingInput && model.loginURL == nil)))
+    }
+    func show(profile:String?=nil, question:String?=nil){
         NSApp.activate(ignoringOtherApps:true)
-        if let profile{model.selected=profile}
+        if model.projectQuestion != question { model.prepareQuestion(question) }
+        if let profile, model.selected != profile { model.selected=profile;model.detail=nil }
         if let inputWindow,!inputWindow.isVisible {window.endSheet(inputWindow);inputWindow.orderOut(nil);self.inputWindow=nil;model.inputDismissed()}
         for sheet in window.sheets where !sheet.isVisible {window.endSheet(sheet);sheet.orderOut(nil)}
         updateLevel(confirming:model.confirming)

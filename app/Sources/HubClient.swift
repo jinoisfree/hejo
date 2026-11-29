@@ -55,20 +55,40 @@ struct HubClient {
     func save(settings: [String: String], token: String) async throws {
         _ = try await send(request("PUT", "/v1/me/settings", body: ["settings": settings], token: token))
     }
-    func state(since: Int? = nil, token: String) async throws -> StateDocument {
+    private static let deferHeader = "X-Hejo-State-Defer"
+    private func stateRequest(_ method: String, _ path: String, body: [String:Any]? = nil,
+                              token: String, deferEnabled: Bool) -> URLRequest {
+        var request = request(method, path, body: body, token: token)
+        if deferEnabled { request.setValue("1", forHTTPHeaderField: Self.deferHeader) }
+        return request
+    }
+    func supportsDefer(token: String) async throws -> Bool {
+        let (_, response) = try await URLSession.shared.data(for: request("GET", "/v1/me/state", token: token))
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw Failure.unreachable }
+        return http.value(forHTTPHeaderField: Self.deferHeader) == "1"
+    }
+    func state(since: Int? = nil, token: String, deferEnabled: Bool = false) async throws -> StateDocument {
         let path = "/v1/me/state" + (since.map { "?since=\($0)" } ?? "")
-        return try JSONDecoder().decode(StateDocument.self, from: JSONSerialization.data(withJSONObject: await send(request("GET", path, token: token))))
+        let request = stateRequest("GET", path, token: token, deferEnabled: deferEnabled)
+        return try JSONDecoder().decode(StateDocument.self, from: JSONSerialization.data(withJSONObject: await send(request)))
     }
     /// Old hubs ignore the query. Only a declared capability enables the continuous receive loop.
-    func waitState(revision: Int, token: String) async throws -> (StateDocument, Bool) {
-        var request = request("GET", "/v1/me/state?wait=\(revision)", token: token)
+    func waitState(revision: Int, token: String, deferEnabled: Bool = false) async throws -> (StateDocument, Bool) {
+        var request = stateRequest("GET", "/v1/me/state?wait=\(revision)", token: token, deferEnabled: deferEnabled)
         request.timeoutInterval = 30
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw Failure.unreachable }
+        if deferEnabled && http.value(forHTTPHeaderField: Self.deferHeader) != "1" {
+            throw Failure.rejected("defer_unsupported")
+        }
         return (try JSONDecoder().decode(StateDocument.self, from: data), http.value(forHTTPHeaderField: "X-Hejo-State-Wait") == "1")
     }
-    func patch(state: [String: StateEntry], token: String) async throws -> StateDocument {
+    func patch(state: [String: StateEntry], token: String, deferEnabled: Bool = false) async throws -> StateDocument {
+        if state.keys.contains(where:{ $0.hasPrefix("defer:") }) {
+            guard deferEnabled, try await supportsDefer(token: token) else { throw Failure.rejected("defer_unsupported") }
+        }
         let items = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
-        return try JSONDecoder().decode(StateDocument.self, from: JSONSerialization.data(withJSONObject: await send(request("PATCH", "/v1/me/state", body: ["items": items], token: token))))
+        let request = stateRequest("PATCH", "/v1/me/state", body: ["items": items], token: token, deferEnabled: deferEnabled)
+        return try JSONDecoder().decode(StateDocument.self, from: JSONSerialization.data(withJSONObject: await send(request)))
     }
 }

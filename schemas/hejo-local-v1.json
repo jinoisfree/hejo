@@ -108,6 +108,11 @@
           ],
           "additionalProperties": false
         },
+        "button_policy_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "Explicit buttons only for this message and its subsequent edits and state updates."
+        },
         "reply_state": {
           "enum": [
             "asked",
@@ -169,6 +174,11 @@
             ],
             "additionalProperties": false
           }
+        },
+        "button_policy_version": {
+          "type": "integer",
+          "const": 1,
+          "description": "Explicit buttons only for this message and its subsequent edits and state updates."
         },
         "reply_state": {
           "enum": [

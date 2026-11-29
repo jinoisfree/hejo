@@ -8,7 +8,7 @@ from aiohttp import web
 
 from . import google
 from .store import HubStore, Rejected
-from .state import MemberStateStore, MAX_BYTES
+from .state import MemberStateStore, MAX_BYTES, DEFER_HEADER, DEFER_PREFIX
 
 log = logging.getLogger(__name__)
 NETWORKS = tuple(ipaddress.ip_network(net) for net in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"))
@@ -144,6 +144,7 @@ class Hub:
 
     async def member_state(self, request):
         _, member = self.store.device(self.bearer(request))
+        defer = request.headers.get(DEFER_HEADER) == "1"
         try:
             if request.method == "GET":
                 since = request.query.get("since")
@@ -180,13 +181,16 @@ class Hub:
                 body = await self.body(request)
                 if set(body) != {"items"}:
                     raise Rejected("bad_state")
-                result = self.state.patch(member, body["items"])
+                result = self.state.patch(member, body["items"], defer=defer)
                 for future in self.state_waiters.get(member, ()):
                     if not future.done():
                         future.set_result(None)
         except (ValueError, TypeError, KeyError, web.HTTPRequestEntityTooLarge):
             raise Rejected("bad_state") from None
-        return web.json_response(result, headers={"X-Hejo-State-Wait": "1"})
+        if not defer:
+            result = {**result, "items": {key: entry for key, entry in result["items"].items()
+                                          if not key.startswith(DEFER_PREFIX)}}
+        return web.json_response(result, headers={"X-Hejo-State-Wait": "1", DEFER_HEADER: "1"})
 
     # Gate side: only from this Mac (each member's Hermes runs here, in that member's own Mac account).
 
