@@ -268,17 +268,23 @@ class HejoButton: NSButton {
     private let choose:(MessageButton,String?)->Void
     private let commentField=NSTextField()
     private var commentButton:MessageButton?
+    private let drawer:Bool
+    private var detachment = 0
     init(_ row:QuestionRow,key:ConversationKey,controller:ConversationController,circles:Bool,
          selected:String?=nil, editing:MessageButton?=nil, onEdit:@escaping(MessageButton)->Void,
-         choose:@escaping(MessageButton,String?)->Void) {
-        self.controller=controller;self.row=row;self.key=key;self.choose=choose
+         onCancel:(()->Void)?=nil, choose:@escaping(MessageButton,String?)->Void) {
+        self.controller=controller;self.row=row;self.key=key;self.choose=choose;self.drawer=circles
         super.init(frame:.zero);orientation = .vertical;alignment = .leading;spacing=3
         line.spacing=circles ? 3:5;addArrangedSubview(line)
-        if controller.replyRequests.values.contains(where:{$0.question==row.messageID}) {
-            line.addArrangedSubview(NSTextField(labelWithString:"확인 중"));return
+        let pending=controller.replyRequests.values.contains{$0.question==row.messageID}
+        if pending {
+            line.addArrangedSubview(NSTextField(labelWithString:"확인 중"))
+            if editing==nil {return}
         }
         if let answer=row.answer {
-            let result=answer.result ?? answer.text ?? "답함",button=HejoButton(frame:.zero)
+            let result=answer.role=="comment" && answer.delivery=="unknown"
+                ? "의견 저장됨":answer.result ?? answer.text ?? "답함"
+            let button=HejoButton(frame:.zero)
             button.configure(result,primary:true,green:answer.role=="approve" && (row.buttons.first{$0.label==answer.label}?.accent=="green" || answer.label=="승인")) { [weak controller] in
                 guard let controller, controller.undoEnd(answer)>controller.clock() else{return}
                 Task {await controller.requestReply("retract",question:row.messageID,key:key,answerID:answer.answerID)}
@@ -290,7 +296,7 @@ class HejoButton: NSButton {
             if answer.delivery=="unknown" {
                 addArrangedSubview(NSTextField(labelWithString:"직원에게 갔는지 확인 못 했어요"))
                 let resend=HejoButton(frame:.zero)
-                resend.configure("다시 보내기") { [weak self] in self?.confirmResend(answer.answerID) }
+                resend.configure("다시 보내기") { [weak self] in self?.confirmResend(answer) }
                 addArrangedSubview(resend)
             }
         }
@@ -302,7 +308,7 @@ class HejoButton: NSButton {
             button.configure(option.label,icon:option.icon,shape:circles ? .circle:.pill,
                 primary:selected.map{$0==option.id} ?? option.primary ?? (index==0),green:option.accent=="green",action:action)
             let deferred = option.deferOnly && controller.model.memberState.value("defer:" + row.messageID) == "1"
-            button.invoke=action;button.isEnabled=controller.canSend && !deferred
+            button.invoke=action;button.isEnabled=controller.canSend && !deferred && !pending
             line.addArrangedSubview(button)
             if deferred {
                 let status=NSTextField(labelWithString:"보류 중")
@@ -311,30 +317,96 @@ class HejoButton: NSButton {
             }
             if circles {button.widthAnchor.constraint(equalToConstant:22).isActive=true;button.heightAnchor.constraint(equalToConstant:22).isActive=true}
         }
-        if let editing,row.answer==nil {
-            commentButton=editing;let input=NSStackView()
+        if let editing,row.answer==nil || controller.awaitingOpinion(row.messageID) {
+            commentButton=editing
+            if !circles {
+                let summary=row.text.split(whereSeparator:\.isNewline).first.map{String($0.prefix(80))} ?? ""
+                let label=NSTextField(labelWithString:summary)
+                label.font = .systemFont(ofSize:NSFont.smallSystemFontSize)
+                label.textColor = .secondaryLabelColor;label.lineBreakMode = .byTruncatingTail
+                label.setAccessibilityLabel("원 질문 " + summary)
+                label.widthAnchor.constraint(lessThanOrEqualToConstant:280).isActive=true
+                addArrangedSubview(label)
+            }
+            let input=NSStackView()
             commentField.placeholderString="의견";commentField.stringValue=controller.commentDrafts[row.messageID] ?? ""
+            commentField.setAccessibilityIdentifier("question-opinion-" + row.messageID)
             commentField.delegate=self;commentField.target=self;commentField.action=#selector(submit)
             commentField.widthAnchor.constraint(equalToConstant:145).isActive=true;input.addArrangedSubview(commentField)
-            let send=HejoButton(frame:.zero);send.configure("보내기"){ [weak self] in self?.submit() };input.addArrangedSubview(send);addArrangedSubview(input)
+            let send=HejoButton(frame:.zero)
+            send.configure("보내기"){ [weak self] in self?.submit() };send.isEnabled = !pending
+            input.addArrangedSubview(send)
+            if let onCancel {
+                let cancel=HejoButton(frame:.zero);cancel.configure("취소",shape:.text,action:onCancel)
+                cancel.isEnabled = !pending;input.addArrangedSubview(cancel)
+            }
+            addArrangedSubview(input)
         }
     }
-    func confirmResend(_ id:String) {
+    func confirmResend(_ answer:QuestionAnswer) {
         let alert=NSAlert();alert.messageText=Self.resendPrompt;alert.addButton(withTitle:"그만두기");alert.addButton(withTitle:"다시 보내기")
-        let decide:(NSApplication.ModalResponse)->Void={ [weak self] choice in
-            guard let self,choice == .alertSecondButtonReturn else{return}
-            Task {await self.controller.requestReply("redeliver",question:self.row.messageID,key:self.key,answerID:id)}
+        let question=row.messageID,key=key
+        let decide:(NSApplication.ModalResponse)->Void={ [weak controller] choice in
+            guard let controller,choice == .alertSecondButtonReturn else{return}
+            let opinion=answer.role=="comment" ? answer.text:nil
+            Task {await controller.requestReply("redeliver",question:question,key:key,text:opinion,answerID:answer.answerID)}
         }
         if let window {alert.beginSheetModal(for:window,completionHandler:decide)} else {decide(alert.runModal())}
     }
+    override func viewWillMove(toWindow newWindow:NSWindow?) {
+        if newWindow==nil {
+            detachment += 1
+            if let editor=commentField.currentEditor(),window?.firstResponder===editor {storeSelection(editor)}
+        }
+        super.viewWillMove(toWindow:newWindow)
+    }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil,commentButton != nil,controller.isEditingOpinion(row.messageID,drawer:drawer) else{return}
+        DispatchQueue.main.async { [weak self] in
+            guard let self,let window,controller.isEditingOpinion(row.messageID,drawer:drawer),
+                  window.makeFirstResponder(commentField),let editor=commentField.currentEditor() else{return}
+            let length=(editor.string as NSString).length
+            let selection=controller.commentSelections[row.messageID] ?? NSRange(location:length,length:0)
+            let start=min(selection.location,length)
+            editor.selectedRange=NSRange(location:start,length:min(selection.length,length-start))
+        }
+    }
+    private func storeSelection(_ editor:NSText) {
+        guard controller.isEditingOpinion(row.messageID,drawer:drawer) else{return}
+        controller.commentDrafts[row.messageID]=editor.string
+        controller.commentSelections[row.messageID]=editor.selectedRange
+    }
     @objc private func submit() {
-        guard let commentButton else{return}
-        let text=commentField.stringValue
+        guard let commentButton,!controller.replyRequests.values.contains(where:{$0.question==row.messageID}) else{return}
+        let text=commentField.currentEditor()?.string ?? commentField.stringValue
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.unicodeScalars.count<=4000 else{return}
         choose(commentButton,text)
     }
     required init?(coder:NSCoder){fatalError()}
 }
 extension QuestionControls: NSTextFieldDelegate {
-    func controlTextDidChange(_ notification:Notification) {controller.commentDrafts[row.messageID]=commentField.stringValue}
+    func controlTextDidBeginEditing(_ notification:Notification) {
+        controller.commentFocus=(row.messageID,drawer)
+        if let editor=commentField.currentEditor() {
+            NotificationCenter.default.addObserver(self,selector:#selector(opinionSelectionChanged),
+                                                   name:NSTextView.didChangeSelectionNotification,object:editor)
+        }
+    }
+    @objc private func opinionSelectionChanged(_ notification:Notification) {
+        if let editor=notification.object as? NSText {storeSelection(editor)}
+    }
+    func controlTextDidChange(_ notification:Notification) {
+        if let editor=commentField.currentEditor() {storeSelection(editor)}
+    }
+    func controlTextDidEndEditing(_ notification:Notification) {
+        NotificationCenter.default.removeObserver(self,name:NSTextView.didChangeSelectionNotification,object:nil)
+        let endedAt=detachment
+        // AppKit can end editing before announcing that the accessory is leaving its window.
+        DispatchQueue.main.async { [weak self] in
+            guard let self,window != nil,detachment==endedAt,commentField.currentEditor()==nil,
+                  controller.isEditingOpinion(row.messageID,drawer:drawer) else{return}
+            controller.commentFocus=nil
+        }
+    }
 }

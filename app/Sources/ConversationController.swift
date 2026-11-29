@@ -658,10 +658,17 @@ struct ConversationFailedSend: Identifiable {
         for request in replyRequests.values {
             if request.kind=="click", canSend, clock().timeIntervalSince(request.sentAt)>=10 {
                 replyRequests[request.id]=nil
-                refreshReply(request,reconnecting:true)
+                if request.opinionKey == nil {refreshReply(request,reconnecting:true)}
+                else {notice="전송을 확인하지 못했어요. 같은 의견을 다시 보낼 수 있어요."}
                 replyChanged()
             } else if request.epoch != client.connectionEpoch {
-                refreshReply(request,reconnecting:true)
+                if request.opinionKey != nil {
+                    replyRequests[request.id]=nil
+                    notice="연결이 복구됐어요. 같은 의견을 다시 보낼 수 있어요."
+                    replyChanged()
+                } else {
+                    refreshReply(request,reconnecting:true)
+                }
             }
         }
         pollDeadlines()
@@ -712,7 +719,7 @@ struct ConversationFailedSend: Identifiable {
             }
         }
         if frame["type"] as? String == "welcome", replicaAddress != client.store.settings.address {
-            replyRequests.removeAll();replyUpdates.removeAll();lastClick.removeAll();editingComments.removeAll();commentDrafts.removeAll();undoDeadlines.removeAll();batchFailures.removeAll();branchTarget=nil
+            replyRequests.removeAll();replyUpdates.removeAll();lastClick.removeAll();editingComments.removeAll();commentDrafts.removeAll();opinionAttempts.removeAll();commentSelections.removeAll();commentFocus=nil;undoDeadlines.removeAll();batchFailures.removeAll();branchTarget=nil
             todoDrawer.receive(["available":false]);resetCloses();prepareDraftAddress();model.resetReplica();newPostIDs=[];followup=nil;transferFailure=nil;bubbleProblems=[:];uploads=[:];activeUploads=[:];stoppedTargets=[:];interruptions=[:];branching=[:];deleting=[];confirmingDelete=[:];checklistSelections=[:];replicaAddress = client.store.settings.address
         }
         if kind=="welcome" {
@@ -975,7 +982,7 @@ struct ConversationFailedSend: Identifiable {
     struct ReplyRequest {
         let id: String, question: String, key: ConversationKey, kind: String
         let button: MessageButton?, answerID: String?, epoch: Int
-        let text: String?, sentAt:Date, batch:Bool
+        let text: String?, sentAt:Date, batch:Bool, opinionKey:String?
     }
     private(set) var batchFailures=[String:String]()
     func clearBatchFailures() {batchFailures.removeAll()}
@@ -999,6 +1006,23 @@ struct ConversationFailedSend: Identifiable {
     private var resolvingReplies = Set<String>()
     var branchTarget: (key:ConversationKey,id:String,title:String)?
     var commentDrafts = [String:String](), editingComments = [String:MessageButton]()
+    private struct OpinionAttempt {
+        let buttonID: String, text: String, key: String
+    }
+    private var opinionAttempts = [String:OpinionAttempt]()
+    var commentSelections = [String:NSRange]()
+    var commentFocus: (question:String, drawer:Bool)?
+    func isEditingOpinion(_ question:String, drawer:Bool) -> Bool {
+        commentFocus?.question == question && commentFocus?.drawer == drawer
+    }
+    func awaitingOpinion(_ question:String) -> Bool {
+        opinionAttempts[question] != nil
+    }
+    func clearOpinion(_ question:String) {
+        editingComments[question]=nil;commentDrafts[question]=nil;commentSelections[question]=nil
+        opinionAttempts[question]=nil
+        if commentFocus?.question==question {commentFocus=nil}
+    }
     var lastClick=[String:String]()
     var replyVersion = 0
     func replyChanged() { replyVersion += 1; notifyChange() }
@@ -1026,7 +1050,7 @@ struct ConversationFailedSend: Identifiable {
         }
         if button.acceptsComment && text==nil {
             if !revealThread(key,direct:true) {model.select(key)}
-            editingComments[messageID]=button;replyChanged();return
+            editingComments[messageID]=button;commentFocus=(messageID,false);replyChanged();return
         }
         if button.acceptsComment, let text, buttons.contains(where: \.deferOnly),
            text.filter({ !$0.isWhitespace }) == "이직원에게도구를연결해줘" {
@@ -1063,22 +1087,50 @@ struct ConversationFailedSend: Identifiable {
         let id=UUID().uuidString.lowercased()
         var frame:[String:Any]=["v":1,"id":id,"type":kind]
         if let button {frame["msg_id"]=question;frame["button_id"]=button.id}
-        if let text {
+        var opinionKey: String?
+        if let text,kind=="click" {
             guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,text.unicodeScalars.count<=4000 else {notice="의견은 1~4000자로 입력해 주세요.";return}
             frame["text"]=text
+            if let button,button.acceptsComment {
+                if client.questionOpinionSupported {
+                    let key: String
+                    if let previous=opinionAttempts[question],previous.text==text,previous.buttonID==button.id {
+                        key=previous.key
+                    } else {
+                        key=id
+                    }
+                    opinionAttempts[question]=OpinionAttempt(buttonID:button.id,text:text,key:key)
+                    opinionKey=key;frame["client_msg_id"]=key
+                } else if awaitingOpinion(question) {
+                    notice="같은 의견을 안전하게 다시 보내려면 문의 연결을 확인해 주세요."
+                    replyChanged();return
+                }
+            }
         }
         if let answerID {frame["answer_id"]=answerID}
-        replyRequests[id]=ReplyRequest(id:id,question:question,key:key,kind:kind,button:button,answerID:answerID,epoch:client.connectionEpoch,text:text,sentAt:clock(),batch:batch)
+        replyRequests[id]=ReplyRequest(id:id,question:question,key:key,kind:kind,button:button,answerID:answerID,epoch:client.connectionEpoch,text:text,sentAt:clock(),batch:batch,opinionKey:opinionKey)
         replyChanged()
         do { try await client.send(frame) }
-        catch { replyChanged() } // A socket failure cannot establish whether the gate recorded it.
+        catch {
+            // A socket error leaves the outcome unknown. Keep the opinion key for the next attempt.
+            if opinionKey != nil,replyRequests.removeValue(forKey:id) != nil {
+                notice="전송을 확인하지 못했어요. 같은 의견을 다시 보낼 수 있어요."
+            }
+            replyChanged()
+        }
     }
     private func receiveReply(_ frame:[String:Any]) -> Bool {
         let type=frame["type"] as? String
         let request:ReplyRequest?
         switch type {
         case "error": request=(frame["ref"] as? String).flatMap{replyRequests[$0]}
-        case "click_ack": request=replyRequests.values.first{$0.question==frame["msg_id"] as? String && ($0.button?.id==frame["button_id"] as? String || $0.kind=="redeliver" && $0.answerID==frame["answer_id"] as? String)}
+        case "click_ack":
+            if let id=frame["id"] as? String,let matched=replyRequests[id] {
+                request=matched
+            } else {
+                request=replyRequests.values.first{$0.opinionKey==nil && $0.question==frame["msg_id"] as? String
+                    && ($0.button?.id==frame["button_id"] as? String || $0.kind=="redeliver" && $0.answerID==frame["answer_id"] as? String)}
+            }
         case "retract_ack": request=replyRequests.values.first{$0.kind=="retract" && $0.answerID==frame["answer_id"] as? String}
         default: return false
         }
@@ -1093,6 +1145,9 @@ struct ConversationFailedSend: Identifiable {
                 case "button_expired": reason="이미 처리된 질문이에요."
                 case "already_sent": reason="이미 전달한 답이에요."
                 case "invalid_text": reason="의견은 1~4000자로 입력해 주세요."
+                case "client_msg_id_conflict": reason="이 의견의 전송 내용을 확인해 주세요."
+                case "delivery_failed": reason="의견은 저장됐지만 직원에게 전달되지 않았어요."
+                case "delivery_unconfirmed": reason="의견은 저장됐어요. 직원에게 갔는지 확인하지 못했어요."
                 default: reason="답을 보내지 못했어요."
                 }
                 if r.batch {batchFailures[r.question]=reason} else {notice=reason}
@@ -1109,13 +1164,26 @@ struct ConversationFailedSend: Identifiable {
             if r.kind=="click" {lastClick[r.question]=answerID}
             if r.kind=="click",let seconds=frame["undo_seconds"] as? Int {undoDeadlines[answerID]=UndoWindow(end:clock().addingTimeInterval(TimeInterval(seconds)),seconds:TimeInterval(seconds),epoch:client.connectionEpoch)}
             let existing=currentAnswer(r.question,history:model.messages[r.question]?.answer,revision:revision)
-            let role=r.button?.role ?? existing?.role ?? "other", label=r.button?.label ?? existing?.label
+            let recoveredOpinion=r.kind=="redeliver" && r.answerID==answerID && r.text != nil
+            let role=recoveredOpinion ? "comment":r.button?.role ?? existing?.role ?? "other"
+            let label=r.button?.label ?? existing?.label ?? (recoveredOpinion ? "의견":nil)
             let result=existing?.answerID==answerID ? existing?.result:label
             let answer=QuestionAnswer(answerID:answerID,label:label,role:role,result:result,text:r.text,at:nil,undoUntil:frame["undo_until"] as? String,delivery:"sent")
             replyUpdates[r.question]=ReplyUpdate(answer:answer,through:revision)
-            editingComments[r.question]=nil;commentDrafts[r.question]=nil
-            if branchTarget?.id==r.question,r.button?.id=="std:comment" {
-                if drafts[r.key]?.text==r.text {drafts[r.key]?.text=""};branchTarget=nil
+            if recoveredOpinion {
+                lastClick[r.question]=answerID
+                notice=""
+            }
+            let draft=commentDrafts[r.question]
+            if draft==nil || draft==r.text {clearOpinion(r.question)}
+            else {opinionAttempts[r.question]=nil}
+            if branchTarget?.id==r.question {
+                if r.button?.id=="std:comment" {
+                    if drafts[r.key]?.text==r.text {drafts[r.key]?.text=""}
+                    branchTarget=nil
+                } else if recoveredOpinion,drafts[r.key]?.text==r.text {
+                    drafts[r.key]?.text="";branchTarget=nil
+                }
             }
             refreshReply(r)
         }

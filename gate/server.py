@@ -747,6 +747,8 @@ class GateServer:
             welcome = {"v": 1, "type": "welcome", "device_id": device_id,
                        "gate_version": "1.0.0", "employees": self.adapter.employees(),
                        "head_seq": self.adapter.journal.head, "owner": owner.profile(self.home)}
+            if "question_opinion" in conn.features:
+                welcome["question_opinion"] = True
             if "rooms" in conn.features:
                 welcome["rooms"] = list(self.adapter.journal.rooms.values())
             if paired:

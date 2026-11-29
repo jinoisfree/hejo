@@ -1935,14 +1935,19 @@ import UniformTypeIdentifiers
             }))
         }
         let answer=controller.currentAnswer(message.id,history:message.answer,revision:message.latestSeq)
-        if !mine && (answer != nil || pending || message.isQuestion==true) {
+        if !mine && (answer != nil || pending || message.isQuestion==true || controller.editingComments[message.id] != nil) {
             let row=QuestionRow(messageID:message.id,text:message.text,buttons:message.buttons,answer:answer)
             let editing=controller.editingComments[message.id]
-            let height:CGFloat=answer?.delivery=="unknown" ? 80:editing==nil ? 32:60
+            let height:CGFloat=(answer?.delivery=="unknown" ? 80:32) + (editing != nil && (answer==nil || controller.awaitingOpinion(message.id)) ? 48:0)
             pieces.append(.accessory(id:message.id+":buttons",height:height,view:{ [weak self] in
                 guard let self else{return NSView()}
                 let controls=QuestionControls(row,key:actionKey,controller:self.controller,circles:false,editing:editing,onEdit:{ [weak self] option in
-                    self?.controller.editingComments[message.id]=option;self?.controller.replyChanged()
+                    self?.controller.editingComments[message.id]=option
+                    self?.controller.commentFocus=(message.id,false)
+                    self?.controller.replyChanged()
+                },onCancel:{ [weak self] in
+                    self?.controller.clearOpinion(message.id)
+                    self?.controller.replyChanged()
                 },choose:{ [weak self] button,text in
                     Task {await self?.controller.click(button,messageID:message.id,key:actionKey,buttons:actionButtons,text:text)}
                 })

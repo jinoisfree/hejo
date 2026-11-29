@@ -43,7 +43,7 @@ import AppKit
     try check(outgoing.last?["enabled"] as? Bool == false && section.enabled.state == .on, "AT-HD-50 waits for save acknowledgement")
     section.unpair.performClick(nil)
     try await waitFor { outgoing.last?["type"] as? String == "discord_unpair" }
-    try check(GateClient.features == ["rooms", "discord"], "AT-HD-52 / AT-HTR-20 exact feature list")
+    try check(GateClient.features == ["rooms", "discord", "question_opinion"], "AT-HD-52 / AT-HTR-20 exact feature list")
     let window = PetSettingsWindow()
     let connectionPage = window.tabs.tabViewItems.first { $0.label == "연결과 동기화" }?.view
     try check(connectionPage.map { window.discordSection.isDescendant(of: $0) } == true,

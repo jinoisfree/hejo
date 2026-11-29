@@ -430,6 +430,9 @@
           "type": "string",
           "minLength": 1
         },
+        "question_opinion": {
+          "type": "boolean"
+        },
         "token": {
           "type": "string",
           "minLength": 1
@@ -1050,6 +1053,10 @@
           "minLength": 1
         },
         "button_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "client_msg_id": {
           "type": "string",
           "minLength": 1
         },

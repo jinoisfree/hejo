@@ -187,6 +187,12 @@ private final class HistoryTransportCredentials: GateCredentialStore {
         try bubbleHistoryCheck(store:store,fixture:fixture)
         let client = GateClient(store:store, credentials:HistoryTransportCredentials())
         defer { client.stop() }
+        if args.count > 6, args[5] == "question-opinion" {
+            try HistoryJumpInputHarness.runApplication {
+                try await HistoryQuestionOpinionHarness.run(client:client,args:args)
+            }
+            return
+        }
         if args.count > 6, args[5] == "chat-entry" {
             try await HistoryChatEntryHarness.run(client:client,args:args)
             return

@@ -319,7 +319,13 @@ import AppKit
             }
             let color:NSColor=row.answer != nil ? .systemGreen:selected==nil ? .systemGray:.systemBlue
             let controls=QuestionControls(row,key:key,controller:controller,circles:true,selected:selected?.button.id,editing:editing[row.messageID],onEdit:{[weak self] option in
-                self?.editing[row.messageID]=option;self?.redraw()
+                self?.editing[row.messageID]=option
+                controller.commentFocus=(row.messageID,true)
+                self?.redraw()
+            },onCancel:{[weak self] in
+                self?.editing[row.messageID]=nil
+                controller.clearOpinion(row.messageID)
+                self?.redraw()
             },choose:{ [weak self] button,text in
                 guard let self else{return}
                 if batch {

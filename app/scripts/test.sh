@@ -69,3 +69,11 @@ button_hover_output="$PWD/.build/button-hover/run"
 mkdir -p "$button_hover_output"
 if [[ -d .build/button-hover/baseline ]]; then export HEJO_BH_BASELINE_DIR="$PWD/.build/button-hover/baseline"; fi
 .build/app-tests --button-hover "$button_hover_output"
+
+
+HEJO_HISTORY_SPARKLE="$PWD/.build/sparkle-2.10.0" bash Tests/HistoryTransport.sh
+(
+  cd ..
+  "${HEJO_PYTHON:-python3}" -m pytest app/Tests/HistoryQuestionOpinionFixture.py -q -s \
+    -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider
+)

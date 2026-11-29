@@ -22,7 +22,7 @@ struct ReconnectDelay {
     mutating func reset() { attempt = 0 }
 }
 @MainActor final class GateClient {
-    static let features = ["rooms", "discord"]
+    static let features = ["rooms", "discord", "question_opinion"]
     lazy var history = HistoryHTTP(client: self)
     private(set) var historySession: String?
     private(set) var historyThrough = 0
@@ -53,6 +53,7 @@ struct ReconnectDelay {
     private(set) var replayComplete = false
     private(set) var connectionEpoch = 0
     private(set) var historyDeferSupported = false
+    private(set) var questionOpinionSupported = false
     private(set) var loginEpoch = 0
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
@@ -118,7 +119,7 @@ struct ReconnectDelay {
         socket?.cancel(with: .goingAway, reason: nil); socket = nil; pairCode = nil; signInFields = nil; token = nil
         knownHead = nil
         discord.reset(); historySession = nil; historyThrough = 0; liveSequence = 0
-        historyDeferSupported = false
+        historyDeferSupported = false; questionOpinionSupported = false
         backoff.reset(); welcomed = false; syncing = false; replayComplete = false
     }
     private func connectLoop(run: Int) async {
@@ -132,7 +133,7 @@ struct ReconnectDelay {
         while !Task.isCancelled && run == generation {
             knownHead = nil
             historySession = nil
-            historyDeferSupported = false
+            historyDeferSupported = false; questionOpinionSupported = false
             status = .connecting; welcomed = false; syncing = false; replayComplete = false
             do {
                 let deferSupported = store.historyMode ? try await history.preflight(address: store.settings.address) : false
@@ -162,7 +163,7 @@ struct ReconnectDelay {
             } catch {
                 guard run == generation, !Task.isCancelled else { return }
                 knownHead = nil
-                welcomed = false; historySession = nil; discord.reset()
+                welcomed = false; questionOpinionSupported = false; historySession = nil; discord.reset()
                 if error as? HistoryFailure == .updateRequired { status = .updateRequired; return }
                 if socket?.closeCode.rawValue == 1009 { status = .tooLarge }
                 if error is GateFailure { // Durable storage/protocol failures must not spin on reconnect.
@@ -208,6 +209,7 @@ struct ReconnectDelay {
                 guard saved else { status = .storageError; return false }
                 token = issued; pairCode = nil; signInFields = nil
             }
+            questionOpinionSupported = frame["question_opinion"] as? Bool == true
             welcomed = true; connectionEpoch += 1; replayComplete = store.historyMode; backoff.reset(); status = .connected
         case "pair_rejected": knownHead = nil; pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":

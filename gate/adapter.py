@@ -4,7 +4,7 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 from weakref import WeakValueDictionary
 from dataclasses import replace
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from contextvars import ContextVar
 import mimetypes
 import logging
@@ -808,61 +808,97 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     async def click(self, frame, conn, *, source=None):
         identifier = frame["msg_id"]
         async with self._reply_errors(frame, conn), self._question_lock(identifier):
-            original = self.journal.message(identifier)
-            projected = self.journal.history.resolve(identifier, include_policy=True)
-            if not original or not projected or "answer" not in projected:
-                return await self.server.error("button_expired", frame.get("id"), conn)
-            if error := self._question_error(original, conn):
-                return await self.server.error(error, frame.get("id"), conn)
-            button_id = frame["button_id"]
-            button = next((b for b in projected["buttons"] if b["id"] == button_id), None)
-            if button_id == "std:comment" and not reply_rules.explicit_buttons_only(projected):
-                button = reply_rules.standard()[2]
-            if not button or (reply_rules.defer_decision(projected) and (
-                    not getattr(conn, "defer_ready", False) or button["role"] == "confirm")):
-                return await self.server.error("button_expired", frame.get("id"), conn)
-            text = button["label"]
-            if button["role"] == "comment":
-                text = frame.get("text")
-                if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-                    return await self.server.error("invalid_text", frame.get("id"), conn)
-                text = text.strip()
-            elif "text" in frame:
-                return await self.server.error("invalid_text", frame.get("id"), conn)
-            if projected["answer"] and not button["repeat"]:
-                return await self.server.error("button_expired", frame.get("id"), conn)
-            proposal = original.get("_meta", {}).get("project_referral")
-            referral_decision = proposal and button["role"] in {"approve", "reject"}
-            if referral_decision:
-                handler = self._click_handlers.get("project_referral")
-                if source is not None or not handler or not getattr(conn, "defer_ready", False):
+            client_key = frame.get("client_msg_id")
+            if client_key is not None and (source is not None or "question_opinion" not in conn.features):
+                raise FrameError("invalid_frame")
+            # The ordinary send path takes the same lock before checking and recording a key.
+            async with self.files.lock if client_key is not None else nullcontext():
+                original = self.journal.message(identifier)
+                if not original:
+                    return await self.server.error("button_expired", frame.get("id"), conn)
+                if error := self._question_error(original, conn):
+                    return await self.server.error(error, frame.get("id"), conn)
+                button_id = frame["button_id"]
+
+                if client_key is not None:
+                    policy = self.journal.history.message(identifier) or {}
+                    if reply_rules.defer_decision(policy) and not getattr(conn, "defer_ready", False):
+                        raise FrameError("button_expired")
+                    previous = self._owner_message_by_client_key(client_key)
+                    if previous is not None:
+                        undo = previous.get("_meta", {}).get("undo", {})
+                        if (not undo.get("keyed_opinion") or previous.get("answer_to") != identifier
+                                or previous["text"] != frame.get("text") or undo.get("button_id") != button_id):
+                            raise FrameError("client_msg_id_conflict")
+                        if not self.journal.message(previous["msg_id"]):
+                            raise FrameError("button_expired")
+                        delivery = self.journal.history.undo(previous["msg_id"])
+                        if not delivery or not delivery.get("delivered"):
+                            raise FrameError("delivery_unconfirmed")
+                        remaining = max(0, min(reply_rules.UNDO_SECONDS,
+                                               int((datetime.fromisoformat(undo["until"]) - self._reply_clock()).total_seconds())))
+                        await self._ack_click(conn, identifier, previous["msg_id"], undo, remaining, frame.get("id"))
+                        return
+                projected = self.journal.history.resolve(identifier, include_policy=True)
+                if not projected or "answer" not in projected:
                     raise FrameError("button_expired")
-                outcome = await handler(proposal, original, button["role"])
-                if outcome != "accepted":
-                    await self.send("room:" + original["room"] if original.get("room") else original["employee"],
-                                    outcome, metadata={"hermes_profile":original["employee"],
-                                    "thread_id":original["thread"], "hejo_button_policy_version":1})
-                    raise FrameError("dispatch_failed")
-            now = self._reply_clock()
-            until = (now if referral_decision else now + timedelta(seconds=reply_rules.UNDO_GRACE_SECONDS)).isoformat()
-            undo = dict(until=until, button_id=button_id, kind=button["kind"], label=button["label"])
-            if source is not None:
-                undo["source"] = source
-            room = {"room": original["room"]} if original.get("room") else {}
-            prior_context = self.room_context(original["room"], original["thread"], original["employee"]) if room else None
-            answer = await self._record(dict(type="message", msg_id=str(uuid.uuid4()), employee=original["employee"],
-                thread=original["thread"], role="owner", text=text, files=[], buttons=[], reply_state=None,
-                client_msg_id=str(uuid.uuid4()), ts=now.isoformat(), answer_to=identifier, undo_until=until, **room),
-                {"undo":undo, **({"recipients":[original["employee"]]} if room else {})})
+                button = next((b for b in projected["buttons"] if b["id"] == button_id), None)
+                if button_id == "std:comment" and not reply_rules.explicit_buttons_only(projected):
+                    button = reply_rules.standard()[2]
+                if not button or (reply_rules.defer_decision(projected) and (
+                        not getattr(conn, "defer_ready", False) or button["role"] == "confirm")):
+                    return await self.server.error("button_expired", frame.get("id"), conn)
+                if client_key is not None and (button["role"] != "comment" or button["kind"] != "reply"):
+                    raise FrameError("invalid_frame")
+                text = button["label"]
+                if button["role"] == "comment":
+                    if client_key is not None and (
+                            original.get("reply_state") in {"closed", "answered"} or original.get("checklist") is not None):
+                        raise FrameError("button_expired")
+                    text = frame.get("text")
+                    if not isinstance(text, str) or not text.strip() or len(text) > 4000:
+                        return await self.server.error("invalid_text", frame.get("id"), conn)
+                    if client_key is None:
+                        text = text.strip()
+                elif "text" in frame:
+                    return await self.server.error("invalid_text", frame.get("id"), conn)
+                if projected["answer"] and not button["repeat"]:
+                    return await self.server.error("button_expired", frame.get("id"), conn)
+                proposal = original.get("_meta", {}).get("project_referral")
+                referral_decision = proposal and button["role"] in {"approve", "reject"}
+                if referral_decision:
+                    handler = self._click_handlers.get("project_referral")
+                    if source is not None or not handler or not getattr(conn, "defer_ready", False):
+                        raise FrameError("button_expired")
+                    outcome = await handler(proposal, original, button["role"])
+                    if outcome != "accepted":
+                        await self.send("room:" + original["room"] if original.get("room") else original["employee"],
+                                        outcome, metadata={"hermes_profile":original["employee"],
+                                        "thread_id":original["thread"], "hejo_button_policy_version":1})
+                        raise FrameError("dispatch_failed")
+                now = self._reply_clock()
+                until = (now if referral_decision else now + timedelta(seconds=reply_rules.UNDO_GRACE_SECONDS)).isoformat()
+                undo = dict(until=until, button_id=button_id, kind=button["kind"], label=button["label"])
+                if client_key is not None:
+                    undo["keyed_opinion"] = True
+                if source is not None:
+                    undo["source"] = source
+                room = {"room": original["room"]} if original.get("room") else {}
+                prior_context = self.room_context(original["room"], original["thread"], original["employee"]) if room else None
+                answer = await self._record(dict(type="message", msg_id=str(uuid.uuid4()), employee=original["employee"],
+                    thread=original["thread"], role="owner", text=text, files=[], buttons=[], reply_state=None,
+                    client_msg_id=client_key or str(uuid.uuid4()), ts=now.isoformat(), answer_to=identifier, undo_until=until, **room),
+                    {"undo":undo, **({"recipients":[original["employee"]]} if room else {})})
             if referral_decision:
                 await self._record(dict(type="state", msg_id=answer["msg_id"], **room),
                                    {"delivered": self._reply_clock().isoformat()})
                 await conn.send(dict(v=1, type="click_ack", msg_id=identifier, button_id=button_id,
                     answer_id=answer["msg_id"], undo_seconds=0, undo_until=until))
             else:
-                await self._deliver_answer(original, answer, undo, conn, retry=False, prior_context=prior_context)
+                await self._deliver_answer(original, answer, undo, conn, retry=False, prior_context=prior_context,
+                                           request_id=frame.get("id") if client_key is not None else None)
 
-    async def _deliver_answer(self, question, answer, undo, conn, *, retry, prior_context=None):
+    async def _deliver_answer(self, question, answer, undo, conn, *, retry, prior_context=None, request_id=None):
         room = {"room": question["room"]} if question.get("room") else {}
         identifier = question["msg_id"]
         if undo["kind"] == "reply":
@@ -879,10 +915,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 if retry and room:
                     prior_context = self.room_context(question["room"], question["thread"], question["employee"],
                                                       before=answer["seq"])
-                delivered = await self._reply_event(question, answer["text"], answer["msg_id"],
+                text = answer["text"]
+                if metadata.get("comment") and undo.get("keyed_opinion"):
+                    quoted = "\n".join("> " + line for line in question["text"].split("\n"))
+                    text = with_context(f"{identifier}\n{quoted}", text, "원 질문")
+                delivered = await self._reply_event(question, text, answer["msg_id"],
                                                     {"_hermes_button": metadata}, conn, prior_context=prior_context)
                 if not delivered:
-                    raise FrameError("button_expired")
+                    raise FrameError("delivery_failed" if undo.get("keyed_opinion") else "button_expired")
         else:
             mapping = question.get("_meta", {}).get("buttons", {}).get(undo["button_id"])
             if retry and not mapping:
@@ -910,8 +950,18 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 raise FrameError("button_expired")
         await self._record(dict(type="state", msg_id=answer["msg_id"], **room),
                            {"delivered": self._reply_clock().isoformat()})
-        await conn.send(dict(v=1, type="click_ack", msg_id=identifier, button_id=undo["button_id"],
-                             answer_id=answer["msg_id"], undo_seconds=reply_rules.UNDO_SECONDS, undo_until=undo["until"]))
+        await self._ack_click(conn, identifier, answer["msg_id"], undo, reply_rules.UNDO_SECONDS, request_id)
+
+    async def _ack_click(self, conn, identifier, answer_id, undo, seconds, request_id):
+        frame = dict(v=1, type="click_ack", msg_id=identifier, button_id=undo["button_id"],
+                     answer_id=answer_id, undo_seconds=seconds, undo_until=undo["until"])
+        if request_id is not None:
+            frame["id"] = request_id
+        await conn.send(frame)
+
+    def _owner_message_by_client_key(self, key):
+        return next((row for row in self.journal.records
+                     if row.get("role") == "owner" and row.get("client_msg_id") == key), None)
 
     async def _reply_event(self, question, text, event_id, raw, conn, *, prior_context=None):
         frame = dict(employee=question["employee"], thread=question["thread"], targeted=True, text=text)
@@ -998,10 +1048,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 await self.server.error(error, frame.get("id"), conn)
                 return
             if event_id is None:
-                for row in self.journal.records:
-                    if row.get("role") == "owner" and row.get("client_msg_id") == frame["client_msg_id"]:
-                        await conn.send(self.server.project(row, conn))
-                        return True
+                row = self._owner_message_by_client_key(frame["client_msg_id"])
+                if row is not None:
+                    if row.get("_meta", {}).get("undo", {}).get("keyed_opinion"):
+                        await self.server.error("client_msg_id_conflict", frame.get("id"), conn)
+                        return
+                    await conn.send(self.server.project(row, conn))
+                    return True
             targets = ([employee] if frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
             if not set(targets) <= known:
                 await self.server.error("unknown_employee", frame.get("id"), conn)
