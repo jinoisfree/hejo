@@ -224,6 +224,7 @@ import Foundation
         case entry(message: String?)
         case target
         case body(message: String?)
+        case latest
         case edge(older: Bool)
     }
 
@@ -255,6 +256,7 @@ import Foundation
         guard client.store.historyMode else { return }
         inputsChanged()
         threadWindowRequest = .init(id:id,scope:scope,key:key,purpose:purpose,completion:completion)
+        if purpose == .latest { failure = nil }
         startIfNeeded()
     }
 
@@ -299,7 +301,7 @@ import Foundation
                     switch request.purpose {
                     case .entry, .target:
                         if earlier >= max(4,9 - later) { return result.keys }
-                    case .body: return result.keys
+                    case .body, .latest: return result.keys
                     case .edge(let older):
                         if !older || earlier >= ThreadWindow.pageSize { return result.keys }
                     }
@@ -349,7 +351,10 @@ import Foundation
                 return try await scan(anchor:nil)
             }
             do {
-                if case .body = request.purpose { keys = [request.key] } else { keys = try await load() }
+                switch request.purpose {
+                case .body, .latest: keys = [request.key]
+                default: keys = try await load()
+                }
             } catch HistoryFailure.server("cursor_expired", _) {
                 keys = try await load()
             }
@@ -369,6 +374,18 @@ import Foundation
                 recentThreadWindows[request.scope] = keys
             case .body(let saved):
                 id = saved
+            case .latest:
+                if model.historyEndMessage(in:request.key).map({model.canDisplayHistoryBody($0,in:request.key)}) != true {
+                    do {
+                        try await loadThreadOpening(request.key,anchor:nil,context:context,run:run,
+                                                    loadLatestBody:true,current:current)
+                    } catch HistoryFailure.server("target_missing", _) {
+                        finish(nil)
+                        return
+                    }
+                }
+                finish(keys)
+                return
             }
             let message = id ?? model.history.summaries[request.key]?.rootID
             if let message, !model.canDisplayHistoryBody(message,in:request.key) {
@@ -516,7 +533,7 @@ import Foundation
         }
     }
     private func loadThreadOpening(_ key: ConversationKey, anchor: String?, context: String, run: Int,
-                                   current: () -> Bool = { true }) async throws {
+                                   loadLatestBody: Bool = false, current: () -> Bool = { true }) async throws {
         func superseded() -> Bool {
             guard current() else { return true }
             guard let anchor,let navigation,navigation.key == key else { return false }
@@ -538,7 +555,14 @@ import Foundation
         guard !superseded() else { return }
         try await content(summary.rootID,key:key,context:context,run:run)
         guard !superseded() else { return }
-        if let anchor {try await content(anchor,key:key,context:context,run:run)}
+        if let target = loadLatestBody ? model.historyEndMessage(in:key) : anchor {
+            if loadLatestBody,model.evictedHistoryBodies[target] != nil {
+                try await demand(.restore(key,target),context:context,run:run,publish:false)
+            } else {
+                if loadLatestBody { model.historyRestorePin = target }
+                try await content(target,key:key,context:context,run:run)
+            }
+        }
     }
     private func content(_ id: String, key: ConversationKey, context: String, run: Int, retry: Bool = true) async throws {
         guard model.history.contentKeys[id] == key, let reference = model.history.contentReferences[id],
@@ -650,7 +674,15 @@ import Foundation
                             self.contextDirty = true
                             self.dirty = true
                             let fresh = try await self.context(run)
-                            try await self.loadThreadWindow(request,context:fresh,run:run)
+                            do {
+                                try await self.loadThreadWindow(request,context:fresh,run:run)
+                            } catch HistoryFailure.server("unavailable", retryable:true) where request.purpose == .latest {
+                                // The server retains two contexts. A direct open can share all
+                                // slots with the preceding refresh and its selected-thread query.
+                                self.contextDirty = true
+                                let replacement = try await self.context(run)
+                                try await self.loadThreadWindow(request,context:replacement,run:run)
+                            }
                             continue
                         }
                         try self.check(run)
@@ -817,6 +849,7 @@ import Foundation
             }
         }
         if let selected = model.selected, model.history.summaries[selected] != nil,
+           !(threadWindowRequest?.key == selected && threadWindowRequest?.purpose == .latest),
            !holdsNavigationMessage(in:selected) {
             let page = try await query("messages",scope:selected.employee,context:context,run:run,
                                        fields:["target":["room":selected.employee,"thread":selected.thread]])

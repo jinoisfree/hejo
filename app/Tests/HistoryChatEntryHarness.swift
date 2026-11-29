@@ -6,6 +6,7 @@ import AppKit
         let threads: [String]
         let reply: String
         let roots: [String]
+        let endReplies: [String]
         let beta: [String]
         let port: Int
         let evidence: String
@@ -270,6 +271,139 @@ import AppKit
         try await wait("second-login"){ client.isConnected }
         view.chooseEmployee("alpha")
         try await captureFirst("after-logout",expected:Array(fixture.threads.suffix(10)))
+
+        let endKey = ConversationKey(employee:"alpha",thread:fixture.threads[125])
+        let middle = fixture.endReplies[2]
+        let last = fixture.endReplies[63]
+        let trace = evidence.appendingPathComponent("layout.jsonl")
+        var directFrames: [[String:Any]] = []
+        model.setVisible(false)
+        func scrollCommands() throws -> Int {
+            try String(contentsOf:trace,encoding:.utf8).split(separator:"\n").filter{
+                $0.contains("\"input\":\"scroll_to\"")
+            }.count
+        }
+        func endCard(_ key: ConversationKey) throws -> NativeThreadCard.Content {
+            guard let card = list.contents.first(where:{ $0.id == key.thread }) else {
+                throw HistoryFailure.server("missing end fixture card",retryable:false)
+            }
+            return card
+        }
+        func endBounds(_ id: String) -> CGRect? {
+            list.frame(for:endKey.thread,message:id,requiresMessage:true)
+        }
+        func lastAtBottom() -> Bool {
+            guard let rect = endBounds(last),let card = try? endCard(endKey),card.expanded else { return false }
+            let viewport = list.contentView.bounds
+            return rect.height > viewport.height && abs(rect.maxY-viewport.maxY) <= 1
+        }
+        func prepareMiddle() async throws {
+            try await wait("before-middle-page"){ !controller.historyLoading.busy && model.history.context != nil }
+            if try endCard(endKey).expanded {
+                view.chooseThread(endKey)
+            }
+            try await wait("middle-context"){ !controller.historyLoading.busy && model.history.context != nil }
+            guard let context = model.history.context else { throw HistoryFailure.changed }
+            let cached = try await control("middle")
+            guard let page = try JSONSerialization.jsonObject(with:cached) as? [String:Any] else {
+                throw HistoryFailure.invalidResponse
+            }
+            try model.applyHistoryMessages(page,key:endKey,context:context,generation:model.history.generation,anchor:middle)
+            try require(model.hasUnloadedNewerReplies(endKey) && model.historyEndMessage(in:endKey) == nil,"fixture did not hold only middle replies")
+            view.refresh()
+            view.layoutSubtreeIfNeeded()
+        }
+        func beginDirect(pile: Bool) async throws -> Int {
+            try await prepareMiddle()
+            try await control("hold-end")
+            let before = try scrollCommands()
+            let card = try endCard(endKey)
+            if pile {
+                guard let stack = card.replies?.compactMap({ piece -> (() -> Void)? in
+                    if case .stack(_,_,let toggle,_) = piece { return toggle }
+                    return nil
+                }).first else { throw HistoryFailure.server("missing reply stack",retryable:false) }
+                stack()
+            } else {
+                card.clickCard()
+            }
+            try await waitForHeldRequest("direct open never requested recent replies")
+            let unfolded = try endCard(endKey).expanded
+            try require((try? scrollCommands()) == before && !unfolded,
+                        "direct open showed or moved to middle replies before the recent page")
+            return before
+        }
+        func captureDirectFrame(_ stage: String, _ rect: CGRect, id: String) {
+            let clip = list.contentView.bounds
+            directFrames.append(["stage":stage,"message":id,"frame":frameNumber-1,
+                                 "messageBottom":rect.maxY,"viewportBottom":clip.maxY,
+                                 "messageHeight":rect.height,"viewportHeight":clip.height])
+        }
+        func observeDirect(_ stage: String, before: Int) async throws {
+            try await control("release")
+            // Stop sampling on the first frame that actually unfolds this card.
+            try await wait(stage){ (try? endCard(endKey).expanded) == true }
+            try snapshot(stage)
+            try require(lastAtBottom(),"first unfolded frame did not show the long final reply's end")
+            if let rect = endBounds(last) { captureDirectFrame(stage,rect,id:last) }
+            try await wait(stage + "-settled"){ !controller.historyLoading.busy && (try? scrollCommands()) == before + 1 }
+            try require((try? scrollCommands()) == before + 1 && lastAtBottom(),"direct open did not place exactly once")
+        }
+
+        try await observeDirect("direct-card-first",before:try await beginDirect(pile:false))
+        try await observeDirect("direct-pile-first",before:try await beginDirect(pile:true))
+        let beforeInput = try await beginDirect(pile:false)
+        list.readerInput(wheel:true)
+        try await control("release")
+        try await wait("direct-input-cancel"){ !controller.historyLoading.busy }
+        try require((try? scrollCommands()) == beforeInput && (try? endCard(endKey).expanded) == false,
+                    "reader input did not cancel the pending unfold and placement")
+        let beforeExit = try await beginDirect(pile:true)
+        view.chooseEmployee("beta")
+        try await captureFirst("direct-room-cancel",expected:fixture.beta)
+        try await control("release")
+        try await wait("direct-room-released"){ !controller.historyLoading.busy }
+        try require((try? scrollCommands()) == beforeExit,"direct placement crossed into another room")
+
+        view.chooseEmployee("alpha")
+        let rootKey = ConversationKey(employee:"alpha",thread:fixture.threads[129])
+        try await wait("root-ready"){ !controller.historyLoading.busy && (try? endCard(rootKey)) != nil }
+        let beforeRoot = try scrollCommands()
+        try endCard(rootKey).clickCard()
+        try await wait("direct-root-first"){ (try? endCard(rootKey).expanded) == true }
+        let rootFrame = list.frame(for:rootKey.thread,message:fixture.roots[129],requiresMessage:true)
+        try require(rootFrame.map{ abs($0.maxY-list.contentView.bounds.maxY) <= 1 } == true,
+                    "root-only thread did not show its root end")
+        if let rootFrame { captureDirectFrame("direct-root-first",rootFrame,id:fixture.roots[129]) }
+        try snapshot("direct-root-first")
+        try await wait("root-placement-trace"){ (try? scrollCommands()) == beforeRoot + 1 }
+        try JSONSerialization.data(withJSONObject:directFrames,options:[.prettyPrinted,.sortedKeys])
+            .write(to:evidence.appendingPathComponent("direct-frames.json"))
+
+        try model.memberState.join(member:"fixture-a",hub:"fixture-hub",legacy:[:])
+        view.revealHistorySearch(endKey,id:middle)
+        try await wait("explicit-middle"){ endBounds(middle)?.intersects(list.contentView.bounds) == true && !controller.historyLoading.busy }
+        try require(!lastAtBottom(),"search yielded to thread-end placement")
+        guard let middleFrame = endBounds(middle) else { throw HistoryFailure.invalidResponse }
+        list.readerInput(wheel:false)
+        list.contentView.scroll(to:NSPoint(x:0,y:middleFrame.minY+12))
+        list.reflectScrolledClipView(list.contentView)
+        view.chooseEmployee("beta")
+        try await captureFirst("account-a-leave",expected:fixture.beta)
+        view.chooseEmployee("alpha")
+        try await wait("restore-explicit-middle"){ endBounds(middle)?.intersects(list.contentView.bounds) == true }
+        try require(endBounds(middle).map{abs($0.minY-list.contentView.bounds.minY+12) <= 1} == true && !lastAtBottom(),
+                    "saved reply yielded to thread-end placement")
+        view.chooseEmployee("beta")
+        try await captureFirst("account-switch-before",expected:fixture.beta)
+        let loginBeforeSwitch = client.loginEpoch
+        try model.memberState.join(member:"fixture-b",hub:"fixture-hub",legacy:[:])
+        view.chooseEmployee("alpha")
+        try await captureFirst("account-switch-first",expected:Array(fixture.threads.suffix(10)))
+        try require(client.loginEpoch == loginBeforeSwitch && model.memberState.account.hasSuffix("/fixture-b") &&
+                    endBounds(middle)?.intersects(list.contentView.bounds) != true,"account switch reused another account's reader position")
+        try snapshot("account-switch-first")
+        try client.store.update { $0.stateAccount = nil }
 
         // Both rooms contain this thread ID, but only the alpha root is the destination.
         view.chooseHome()

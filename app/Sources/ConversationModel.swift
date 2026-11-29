@@ -573,6 +573,11 @@ struct ConversationThread: Identifiable {
         return id == root || historyReplyIDs(key).contains(id)
     }
 
+    func historyEndMessage(in key: ConversationKey) -> String? {
+        guard history.messagePages[key]?.newerCount == 0 || hasUnpagedLiveHistory(key) else { return nil }
+        return historyReplyIDs(key).last ?? history.summaries[key]?.rootID
+    }
+
     func hasUnpagedLiveHistory(_ key: ConversationKey) -> Bool {
         guard history.messagePages[key] == nil, let root = history.summaries[key]?.rootID,
               !history.deletedMessages.contains(root) else { return false }

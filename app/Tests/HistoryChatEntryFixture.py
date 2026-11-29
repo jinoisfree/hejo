@@ -9,7 +9,7 @@ import time
 from aiohttp import web
 import pytest
 
-from gate.history import HistoryError
+from gate.history import HistoryError, HistorySession
 from gate.tests.support import airport, gate, pytest_sessionfinish, registered
 from app.Tests.HistoryAutoloadFixture import fixture_id
 
@@ -21,6 +21,8 @@ async def test_chat_entry(gate, tmp_path):
     threads = [fixture_id(5000 + i) for i in range(130)]
     beta = [fixture_id(6000 + i) for i in range(3)] + [threads[9]]
     roots = []
+    end_replies = []
+    end_thread = threads[125]
     for room, keys in (("alpha", threads), ("beta", beta)):
         for index, key in enumerate(keys):
             result = await gate.send(room, (f"Fixture {index + 1}\n" + "One more line\n" * 4).strip(),
@@ -32,6 +34,13 @@ async def test_chat_entry(gate, tmp_path):
                 reply = await gate.send(room, "\n".join(f"Reply fixture line {i}" for i in range(48)),
                                         metadata={"thread_id": key})
                 assert reply.success
+            if room == "alpha" and key == end_thread:
+                for number in range(64):
+                    text = (f"End fixture {number}" if number < 63 else
+                            "\n".join(f"Last long reply line {line}" for line in range(64)))
+                    sent = await gate.send(room, text, metadata={"thread_id": key})
+                    assert sent.success
+                    end_replies.append(sent.message_id)
 
     queries = []
     held = asyncio.Event()
@@ -42,7 +51,9 @@ async def test_chat_entry(gate, tmp_path):
     async def query(session, context, document, rooms):
         fields = {key: document.get(key) for key in ("kind", "scope", "anchor")}
         cursor = document.get("cursor")
-        entry = dict(fields, cursor=bool(cursor), began=time.monotonic())
+        target = document.get("target")
+        entry = dict(fields, cursor=bool(cursor), began=time.monotonic(),
+                     thread=target.get("thread") if isinstance(target, dict) else None)
         if cursor:
             entry["cursorID"] = hashlib.sha256(cursor.encode()).hexdigest()[:16]
         queries.append(entry)
@@ -51,6 +62,10 @@ async def test_chat_entry(gate, tmp_path):
                 if hold == "hold-alpha" or hold == "hold-anchor" and document.get("anchor"):
                     entry["held"] = True
                     await asyncio.wait_for(held.wait(), timeout=10)
+            if hold == "hold-end" and document["kind"] == "resolve" and \
+                    entry["thread"] == end_thread and not document.get("anchor"):
+                entry["held"] = True
+                await asyncio.wait_for(held.wait(), timeout=10)
             response = await original(session, context, document, rooms)
             if document["kind"] == "threads":
                 entry["threads"] = [row.get("key", {}).get("thread") for row in response["items"]]
@@ -81,6 +96,12 @@ async def test_chat_entry(gate, tmp_path):
             # The old waiter stays at the barrier. Only new requests continue.
             hold = None
             await asyncio.gather(*(connection.close() for connection in tuple(gate.server.connections)))
+        elif action == "middle":
+            # A realistic cached reply page, created outside the app's query budget.
+            session = HistorySession(gate.journal.history)
+            page = session.messages(context="fixture", request="fixture-cache", key=("alpha", end_thread),
+                                    anchor=end_replies[2])
+            return web.json_response(page)
         elif action == "delete":
             await gate._record({"type": "delete", "scope": "thread", "room": "alpha", "thread": threads[9]})
         elif action == "allow-pair":
@@ -97,6 +118,7 @@ async def test_chat_entry(gate, tmp_path):
     await site.start()
     fixture = tmp_path / "chat-entry.json"
     fixture.write_text(json.dumps(dict(threads=threads, beta=beta, reply=reply.message_id, roots=roots,
+                                       endReplies=end_replies,
                                        port=site._server.sockets[0].getsockname()[1],
                                        evidence=str(evidence))), encoding="utf-8")
     trace = evidence / "layout.jsonl"
@@ -114,6 +136,10 @@ async def test_chat_entry(gate, tmp_path):
         print(stdout.decode(), end="")
         assert trace.stat().st_size > 0
         held_for_warm = next(row for row in queries if row.get("held"))
+        assert sum(row.get("held", False) and row.get("thread") == end_thread for row in queries) == 4
+        for image in ("direct-card-first.png", "direct-pile-first.png", "direct-root-first.png",
+                      "account-switch-first.png"):
+            assert (evidence / image).stat().st_size > 0
         assert held_for_warm["kind"] == "threads" and not held_for_warm["anchor"]
         anchor = [row for row in queries if row.get("anchor") == threads[9] and row["kind"] == "threads"]
         assert any(row.get("threads") == threads[9:59] and not row["cursor"] for row in anchor)
