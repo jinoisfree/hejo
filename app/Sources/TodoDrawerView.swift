@@ -21,7 +21,7 @@ import AppKit
     private lazy var batchToggle=HejoButton(frame:.zero)
     private let filters=NSView(), filterTrack=ComposerModeTrack()
     private lazy var close=TodoDrawerButton("✕"){[weak self] in self?.onClose?()}
-    private let scroll=NSScrollView(), stack=NSStackView()
+    private let scroll=NSScrollView(), stack=TodoDrawerList()
     private var appearanceObserver: NSObjectProtocol?
     private var viewportObserver: NSObjectProtocol?
     var onViewport: (([TodoDrawerModel.Card]) -> Void)?
@@ -103,7 +103,8 @@ import AppKit
         scroll.frame=CGRect(x:0,y:footerHeight,width:width,height:max(0,bounds.height-band-footerHeight))
         stack.frame.size.width=PetController.drawerWidth
         stack.layoutSubtreeIfNeeded()
-        stack.frame.size.height=max(scroll.frame.height,stack.fittingSize.height)
+        // Natural height only: spare room stays empty below the list instead of being handed to a card or group.
+        stack.frame.size.height=stack.fittingSize.height
         stack.layoutSubtreeIfNeeded()
         reportViewport()
     }
@@ -419,6 +420,11 @@ private final class TodoDrawerButton: HejoButton {
     init(_ text:String,perform:@escaping()->Void){self.perform=perform;super.init(frame:.zero);configure(text,shape:.text,action:perform)}
     required init?(coder:NSCoder){fatalError()}
     @objc private func pressed(){perform()}
+}
+
+/// The scrolled list. It is flipped so that a list shorter than the pane stays at the top, at its natural height.
+private final class TodoDrawerList:NSStackView {
+    override var isFlipped:Bool {true}
 }
 
 private final class TodoDrawerDivider:NSView {

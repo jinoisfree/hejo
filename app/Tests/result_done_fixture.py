@@ -41,20 +41,24 @@ def thread_script(mode):
 
 class ResultGate:
     def __init__(self, mode):
+        self.drawer_groups = mode == "drawer-card"
+        if self.drawer_groups:
+            mode = "buttons"
         self.mode = mode
         self.thread = str(uuid4())
         self.clicks = []
         self.sends = 0
         self.seq = 0
         self.posts = []
-        for role, labels in thread_script(mode):
+        script = [("employee", APPROVAL)] * 6 if self.drawer_groups else thread_script(mode)
+        for role, labels in script:
             self.posts.append(self.message(role, labels))
         self.answers, self.commands, self.queries = {}, [], []
         self.remaining_on_resolve = {}
         self.hide_preview = False
         self.notice_revision = self.seq
         self.behavior = ""
-        if mode == "buttons":
+        if mode == "buttons" and not self.drawer_groups:
             shapes={"승인":("approve","circle"),"거절":("reject","xmark"),"의견":("comment","pencil"),
                     "확인":("confirm","checkmark"),"메모":("other","note.text"),"메모+노션":("other","doc.on.doc"),
                     "되돌리기":("undo","arrow.uturn.backward")}
@@ -228,6 +232,8 @@ class ResultGate:
             rows=self.ask_rows()
             if len(self.answers)==len(rows): notices=[]
             if notices: notices[0].update(revision=self.notice_revision,asksPreview=[r for r in rows if not r["answer"]][:3],asksWaiting=len(rows)-len(self.answers),asksAnswered=len(self.answers))
+        if self.drawer_groups:
+            notices = self.drawer_notices()
         if self.mode=="buttons" and kind=="receipt":
             page["items"]=[dict(client_msg_id=i,status="not_found") for i in body["target"]]
         elif kind=="asks":
@@ -270,6 +276,21 @@ class ResultGate:
             assert kind == "questions", body
         from email.utils import format_datetime
         return web.json_response(page,headers={"Date":format_datetime(self.now(),usegmt=True)} if self.mode=="buttons" else {})
+
+    def drawer_notices(self):
+        rows = self.ask_rows()
+        groups = (rows[:1], rows[1:3], rows[3:5], rows[5:])
+        notices = []
+        for index, group in enumerate(groups):
+            waiting = [row for row in group if row["answer"] is None]
+            if waiting:
+                notice = self.notice_row()
+                notice.update(id=group[0]["id"], key=dict(room=EMPLOYEE, thread=f"drawer-{index}"),
+                              timestamp=f"2026-01-01T00:0{index}:00Z", preview=f"질문 묶음 {index + 1}",
+                              revision=self.notice_revision, asksPreview=waiting,
+                              asksWaiting=len(waiting), asksAnswered=len(group) - len(waiting))
+                notices.append(notice)
+        return notices
 
     async def control(self, _request):
         data=await _request.json()
@@ -339,7 +360,8 @@ async def run(mode, binary):
     address = f"127.0.0.1:{site._server.sockets[0].getsockname()[1]}"
     try:
         with tempfile.TemporaryDirectory(prefix="hejo-result-done-") as home:
-            process = await asyncio.create_subprocess_exec(binary, "--buttons" if mode=="buttons" else "--result-done", home, address, mode)
+            entry = mode if mode in ("buttons", "drawer-card") else "result-done"
+            process = await asyncio.create_subprocess_exec(binary, f"--{entry}", home, address, mode)
             try:
                 assert await asyncio.wait_for(process.wait(), 90) == 0, mode
             finally:

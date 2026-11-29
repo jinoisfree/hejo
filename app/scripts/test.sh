@@ -69,3 +69,5 @@ button_hover_output="$PWD/.build/button-hover/run"
 mkdir -p "$button_hover_output"
 if [[ -d .build/button-hover/baseline ]]; then export HEJO_BH_BASELINE_DIR="$PWD/.build/button-hover/baseline"; fi
 .build/app-tests --button-hover "$button_hover_output"
+
+"${HEJO_PYTHON:-python3}" Tests/result_done_fixture.py .build/app-tests drawer-card
