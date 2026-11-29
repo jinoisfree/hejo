@@ -659,7 +659,8 @@ import Foundation
                         try self.check(run)
                         self.seedNeeded = false
                     }
-                    if refresh {
+                    let directOpen = self.threadWindowRequest?.purpose == .latest
+                    if refresh && !directOpen {
                         try await self.refresh(context:context,run:run)
                         self.failure = nil
                         self.refreshFailed = false
@@ -686,6 +687,12 @@ import Foundation
                             continue
                         }
                         try self.check(run)
+                    }
+                    if refresh && directOpen {
+                        // The card already identifies its thread. Give its last page the
+                        // query slots before refreshing the room and sidebar aggregates.
+                        self.dirty = true
+                        continue
                     }
                     while let request = self.demands.first {
                         try await self.demand(request,context:context,run:run)

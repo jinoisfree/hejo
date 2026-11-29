@@ -299,10 +299,15 @@ import AppKit
         }
         func prepareMiddle() async throws {
             try await wait("before-middle-page"){ !controller.historyLoading.busy && model.history.context != nil }
-            if try endCard(endKey).expanded {
-                view.chooseThread(endKey)
+            let current = try endCard(endKey)
+            if current.expanded {
+                guard let fold = current.actions.first(where:{ $0.identifier == "fold-"+endKey.thread }) else {
+                    throw HistoryFailure.server("fixture could not close the expanded card",retryable:false)
+                }
+                fold.invoke()
             }
-            try await wait("middle-context"){ !controller.historyLoading.busy && model.history.context != nil }
+            try await wait("middle-context"){ !controller.historyLoading.busy && model.history.context != nil &&
+                (try? endCard(endKey).expanded) == false }
             guard let context = model.history.context else { throw HistoryFailure.changed }
             let cached = try await control("middle")
             guard let page = try JSONSerialization.jsonObject(with:cached) as? [String:Any] else {
