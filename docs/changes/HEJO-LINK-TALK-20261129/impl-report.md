@@ -22,7 +22,7 @@
 - `link_decisions.py`: 판정(삭제·거절·제목 하나·안내), 체크 목록 질문(🔴, `[[체크: …]]`, `제출:` 없음), 열린 질문의 답(`선택: …`, `건너뛰기`·`취소`, 다섯 이름 밖 낱말 무시), 질문 하나만 열림, `handle`을 잠금 안 판정 + 잠금 밖 작업(원본 삭제는 잠금 밖), 결과·되돌림 문장, `default_call_tool`. `Decisions` 생성자에 `source`·`call_tool`·`owner_check`·`clock`(기존 호출은 그대로).
 - 체크 목록 허용(D4-1): `button_policy.SCRIPT_CHECKLISTS`+`script_checklist_allowed`, `guard`, `reply_buttons.extract_checklist(script=…)`, `delivery.presentation`·`slack_blocks.apply`가 스크립트 이름을 넘긴다. 운영 정책 파일은 열기만 했고 바꾸지 않았다.
 - `hermes/bin/hermes-work-forget`(되살리기 명령, `--restore <결정키> [--yes]`). 서버에는 TASK-03에서 설치한다.
-- 문서: `docs/작은하마.md`(삭제 흐름 절), `docs/학습과-알림.md`(스크립트 소유 체크 목록), `ops-targets.md`(되살리기 절차·연습 기록).
+- 문서: 보고 담당 직원 설명서(삭제 흐름 절), `docs/학습과-알림.md`(스크립트 소유 체크 목록), `ops-targets.md`(되살리기 절차·연습 기록).
 - 시험 `team-kit/tests/test_link_talk.py` 34개.
 
 ### TASK-02 (hejo 문, 공개·운영 줄 같은 변경)
@@ -68,3 +68,27 @@
 - 바뀌는 team-kit 파일 18개의 시작 커밋 sha256은 서버 실행 원본과 같다(`candidate/base-vs-installed.txt`, 18줄 모두 `same`). 새 파일 `work_forget.py`, 새 명령 `hermes/bin/hermes-work-forget`.
 - 문은 운영 문 줄 `73f31ef5c9382ef3498767f92cecf248656fd412`(시작 `392c23f`)로 새 릴리스를 만든다. 공개 줄은 `40ca6cc6c58d41de27fb24feb95af9fc9797025a`(시작 `f85f205`, 빨리 감기 가능)로 TASK-04의 푸시 대상이 된다.
 - 설치·재시작·`./sync`·운영 저장소 main 커밋·`config.yaml` 확인은 이 보고에서 하지 않았다.
+
+## 7. TASK-03 서버 적용 결과 (2026-11-29, 실제 값은 운영 저장소 `ops-targets.md` '적용 결과')
+
+### 커밋·푸시 대상
+| 저장소 | 커밋 | 비고 |
+|---|---|---|
+| 운영 저장소 main | `5fc52892650f064b6c699181bee941e25bc350c9`(부모 `ee4ab72b`) | team-kit 실행 원본 미러 21개(수정 18·새 3) + 문서 3개(`ops-targets.md`·보고 담당 직원 설명서·`학습과-알림.md`), 24개 파일. 원격은 `c0f142df`라 빨리 감기 |
+| 공개 hejo(이 저장소) | `40ca6cc6c58d41de27fb24feb95af9fc9797025a` | TASK-02 공개 줄. `github/main`(`f85f205`)이 조상이라 빨리 감기. 서버에는 설치하지 않는다(서버는 운영 문 줄 `73f31ef5c9382ef3498767f92cecf248656fd412`) |
+
+### 한 일
+1. **사전 확인** 통과: 운영 main이 시작 커밋 그대로, 바꿀 18개 실행 원본의 sha256이 기준과 모두 일치(심링크 0), 새 파일 3개는 실행 원본에 없음, 문 설치 링크 6개가 모두 이전 릴리스, 게이트웨이 `running`·진행 중 턴·작업 0·재시작 요청 없음, `hermes-plugin-store --check` 종료 0.
+2. **보관·롤백 연습**: 바뀔 18개 파일과 링크 목록을 `.build/link-talk/backup/`(0700)에 sha256과 함께 보관. 0700 임시 사본에서 적용 → 복원하고 전체 파일 해시가 보관본과 같음을 확인한 뒤 임시 사본 삭제. 첫 연습은 인자 누락으로 적용이 실행되지 않아 무효로 버리고 다시 했다.
+3. **문**: 운영 문 줄 `73f31ef`로 새 공용 릴리스 폴더를 만들고(`hejo-release`, 53개 파일이 커밋 트리와 일치, 이전 릴리스와 다른 파일은 `RELEASE`·`gate/README.md`·`gate/discord.py` 셋), `hejo-install --home` 1회로 링크 6개를 옮겼다. 루트·프로필 `config.yaml` 수정 시각 불변.
+4. **team-kit**: 후보 21개를 임시 파일 + 이름 바꾸기로 교체(권한 유지, 새 명령만 0755). `hermes-plugin-store --check` 전·후 종료 0. 재시작 전에 실행 원본 lib로 가져오기 시험 통과.
+5. **재시작 1회**(종료 0), 롤백 0회. 새 프로세스의 hejo 6·Slack·photon·Discord 연결이 이전과 같고, 새 로그 구간의 경고 2종은 이전부터 매 재시작에 나던 것이며 `hejo`·`gate`·`discord` 관련 경고·오류·Traceback은 0.
+6. **AT-LT-21(읽기만)**: 대상 항목에 `work_forget.find`를 실행 중 게이트웨이와 같은 환경으로 실행. 찾은 체크 이름은 `업무 기록`·`진단 기록` 두 개이고 원본 앱 항목은 0(장부 `source_links` 0과 일치), 읽지 못한 곳 0. 장부 행 `common_work` 1·`source_health` 2·`common_work_events` 11·`knowledge_refs` 0·`source_links` 0·영수증 1. 저장소별 개수는 `ops-targets.md`. 실제 장부 행·상태·진단·정책 파일의 sha256(96줄)이 전후 같고 장부 파일 sha256도 같다. 글 게시·삭제·되살리기 0.
+7. **`link_decisions.enabled()`**: 보고 담당 직원 홈에서 `True`(결과만).
+8. **`./sync`** 종료 0, 수집된 변경 = 후보 21개와 같음(sha256 불일치 0)에 이전부터 있던 서비스 정의(plist) 변경 한 건뿐(이 작업 몫 아님, 커밋하지 않음). `./airport-check` 종료 0(PASS 10건, boundary 기준선과 같음, 커밋 훅 안에서는 80으로 한 번 더 PASS). 운영 main에 `git commit --only`(24개 경로).
+
+### 확인된 것·확인하지 못한 것
+- `[확인]` 원본 삭제 도구 이름 3개(캘린더·애플 메모·Notion)는 보고 담당 직원 홈 기준의 새 프로세스(게이트웨이와 같은 파이썬·부트스트랩)에서 모두 registry에 있다.
+- `[미확인]` 실행 중인 게이트웨이 프로세스 안에서 사장 대화로 도구가 불릴 때 `notion`이 보이는지: 루트 홈 기준 새 프로세스에서는 캘린더·메모만 있고 `notion`은 없었고(`notion`은 직원 홈에 따라 등록되는 팩), 다른 직원 홈은 셋 다 없다. 호출은 실제 삭제라 하지 않았다. 없으면 코드가 `LookupError`로 실패 처리하고 "지우지 못한 원본은 앱에서 직접 지워 주세요"를 안내한다(시험으로 확인된 안전한 실패). 사장 관측(AT-LT-30)에서 Notion 원본을 체크했을 때 확인한다.
+- `[미실행]` 실제 스레드 글·실제 삭제·되살리기 실행·실제 디스코드 상호작용(방법 A)은 하지 않았다. 사장 관측 AT-LT-30 몫이다.
+- 이 작업에서 `git push`는 하지 않았다. 푸시 대상은 위 표의 두 커밋이며 사용자 승인(플러그인) 뒤에만 나간다.
