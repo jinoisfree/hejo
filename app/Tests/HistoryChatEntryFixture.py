@@ -131,6 +131,23 @@ async def test_chat_entry(gate, tmp_path):
             if cursor_id is not None:
                 assert cursor_ends.get(cursor_id, 0) <= row["began"], "concurrent duplicate cursor"
                 cursor_ends[cursor_id] = row["ended"]
+        restart_evidence = evidence / "restart"
+        restart_evidence.mkdir(exist_ok=True)
+        restart_fixture = tmp_path / "restart.json"
+        restart_values = json.loads(fixture.read_text(encoding="utf-8"))
+        restart_values["evidence"] = str(restart_evidence)
+        restart_fixture.write_text(json.dumps(restart_values), encoding="utf-8")
+        # Use the first process's application data directory with a fresh process and pairing.
+        process = await asyncio.create_subprocess_exec(
+            str(Path("app/.build/history-transport-tests").resolve()),
+            f"127.0.0.1:{gate.server.port}", gate.auth.pair_code(), str(tmp_path / "app-home"),
+            threads[9], "chat-entry", str(restart_fixture), "restart",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=45)
+        (restart_evidence / "app.stdout.log").write_bytes(stdout)
+        (restart_evidence / "app.stderr.log").write_bytes(stderr)
+        assert process.returncode == 0 and b"CHAT ENTRY RESTART PASS" in stdout, stderr.decode()[-4000:]
+        print(stdout.decode(), end="")
     finally:
         held.set()
         if process.returncode is None:

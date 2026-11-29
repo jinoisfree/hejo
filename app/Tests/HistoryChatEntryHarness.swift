@@ -11,6 +11,80 @@ import AppKit
         let evidence: String
     }
 
+    private static func measuredEdges(evidence: URL) async throws {
+        let list = NativeThreadList(frame:NSRect(x:0,y:0,width:800,height:1000))
+        let window = NSWindow(contentRect:list.frame,styleMask:[],backing:.buffered,defer:false)
+        window.contentView = list
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        list.reduceMotion = { true }
+        list.automaticallyTicks = false
+        list.table.intercellSpacing = .zero
+
+        func row(_ index: Int, height: CGFloat) -> NativeThreadCard.Content {
+            .init(id:"row-\(index)",top:[.accessory(id:"height-\(index)",height:height,view:{ NSView() })],
+                  replies:nil,rail:nil,actions:[],deleting:nil,style:.init(inset:0,fill:0,stroke:nil,lineWidth:0),
+                  bell:nil,onBell:{},clickCard:{},quiet:.secondaryLabelColor,expanded:false)
+        }
+        func require(_ value: @autoclosure () -> Bool, _ label: String) throws {
+            guard value() else { throw HistoryFailure.server(label,retryable:false) }
+        }
+        let keys = (0..<123).map { ConversationKey(employee:"fixture",thread:String($0)) }
+        var visible = ThreadWindow()
+        var loaded = Array(visible.visibleKeys(keys,target:nil))
+        while list.needsMoreRows(loaded.map{ row(Int($0.thread)!,height:40) }) {
+            try require(visible.extend(keys,older:true) == 0,"tall viewport ran out of fixture rows")
+            loaded = Array(visible.visibleKeys(keys,target:nil))
+        }
+        try require(loaded.count == 30 && list.contentView.bounds.size == CGSize(width:800,height:1000),
+                    "40pt cards did not fill a 1000pt clip in display-sized steps")
+        for _ in 0..<9 { try require(visible.extend(keys,older:true) == 0,"short intermediate step") }
+        try require(visible.extend(keys,older:true) == 7 && visible.first == keys.first,
+                    "the last extension did not show exactly three rows")
+
+        window.setContentSize(NSSize(width:800,height:600))
+        list.layoutSubtreeIfNeeded()
+        var rows = (0..<30).map { row($0,height:120) }
+        let post = NativeThreadCard.Post(id:"fixture-visible-reply",mine:false,text:NSAttributedString(string:"Fixture reply"),
+                                        speaker:"Fixture",time:"",avatar:ProfileAvatar(),nameColor:.labelColor,openLink:{ _ in })
+        rows[15].replies = [.post(post)]
+        list.show(Array(rows[10...]),identity:"fixture-room",historyMode:true)
+        list.layoutSubtreeIfNeeded()
+        func replyFrame() throws -> CGRect {
+            guard let rect = list.frame(for:"row-15",message:post.id,requiresMessage:true) else {
+                throw HistoryFailure.server("missing visible post geometry",retryable:false)
+            }
+            return rect
+        }
+        list.readerInput(wheel:false)
+        list.contentView.scroll(to:NSPoint(x:0,y:try replyFrame().minY + 12))
+        list.reflectScrolledClipView(list.contentView)
+        let reference = try replyFrame().minY - list.contentView.bounds.minY
+        var samples: [[String:Any]] = []
+        for tick in 0..<16 {
+            if tick == 1 { list.show(rows,identity:"fixture-room",historyMode:true) }
+            if tick == 5 {
+                // The image arrives after its card already acquired a measured row.
+                rows[14].top = [.accessory(id:"fixture-attachment",height:280,view:{
+                    let attached = NSImage(size:NSSize(width:200,height:280),flipped:false) { box in
+                        NSColor.systemGray.setFill()
+                        NSBezierPath(rect:box).fill()
+                        return true
+                    }
+                    return NSImageView(image:attached)
+                })]
+                list.show(rows,identity:"fixture-room",historyMode:true)
+            }
+            list.layoutSubtreeIfNeeded()
+            let actual = try replyFrame().minY - list.contentView.bounds.minY
+            samples.append(["frame":tick,"replyID":post.id,"replyY":actual,"origin":list.contentView.bounds.minY])
+            try require(abs(actual-reference) <= 1,"delayed AppKit attachment moved the reply")
+            try await Task.sleep(nanoseconds:16_666_667)
+        }
+        try JSONSerialization.data(withJSONObject:samples,options:[.prettyPrinted,.sortedKeys])
+            .write(to:evidence.appendingPathComponent("geometry.json"))
+    }
+
     static func run(client: GateClient, args: [String]) async throws {
         let fixture = try JSONDecoder().decode(Fixture.self,from:Data(contentsOf:URL(fileURLWithPath:args[6])))
         let home = URL(fileURLWithPath:args[3])
@@ -112,6 +186,10 @@ import AppKit
         view.chooseEmployee("alpha")
         try await captureFirst("latest",expected:Array(fixture.threads.suffix(10)))
         try snapshot("latest")
+        if args.last == "restart" {
+            print("CHAT ENTRY RESTART PASS")
+            return
+        }
         view.chooseEmployee("beta")
         try await captureFirst("short-room",expected:fixture.beta)
         model.setVisible(true)
@@ -213,6 +291,7 @@ import AppKit
         try await wait("after-delete"){ model.isHome && !cards().isEmpty && !controller.historyLoading.busy }
         try require(!cards().contains(homeID) && cards().contains("4:beta" + target.thread),"deleted location did not fall back to latest")
         try snapshot("home-after-delete")
+        try await measuredEdges(evidence:evidence)
         print("CHAT ENTRY PASS")
 
         func homeFrame() throws -> CGRect {
