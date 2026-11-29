@@ -161,7 +161,16 @@ private final class AlertFixtureCredentials: GateCredentialStore {
         try await go("select")
         renderDrawer()
         if entry == "thread" {
-            guard let thread = view.history.contents.first(where: { $0.id == key.thread }) else {
+            guard let root = model.history.summaries[key]?.rootID,
+                  let thread = view.history.contents.first(where: { card in
+                      card.top.contains { piece in
+                          switch piece {
+                          case .post(let post): return post.id == root
+                          case .accessory(let id,_,_): return id == root
+                          default: return false
+                          }
+                      }
+                  }) else {
                 throw HistoryFailure.server("alert_fixture_missing_chat_thread", retryable: false)
             }
             thread.clickCard()
