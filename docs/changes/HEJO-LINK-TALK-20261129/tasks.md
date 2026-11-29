@@ -1,9 +1,10 @@
-# HEJO-LINK-TALK 작업
+# HEJO-LINK-TALK 작업 (spec 2판)
 
 | TASK | 내용 | REQ/AC | 시험 | 선행 | 상태 |
 |---|---|---|---|---|---|
-| TASK-01 | 운영 저장소 worktree에서 후보 구현: (1) 장부 밖 `common_id` 소비자 조사 (2) `link_decisions.py`·`common_work_links.py`·`button_policy.py` 변경 (3) 시험 `tests/test_link_talk.py` | REQ-LT-01~04, NFR-LT-01 | AT-LT-01~12 | 없음 | 대기 |
-| TASK-02 | 서버 실행 원본 교체·재시작 1회·`./sync`·운영 저장소 main 커밋 | 같음 | AT-LT-04 재실행, 적용 확인 | TASK-01 | 대기 |
-| 사장 관측 | 실제 스레드에서 지시·`삭제` | REQ-LT-02 | AT-LT-20 | TASK-02 | 대기 |
+| TASK-00 | 계획 독립 검토(구현 담당 모델): spec 2판·수락 시험을 코드와 대조해 빠진 저장소, 순서·실패 처리 결함, 승인 우회 위험을 `plan-review.md`에 | 전체 | — | 없음 | 대기 |
+| TASK-01 | 운영 저장소 worktree에서 후보 구현: (1) 저장소·원본 삭제 경로 재확인과 실제 데이터 개수 세기(읽기만) (2) 저장소별 refs/remove/restore, 장부 메서드, 조정자, link_decisions, button_policy, 되살리기 명령 (3) 시험 | REQ-LT-01~06, NFR-LT-01 | AT-LT-01~19 | TASK-00 반영 | 대기 |
+| TASK-02 | 서버 실행 원본 교체·재시작 1회·읽기 전용 찾기 확인·`./sync`·운영 저장소 main 커밋 | 같음 | AT-LT-04 재실행, AT-LT-21 | TASK-01 | 대기 |
+| 사장 관측 | 실제 스레드에서 지시·선택 | REQ-LT-02·03 | AT-LT-20 | TASK-02 | 대기 |
 
-병렬 갈래: 없음(갈래 3개 미만, TASK-01 → TASK-02 선행).
+병렬 갈래: 없음(선행 사슬 TASK-00 → 01 → 02, 저장소 함수들이 같은 조정자 계약을 공유해 따로 완료 확인 불가).
