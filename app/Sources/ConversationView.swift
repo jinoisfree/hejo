@@ -640,7 +640,7 @@ import UniformTypeIdentifiers
         entry(HomeRoom.id,home:true);refresh()
     }
     func chooseThread(_ key:ConversationKey) {
-        let wasOpen = unfoldedForReading == key || navigation?.endsThread == true && navigation?.key == key
+        let wasOpen = openThread == key
         cancelReadingMovement()
         restoredReading = nil
         controller.cancelFollowup()
