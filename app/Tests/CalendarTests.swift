@@ -1,4 +1,5 @@
 import AppKit
+import EventKit
 
 /// CalendarSource is the external boundary: every calendar test uses this synthetic, read-only source.
 final class FixtureCalendarSource: CalendarSource {
@@ -12,6 +13,7 @@ final class FixtureCalendarSource: CalendarSource {
 
 @MainActor func calendarTests(outputDirectory:URL? = nil) async throws {
     try webToolbarTests()
+    try await quietCalendarRefreshTests()
     var clock = Calendar(identifier:.gregorian);clock.timeZone = TimeZone.current
     let reference = clock.date(from:DateComponents(year:2030,month:11,day:18))!
     func event(_ id:String,_ title:String,_ offset:Int = 0,location:String = "",calendarID:String = "fixture")->CalendarEntry {
@@ -155,4 +157,181 @@ final class FixtureCalendarSource: CalendarSource {
     view.cacheDisplay(in:view.bounds,to:bitmap)
     guard let png = bitmap.representation(using:.png,properties:[:]) else {throw TestFailure.assertion("AT97 PNG unavailable")}
     try png.write(to:url)
+}
+
+
+private final class HeldCalendarSource: CalendarSource {
+    final class Read {
+        private let lock = NSLock()
+        private let resume = DispatchSemaphore(value: 0)
+        private var started = false
+        var isStarted: Bool { lock.withLock { started } }
+        func wait() {
+            lock.withLock { started = true }
+            _ = resume.wait(timeout: .now() + 8)
+        }
+        func release() { resume.signal() }
+    }
+
+    private let lock = NSLock()
+    private var permission: CalendarAccess = .allowed
+    private var values: [CalendarEntry] = []
+    private var pending: Read?
+    private var count = 0
+    var access: CalendarAccess { lock.withLock { permission } }
+    var reads: Int { lock.withLock { count } }
+    func revoke() { lock.withLock { permission = .denied } }
+
+    func hold(_ entries: [CalendarEntry]) -> Read {
+        lock.withLock {
+            values = entries
+            let read = Read()
+            pending = read
+            return read
+        }
+    }
+    func requestAccess(_ completion: @escaping () -> Void) { completion() }
+    func events(from: Date, to: Date) -> [CalendarEntry] {
+        let (read, snapshot) = lock.withLock {
+            count += 1
+            let read = pending
+            pending = nil
+            return (read, values)
+        }
+        read?.wait()
+        return snapshot.filter { $0.start < to && $0.end > from }
+    }
+}
+
+@MainActor private func quietCalendarRefreshTests() async throws {
+    let source = HeldCalendarSource()
+    var now = Date()
+    let model = MacCalendar(source:source,clock:{now})
+    let view = MacCalendarView(model:model)
+    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:760,height:540),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    let start = Calendar.current.date(byAdding:.day,value:12,to:model.month)!
+    let first = CalendarEntry(identifier:"first",calendarID:"fixture",title:"첫 일정",start:start,end:start.addingTimeInterval(3600))
+    let second = CalendarEntry(identifier:"second",calendarID:"fixture",title:"둘째 일정",start:start.addingTimeInterval(7200),end:start.addingTimeInterval(10800))
+    var updated = second
+    updated.title = "바뀐 일정"
+    var published: [[CalendarEntry]] = []
+    model.onChange = { published.append($0) }
+    func notify() { NotificationCenter.default.post(name:.EKEventStoreChanged,object:nil) }
+    func listLabels() -> [String] {
+        view.list.documentView?.subviews.compactMap { ($0 as? NSTextField)?.stringValue } ?? []
+    }
+    func assertQuiet(_ rows: [CalendarEntry]) throws {
+        try check(!model.showsProgress && view.progress.isHidden && view.eventButtons.map(\.event) == rows,
+                  "AT-QR-01/02 quiet calendar keeps existing visible rows")
+        try check(listLabels() == (rows.isEmpty ? ["표시할 일정이 없어요."] : []),"AT-QR-01/02 calendar keeps its prior empty state")
+    }
+
+    let initial = source.hold([])
+    defer { initial.release() }
+    model.refresh()
+    try await waitFor { initial.isStarted }
+    try check(!view.progress.isHidden,"AT-QR-01 first automatic read shows progress")
+    initial.release()
+    try await waitFor { !model.loading }
+    try assertQuiet([])
+
+    let openingReadCount = source.reads
+    now.addTimeInterval(59)
+    model.refresh()
+    try check(!model.loading && source.reads == openingReadCount,"AT-QR-01 period does not elapse before 60 seconds")
+    let timed = source.hold([])
+    defer { timed.release() }
+    now.addTimeInterval(1)
+    model.refresh()
+    try await waitFor { timed.isStarted }
+    await pause(0.3)
+    try assertQuiet([])
+    timed.release()
+    try await waitFor { !model.loading }
+
+    func automaticRead(from prior: [CalendarEntry], to next: [CalendarEntry], begin: () -> Void) async throws {
+        let read = source.hold(next)
+        defer { read.release() }
+        begin()
+        try await waitFor { read.isStarted }
+        try assertQuiet(prior)
+        await pause(0.3)
+        try assertQuiet(prior)
+        read.release()
+        try await waitFor { !model.loading }
+        try assertQuiet(next)
+    }
+    try await automaticRead(from:[],to:[],begin:{model.refresh(force:true)})
+    try await automaticRead(from:[],to:[first,second],begin:notify)
+    try await automaticRead(from:[first,second],to:[first,second],begin:{
+        now.addTimeInterval(60)
+        model.refresh()
+    })
+    try await automaticRead(from:[first,second],to:[first,second],begin:{model.refresh(force:true)})
+
+    view.eventButtons[1].invoke?()
+    try await waitFor { model.selected?.id == second.id }
+    published.removeAll()
+    var intermediateRows: [[CalendarEntry]] = []
+    let render = model.onPresentation
+    model.onPresentation = {
+        render?()
+        if model.loading { intermediateRows.append(view.eventButtons.map(\.event)) }
+    }
+    defer { model.onPresentation = render }
+    let old = source.hold([first])
+    defer { old.release() }
+    notify()
+    try await waitFor { old.isStarted }
+    let latest = source.hold([updated])
+    defer { latest.release() }
+    notify()
+    await pause(0.3)
+    try assertQuiet([first,second])
+    try check(view.eventButtons.filter(\.chosen).map(\.event.id) == [second.id] && published.isEmpty,
+              "AT-QR-02 allowed notification preserves selected row and subscriber data")
+    old.release()
+    try await waitFor { latest.isStarted }
+    try assertQuiet([first,second])
+    try check(model.selected == second && published.isEmpty && intermediateRows.allSatisfy { $0 == [first,second] },
+              "AT-QR-02 stale read does not change any presented rows or publish empty results")
+    latest.release()
+    try await waitFor { !model.loading }
+    try assertQuiet([updated])
+    try check(view.eventButtons.first?.chosen == true && model.selected == updated && published == [[updated]],
+              "AT-QR-02 latest allowed data keeps selection by ID and publishes once")
+
+    let background = source.hold([updated])
+    defer { background.release() }
+    model.refresh(force:true)
+    try await waitFor { background.isStarted }
+    try assertQuiet([updated])
+    let manual = source.hold([updated])
+    defer { manual.release() }
+    view.refreshButton.invoke?()
+    try check(!view.progress.isHidden,"AT-QR-01 queued manual refresh acknowledges the button immediately")
+    background.release()
+    try await waitFor { manual.isStarted }
+    try check(!view.progress.isHidden,"AT-QR-01 queued manual refresh retains progress")
+    manual.release()
+    try await waitFor { !model.loading }
+
+    let revocation = source.hold([first,second])
+    defer { revocation.release() }
+    notify()
+    try await waitFor { revocation.isStarted }
+    published.removeAll()
+    source.revoke()
+    notify()
+    try check(view.eventButtons.isEmpty && model.selected == nil && view.split.isHidden && published == [[]],
+              "AT-QR-02 revocation immediately clears rows, selection and subscriber data")
+    revocation.release()
+    try await waitFor { !model.loading }
+    try check(view.eventButtons.isEmpty && model.selected == nil && published == [[]],
+              "AT-QR-02 stale allowed response cannot restore revoked data or publish again")
+    print("AT-QR-01/02 CALENDAR PASS: timed, activation, notification, manual, and revocation")
 }

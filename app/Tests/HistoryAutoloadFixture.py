@@ -114,6 +114,7 @@ async def test_history_autoload(gate, tmp_path, scenario, monkeypatch):
     }
     held = asyncio.Event()
     live_refresh = asyncio.Event()
+    quiet_refresh = asyncio.Event()
     release_send = asyncio.Event()
     original = gate.server.history_query
     live_thread = fixture_id(400)
@@ -142,6 +143,12 @@ async def test_history_autoload(gate, tmp_path, scenario, monkeypatch):
         if scenario.startswith("jump-"):
             entry["time"] = time.monotonic()
         observed.append(entry)
+        if condition.get("quiet-refresh") and kind == "overview":
+            condition["held"] = True
+            try:
+                await asyncio.wait_for(quiet_refresh.wait(), 15)
+            finally:
+                condition["held"] = False
         delay = condition.get("fixed-query-delay")
         if condition.get("delayed-opening") and kind == "resolve" and entry["anchor"]:
             delay = 0.6
@@ -269,7 +276,10 @@ async def test_history_autoload(gate, tmp_path, scenario, monkeypatch):
             condition.pop("fixed-query-delay", None)
             condition["delayed-opening"] = True
         elif action == "jump-refresh-delay":
-            condition["fixed-query-delay"] = 0.3
+            condition["quiet-refresh"] = True
+        elif action == "release-quiet-refresh":
+            condition["quiet-refresh"] = False
+            quiet_refresh.set()
         elif action == "prefetch-clear-delay":
             condition.pop("fixed-query-delay", None)
             condition.pop("delayed-opening", None)
@@ -453,8 +463,9 @@ async def test_history_autoload(gate, tmp_path, scenario, monkeypatch):
                 "jump-wait-no-card": ("AT-JO-06 no card PASS",),
                 "jump-status": (
                     "AT-JO-14 target missing=false refetches=0 placement=true",
-                    "conversationAccessibility=true inlineUpdate=false cleared=true",
-                    "AT-JO-14 refresh drawer shift=0.0 accessibility=true",
+                    "AT-QR-01 held refresh indicators=0",
+                    "AT-JO-14 refresh drawer shift=",
+                    "AT-QR-02 live content and aggregates applied",
                     "AT-JO-15 conversation inline failure row=false retryRefreshes=1",
                 ),
             }
@@ -474,6 +485,7 @@ async def test_history_autoload(gate, tmp_path, scenario, monkeypatch):
     finally:
         held.set()
         live_refresh.set()
+        quiet_refresh.set()
         release_send.set()
         if process.returncode is None:
             process.kill()

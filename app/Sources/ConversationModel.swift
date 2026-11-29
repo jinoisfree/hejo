@@ -132,7 +132,6 @@ struct ConversationThread: Identifiable {
         if notify { onChange?() }
     }
     var history = HistoryProjection() { didSet { invalidateRenderValues() } }
-    var historyAggregatesReady: Bool { (memberState.account.isEmpty || memberState.hasFetched) && !history.refreshing && rooms.allSatisfy{history.totals[$0.id] != nil} }
     private var bodyCache: HistoryCache?
     private(set) var residentBudget = HistoryResidentBudget()
     private let initialResidentBudget: HistoryResidentBudget
@@ -392,10 +391,10 @@ struct ConversationThread: Identifiable {
 #endif
             layout.items=rooms.enumerated().filter { !hidden.contains($0.element.id) && $0.element.archived != true && $0.element.id != homeChannel?.id }.map { index,room in
                 let total=history.totals[room.id]
-                return SidebarLayout.Item(id:room.id,name:room.title,kind:room.kind == .direct ? .direct:.group,members:room.members,rank:index,latest:total?.latestActivity ?? 0,unread:unread(room:room),questions:total?.questions ?? 0,alerts:total?.alerts ?? 0,muted:muted.contains(room.id),picture:room.picture,freshness:total == nil ? .unknown:history.refreshing ? .updating:.ready)
+                return SidebarLayout.Item(id:room.id,name:room.title,kind:room.kind == .direct ? .direct:.group,members:room.members,rank:index,latest:total?.latestActivity ?? 0,unread:unread(room:room),questions:total?.questions ?? 0,alerts:total?.alerts ?? 0,muted:muted.contains(room.id),picture:room.picture,freshness:total == nil ? .unknown:.ready)
             }
             let memberIDs=homeChannel?.members ?? home.members.map(\.id),scope=homeScope
-            layout.items.insert(.init(id:HomeRoom.id,name:store.settings.petName,kind:.home,members:memberIDs,latest:Double(scope.compactMap{history.totals[$0]?.latestSeq}.max() ?? 0),unread:scope.reduce(0){$0+unread(employee:$1)},questions:scope.reduce(0){$0+(history.totals[$1]?.questions ?? 0)},alerts:scope.reduce(0){$0+(history.totals[$1]?.alerts ?? 0)},muted:home.settings.muted==true,picture:homePicture,freshness:scope.contains{history.totals[$0] == nil} || history.context == nil ? .unknown:history.refreshing ? .updating:.ready),at:0)
+            layout.items.insert(.init(id:HomeRoom.id,name:store.settings.petName,kind:.home,members:memberIDs,latest:Double(scope.compactMap{history.totals[$0]?.latestSeq}.max() ?? 0),unread:scope.reduce(0){$0+unread(employee:$1)},questions:scope.reduce(0){$0+(history.totals[$1]?.questions ?? 0)},alerts:scope.reduce(0){$0+(history.totals[$1]?.alerts ?? 0)},muted:home.settings.muted==true,picture:homePicture,freshness:scope.contains{history.totals[$0] == nil} || history.context == nil ? .unknown:.ready),at:0)
             renderValues?.sidebar=layout
             return layout
         }

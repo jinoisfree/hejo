@@ -579,7 +579,6 @@ import Foundation
     var pendingReceipts: (() -> [(String,String)])?
     private(set) var failure: Error?
     var busy: Bool { task != nil }
-    var showProgress: Bool { busy && (dirty || !demands.isEmpty || threadWindowRequest != nil || model.history.refreshing) }
     init(client: GateClient, model: ConversationModel) { self.client = client; self.model = model }
     deinit { task?.cancel() }
     func stop() { cancelThreadWindow(); recentThreadWindows.removeAll(); olderThreadCursors.removeAll(); loadingTargets=[]; loadStates=[:]; retried=[]; visibleBodies=[]; automaticAppends=[]; automaticPrependAnchors=[:]; model.historyRestorePin=nil; operation += 1; task?.cancel(); task = nil; reads = []; demands = []; failReplyOpens(HistoryFailure.changed); input = nil; session = nil }

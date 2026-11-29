@@ -46,6 +46,7 @@ import SwiftUI
 }
 
 @MainActor func connectionsTests(outputDirectory:URL?=nil) async throws {
+    try await quietConnectionRefreshTests()
     let document:[String:Any] = ["schema":"hermes-connections/1","checked_at":"2026-01-01T12:00:00Z","agents":[["profile":"alpha","display_name":"직원 A","connections":[["id":"key:SYNTHETIC_KEY","service":"key","label":"시험 서비스","reason":"KEY_UNVERIFIED","checked_at":"2026-01-01T12:00:00Z","group":"account","state":"unknown","capabilities":["키 저장됨(확인 안 함)"],"rules":["동작은 서버에서 실행해요."],"actions":[["id":"secret_set","label":"키 바꾸기","primary":true]]]]]]]
     var frames:[[String:Any]]=[],confirmed=false,privacy=false
     let model=ConnectionsModel(send:{frame in
@@ -734,4 +735,46 @@ import SwiftUI
         guard let event=NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:type == .leftMouseDown ? 1:0) else{throw TestFailure.assertion("CS mouse event unavailable")}
         NSApp.postEvent(event,atStart:false)
     }
+}
+
+
+@MainActor private func quietConnectionRefreshTests() async throws {
+    var pending: CheckedContinuation<[String:Any], Never>?
+    let model = ConnectionsModel(send:{ _ in
+        await withCheckedContinuation { pending = $0 }
+    },confirm:{false})
+    let host = NSHostingView(rootView:ConnectionsView(model:model))
+    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:760,height:500),styleMask:[.borderless],backing:.buffered,defer:false)
+    window.isReleasedWhenClosed=false
+    window.contentView=host
+    window.orderFrontRegardless()
+    let empty: [String:Any] = ["schema":"hermes-connections/1","checked_at":"2026-01-01T00:00:00Z","agents":[]]
+    func reply() {
+        let resume = pending
+        pending = nil
+        resume?.resume(returning:["document":empty])
+    }
+    defer { reply(); window.orderOut(nil) }
+    await pause(0.05) // Let the native hosting view install the activation observer.
+    let first = Task { await model.refresh() }
+    try await waitFor { pending != nil }
+    try check(model.showsReadProgress && model.document == nil,"AT-QR-01 connections first read has progress")
+    reply()
+    await first.value
+    try check(model.document?.agents.isEmpty == true && !model.showsReadProgress,"AT-QR-01 connections keeps a successful empty result")
+
+    NotificationCenter.default.post(name:NSApplication.didBecomeActiveNotification,object:NSApp)
+    try await waitFor { pending != nil }
+    await pause(0.3)
+    try check(model.loading && !model.showsReadProgress && model.document?.agents.isEmpty == true,
+              "AT-QR-01 connections activation refresh keeps the previous empty state during the request")
+    reply()
+    try await waitFor { !model.loading }
+
+    let manual = Task { await model.refresh(userInitiated:true) }
+    try await waitFor { pending != nil }
+    try check(model.showsReadProgress,"AT-QR-01 connections manual check keeps its feedback")
+    reply()
+    await manual.value
+    print("AT-QR-01 CONNECTIONS PASS: first read, activation after empty result, and explicit check")
 }

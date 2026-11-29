@@ -33,7 +33,6 @@ import Foundation
         var urgent: [Card] = [], rest: [Card] = []
         var counts: [Filter: Int] = [:]
         var available = false, failed = false
-        var historyUpdating = false
         var gateStatus: ConnectionStatus = .connected
         var completable = Set<String>()
         var undoTitle: String?, undoKind: Filter?
@@ -116,6 +115,6 @@ import Foundation
         var counts=Dictionary(uniqueKeysWithValues:Filter.allCases.map{($0,0)})
         for card in cards {counts[card.kind,default:0]+=1};counts[.all]=cards.count
         let shown=cards.filter{filter == .all || $0.kind == filter}
-        return Snapshot(urgent:sorted(shown.filter(\.urgent)),rest:sorted(shown.filter{!$0.urgent}),counts:counts,available:available,failed:failed,historyUpdating:model.store.historyMode && model.history.refreshing,gateStatus:gateStatus)
+        return Snapshot(urgent:sorted(shown.filter(\.urgent)),rest:sorted(shown.filter{!$0.urgent}),counts:counts,available:available,failed:failed,gateStatus:gateStatus)
     }
 }

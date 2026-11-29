@@ -725,10 +725,6 @@ import Foundation
                 return card.convert(card.bounds,to:nil)
             }
             let before = try position(baseline)
-            var updating = baseline
-            updating.historyUpdating = true
-            let refreshPosition = try position(updating)
-            let drawerRefreshLabel = HistoryJumpStatusHarness.labels(in:view.todoDrawer).contains("대화 알림을 갱신 중이에요.")
             var needsUpdate = baseline
             needsUpdate.gateStatus = .updateRequired
             var readFailed = baseline
@@ -742,6 +738,7 @@ import Foundation
                 }
                 let restored = try position(baseline)
                 let movement = max(abs(shifted.minY - before.minY),abs(restored.minY - before.minY))
+                try require(movement <= 0.5,"AT-JO-15 warning keeps card position")
                 print("AT-JO-15 \(name) movement=\(movement)")
             }
             view.history.onLoadViewport = nil
@@ -753,18 +750,28 @@ import Foundation
             view.refresh()
             layout()
             try require(rendered(rows[0]),"AT-JO-14 target prepared")
+            try require(!HistoryJumpStatusHarness.showsRefresh(in:view),"AT-QR-01 idle indicators")
             try await control("jump-refresh-delay")
             let offset = try await observe().requests.count
             view.selectDrawerCard(card)
-            try await wait("AT-JO-14 refresh begins") { loader.busy && model.history.refreshing }
+            try await wait("AT-JO-14 overview reaches gate") { try await observe().held }
+            try require(loader.busy && model.history.refreshing,"AT-JO-14 actual refresh started")
             layout()
-            let conversationUpdateLabel = HistoryJumpStatusHarness.labels(in:view).contains("대화를 갱신하고 있어요")
-            let hasInlineUpdate = view.history.contents.contains { $0.id.contains("history-status") }
+            guard let heldDrawerOrigin = HistoryJumpStatusHarness.cardOrigin(in:view.todoDrawer) else {
+                throw HistoryFailure.server("AT-QR-02 drawer card missing",retryable:false)
+            }
             try HistoryJumpStatusHarness.saveScreenshot(of:view,named:"refresh")
             var missingTarget = false
             var largestGap: CGFloat = 0
+            var largestCardShift: CGFloat = 0
+            var largestPostShift: CGFloat = 0
+            var settledPostOrigin: CGFloat?
             var measuredAfterPlacement = false
-            for _ in 0..<120 {
+            let releaseAt = ProcessInfo.processInfo.systemUptime + 0.3
+            var released = false
+            for _ in 0..<180 {
+                try require(!HistoryJumpStatusHarness.showsRefresh(in:view),"AT-QR-01 held refresh indicators")
+                try require(!view.history.contents.contains { $0.id.contains("history-status") },"AT-QR-01 inline indicator")
                 if !rendered(rows[0]) {
                     missingTarget = true
                 } else if let target = view.history.frame(for:first.thread,message:rows[0]) {
@@ -772,19 +779,37 @@ import Foundation
                     let expected = max(0,min(target.midY-list.contentView.bounds.height/2,max(0,bottom())))
                     let gap = abs(expected-list.contentView.bounds.minY)
                     measuredAfterPlacement = measuredAfterPlacement || gap <= 1
-                    if measuredAfterPlacement { largestGap = max(largestGap,gap) }
+                    if measuredAfterPlacement {
+                        largestGap = max(largestGap,gap)
+                        let origin = target.minY-list.contentView.bounds.minY
+                        if let settledPostOrigin { largestPostShift = max(largestPostShift,abs(origin-settledPostOrigin)) }
+                        else { settledPostOrigin = origin }
+                    }
                 }
-                if !loader.busy && !model.history.refreshing { break }
+                guard let current = HistoryJumpStatusHarness.cardOrigin(in:view.todoDrawer) else {
+                    throw HistoryFailure.server("AT-QR-02 drawer card disappeared",retryable:false)
+                }
+                largestCardShift = max(largestCardShift,abs(current-heldDrawerOrigin))
+                if !released && ProcessInfo.processInfo.systemUptime >= releaseAt {
+                    let gateStillHeld = try await observe().held
+                    try require(gateStillHeld,"AT-QR-01 response stayed held")
+                    try await control("release-quiet-refresh")
+                    released = true
+                }
+                if released && !loader.busy && !model.history.refreshing { break }
                 try await Task.sleep(nanoseconds:16_666_667)
                 layout()
             }
             let refetches = try await observe().requests.dropFirst(offset).filter {
                 $0.anchor == rows[0] || $0.restoreID == rows[0]
             }.count
-            let cleared = !HistoryJumpStatusHarness.labels(in:view).contains("대화를 갱신하고 있어요")
-            print("AT-JO-14 target missing=\(missingTarget) refetches=\(refetches) placement=\(measuredAfterPlacement) gap=\(largestGap) conversationAccessibility=\(conversationUpdateLabel) inlineUpdate=\(hasInlineUpdate) cleared=\(cleared)")
+            try require(released && !missingTarget && refetches == 0 && measuredAfterPlacement && largestGap <= 1
+                && largestCardShift <= 0.5 && largestPostShift <= 0.5,"AT-QR-02 kept target and positions")
+            print("AT-JO-14 target missing=\(missingTarget) refetches=\(refetches) placement=\(measuredAfterPlacement) gap=\(largestGap)")
+            print("AT-JO-14 refresh drawer shift=\(largestCardShift) post shift=\(largestPostShift)")
+            print("AT-QR-01 held refresh indicators=0")
             try await wait("AT-JO-14 refresh finishes") { !loader.busy && !model.history.refreshing }
-            try await control("prefetch-clear-delay")
+            try require(!HistoryJumpStatusHarness.showsRefresh(in:view),"AT-QR-01 settled indicators")
             try await control("fail-refresh")
             loader.retry()
             try await wait("history failure") { loader.failure != nil }
@@ -807,7 +832,6 @@ import Foundation
             else { throw HistoryFailure.server("AT-JO-15 retry control missing",retryable:false) }
             try await wait("history retry succeeds") { loader.failure == nil && !loader.busy && !model.history.refreshing }
             let refreshes = try await observe().requests.dropFirst(beforeRetry).filter { $0.kind == "overview" }.count
-            print("AT-JO-14 refresh drawer shift=\(abs(refreshPosition.minY - before.minY)) accessibility=\(drawerRefreshLabel)")
             print("AT-JO-15 conversation inline failure row=\(failureRow != nil) retryRefreshes=\(refreshes)")
             guard let previousSession = client.historySession,
                   let root = (page["items"] as? [[String:Any]])?.first(where:{ $0["msg_id"] as? String == rows[0] })
@@ -831,6 +855,7 @@ import Foundation
             let reply = try JSONDecoder().decode([String:String].self,from:await control("status-offline-reply"))
             guard let replyID = reply["id"] else { throw HistoryFailure.invalidResponse }
             try require(!rendered(replyID),"offline reply has not been rendered")
+            let priorLatest = model.history.totals[first.employee]?.latestSeq ?? 0
             let reconnectOffset = try await observe().requests.count
             client.resume()
             try await wait("reconnect refresh settled") {
@@ -843,7 +868,9 @@ import Foundation
                 $0.kind == "messages" && $0.thread == first.thread && !$0.cursor && $0.anchor == nil
             }
             let returnedReply = recentRequests.contains { $0.responseIDs?.contains(replyID) == true }
-            try require(returnedReply && rendered(replyID),"reconnect refresh must request and render the offline reply")
+            try require(returnedReply && rendered(replyID) && (model.history.totals[first.employee]?.latestSeq ?? 0) > priorLatest,
+                        "reconnect refresh requests the offline reply and applies updated aggregates")
+            print("AT-QR-02 live content and aggregates applied")
             print("AT-JO-14 reconnect PASS recentRequests=\(recentRequests.count) replyRendered=true")
         case "jump-stream", "jump-stream-interleave", "jump-stream-reconnect":
             let stream = try JSONDecoder().decode(LiveThread.self,from:await control("stream-open"))
@@ -885,12 +912,9 @@ import Foundation
             client.onHistoryFrame = { frame in
                 try handleFrame?(frame)
                 guard frame["type"] as? String == "edit", frame["msg_id"] as? String == stream.root else { return }
+                if HistoryJumpStatusHarness.showsRefresh(in:view) { refreshFrames += 1 }
                 if frame["final"] as? Bool == false {
                     editCount += 1
-                    let labels = HistoryJumpStatusHarness.labels(in:view)
-                    if labels.contains("대화를 갱신하고 있어요") || labels.contains("대화 알림을 갱신 중이에요.") {
-                        refreshFrames += 1
-                    }
                     if try presentation() != initialPresentation { changedPresentations += 1 }
                 }
                 let thread = view.history.contents.first { $0.id == stream.thread }
@@ -905,7 +929,12 @@ import Foundation
                 }.first
                 if let text = displayed ?? workingText,renderedText.last != text { renderedText.append(text) }
             }
-            defer { client.onHistoryFrame = handleFrame }
+            let renderChange = controller.onChange
+            controller.onChange = {
+                renderChange?()
+                if HistoryJumpStatusHarness.showsRefresh(in:view) { refreshFrames += 1 }
+            }
+            defer { client.onHistoryFrame = handleFrame; controller.onChange = renderChange }
             let offset = try await observe().requests.count
             let session = client.historySession
             try await control("stream-run")
@@ -925,6 +954,7 @@ import Foundation
             let during = requests.filter { request in request.time.map { $0 >= start && $0 < end } ?? false }
             let after = requests.filter { request in request.time.map { $0 >= end } ?? false }
             try require(editCount == 30,"AT-JO-18 30 fragments received")
+            try require(refreshFrames == 0,"AT-QR-01 no indicators during streaming, interleave or final refresh")
             let afterOverview = after.filter { $0.kind == "overview" }.count
             let pass: Bool
             if let interleave = observation.streamInterleave {

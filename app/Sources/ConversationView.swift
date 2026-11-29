@@ -250,7 +250,6 @@ import UniformTypeIdentifiers
     var onOwnerProfile:(()->Void)?
     var onOpenThreadHeight: ((CGFloat?) -> Void)?
     private var reportedOpenHeight: CGFloat?
-    private let historyRefresh=historyRefreshMark("대화를 갱신하고 있어요")
     private let historyFailureBar=NSStackView()
     private let historyRetry=FileChip(title:"다시 시도")
     var onUnread:((Int)->Void)?, onSidebarWidth:((CGFloat)->Void)?
@@ -285,7 +284,6 @@ import UniformTypeIdentifiers
         historyFailureBar.addArrangedSubview(historyRetry)
         historyFailureBar.wantsLayer = true
         historyFailureBar.isHidden = true
-        addSubview(historyRefresh)
         addSubview(historyFailureBar)
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
         composerFaces.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
@@ -401,15 +399,10 @@ import UniformTypeIdentifiers
         let historyMode = controller.client.store.historyMode
         let historyFailed = controller.historyLoading.failure != nil
         historyFailureBar.isHidden = !historyMode || !historyFailed || searchOpen
-        historyRefresh.isHidden = !historyMode || historyFailed
-            || (!controller.historyLoading.showProgress && controller.model.historyAggregatesReady)
-        todoDrawer.setHistoryUpdating(historyMode && !historyFailed && controller.model.history.refreshing)
     }
 
     private func showDrawer() {
-        var snapshot = controller.drawerSnapshot
-        if controller.historyLoading.failure != nil { snapshot.historyUpdating = false }
-        todoDrawer.show(snapshot,filter:controller.drawerFilter,selected:drawerSelectedID)
+        todoDrawer.show(controller.drawerSnapshot,filter:controller.drawerFilter,selected:drawerSelectedID)
     }
 
     func tickIsland(updateDrawer:Bool=true) {
@@ -1097,7 +1090,6 @@ import UniformTypeIdentifiers
         todoDrawer.frame=CGRect(x:left,y:0,width:drawerShownWidth,height:h)
         brandDrag.frame=CGRect(x:0,y:0,width:left,height:44); brand.frame=CGRect(x:0,y:7,width:left,height:18); version.frame=CGRect(x:0,y:26,width:left,height:12)
         headerDrag.frame=CGRect(x:x,y:0,width:right,height:44)
-        historyRefresh.frame=CGRect(x:w-24,y:14,width:14,height:16)
         let islandWidth=island.fittedWidth(limit:max(0,right-42))
         island.frame=CGRect(x:x+12,y:7,width:islandWidth,height:30);island.layoutSubtreeIfNeeded()
         if employeeSearch.superview !== sidebarSearch {sidebarSearch.addSubview(employeeSearch)}

@@ -23,9 +23,9 @@ import AppKit
     defer { historyController.client.stop() }
     let refreshing = historyController.todoDrawer.snapshot(historyController.model, now: Date())
     let needsUpdate = historyController.todoDrawer.snapshot(historyController.model, now: Date(), gateStatus: .updateRequired)
-    try check(refreshing.historyUpdating && refreshing.warning == nil && needsUpdate.historyUpdating
+    try check(historyController.model.history.refreshing && refreshing.warning == nil
               && needsUpdate.warning == ConnectionStatus.updateRequired.text,
-              "AT-HO-05 drawer exposes refresh status separately from update warning")
+              "AT-HO-05 drawer refresh stays quiet and keeps the update-required warning")
     print("AT-HO-05 DRAWER PASS")
     var now=ThreadTools.date("2026-11-20T10:00:00+09:00")
     controller.clock={now}

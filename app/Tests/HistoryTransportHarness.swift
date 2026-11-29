@@ -150,14 +150,18 @@ private final class HistoryTransportCredentials: GateCredentialStore {
             _ = try HistoryHTTP.message(["type":"message","msg_id":"fixture","missing":true,"room":"alpha"])
             throw HistoryFailure.server("fixture_missing_accepted",retryable:false)
         } catch HistoryFailure.invalidResponse {}
-        let sidebarItem=SidebarLayout.Item(id:"alpha",name:"Fixture",kind:.direct,freshness:.unknown)
-        var sidebarRow=SidebarLayout.Row(kind:.room,id:"alpha",name:"Fixture",items:[sidebarItem])
-        let cell=EmployeeSidebarCell(frame:NSRect(x:0,y:0,width:180,height:56));cell.name="Fixture";cell.row=sidebarRow;cell.refreshChrome()
-        guard sidebarRow.freshness == .unknown,cell.toolTip?.contains("집계 확인 중") == true,cell.freshnessMark.string as? String == "?" else {throw HistoryFailure.invalidResponse}
-        sidebarRow.items[0].freshness = .updating;cell.row=sidebarRow;cell.refreshChrome()
-        guard cell.toolTip?.contains("집계 갱신 중") == true,cell.freshnessMark.string as? String == "↻" else {throw HistoryFailure.invalidResponse}
-        sidebarRow.items[0].freshness = .ready;cell.row=sidebarRow;cell.refreshChrome()
-        guard cell.freshnessMark.isHidden else {throw HistoryFailure.invalidResponse}
+        let cell=EmployeeSidebarCell(frame:NSRect(x:0,y:0,width:180,height:56));cell.name="Fixture";cell.unread=3
+        for kind in [SidebarLayout.Item.Kind.direct,.group,.home] {
+            let item=SidebarLayout.Item(id:"alpha",name:"Fixture",kind:kind,unread:3,freshness:.unknown)
+            var row=SidebarLayout.Row(kind:kind == .home ? .home:.room,id:"alpha",name:"Fixture",items:[item])
+            cell.row=row;cell.refreshChrome()
+            guard row.freshness == .unknown,!cell.freshnessMark.isHidden,
+                  cell.toolTip?.contains("집계 확인 중") == true,cell.freshnessMark.string as? String == "?" else {throw HistoryFailure.invalidResponse}
+            row.items[0].freshness = .ready
+            cell.row=row;cell.refreshChrome()
+            guard cell.freshnessMark.isHidden,cell.toolTip == "Fixture",
+                  cell.accessibilityLabel()?.contains("새 글 3개") == true else {throw HistoryFailure.invalidResponse}
+        }
         weak var measuredBody:NSAttributedString?
         autoreleasepool {
             let body=NSAttributedString(string:"ephemeral layout fixture",attributes:[.font:NSFont.systemFont(ofSize:13)])
@@ -333,7 +337,7 @@ private final class HistoryTransportCredentials: GateCredentialStore {
                 try await Task.sleep(nanoseconds:20_000_000)
             }
             guard controller.historyLoading.failure != nil,controller.model.history.notices.isEmpty,
-                  controller.model.history.noticeRows.isEmpty,controller.drawerSnapshot.historyUpdating else {throw HistoryFailure.server("fixture_notice_atomic",retryable:false)}
+                  controller.model.history.noticeRows.isEmpty,controller.model.history.refreshing else {throw HistoryFailure.server("fixture_notice_atomic",retryable:false)}
             controller.historyLoading.retry()
         }
         try await wait { client.isConnected && !controller.historyLoading.busy && !controller.model.history.refreshing }

@@ -8,6 +8,8 @@ import Combine
     @Published var known:[String:AgentConnectionProfile]=[:]
     var people:()->[AgentConnectionProfile]={[]}
     private var refreshAgain=false
+    private var foregroundRefresh=false
+    private var foregroundRefreshAgain=false
     @Published var selected:String?
     @Published var detail:String?
     @Published var searchText=""
@@ -16,7 +18,8 @@ import Combine
     @Published var confirming=false
     @Published var inputError=""
     @Published private var readFailures:[String:String]=[:]
-    @Published var loading=false
+    @Published private(set) var loading=false
+    var showsReadProgress:Bool { loading && (document == nil || foregroundRefresh) }
     @Published var notice=""
     @Published var fields:[AgentActionReply.Field]=[]
     @Published var guide:AgentActionReply.Guide?
@@ -107,9 +110,23 @@ import Combine
             return rows.isEmpty ? nil:(id:id,title:title,items:rows)
         }
     }
-    func refresh() async {
-        guard !loading else{refreshAgain=true;return};loading=true
-        defer{loading=false;if refreshAgain{refreshAgain=false;Task{await self.refresh()}}}
+    func refresh(userInitiated:Bool = false) async {
+        guard !loading else {
+            refreshAgain=true
+            foregroundRefreshAgain = foregroundRefreshAgain || userInitiated
+            return
+        }
+        foregroundRefresh=userInitiated
+        loading=true
+        defer {
+            loading=false
+            if refreshAgain {
+                let foreground=foregroundRefreshAgain
+                refreshAgain=false
+                foregroundRefreshAgain=false
+                Task{await self.refresh(userInitiated:foreground)}
+            }
+        }
         var request:[String:Any]=["v":1,"type":"connections"]
         if let profile=selected ?? people().first?.profile{request["profile"]=profile}
         let key=request["profile"] as? String ?? "*"
@@ -491,7 +508,7 @@ struct ConnectionsView:View {
             Divider()
             ScrollView{VStack(alignment:.leading,spacing:16){
                 if let agent=model.agent {
-                    HStack(spacing:12){face(agent,44);Text(agent.display_name).font(.system(size:18,weight:.bold));Spacer();Text(ConnectionTime.label(model.document?.checked_at)).font(.caption).foregroundColor(.secondary);Button("모두 확인"){Task{if let item=agent.connections.first{await model.perform("check_all",item:item)}}};Button("새로 확인"){Task{await model.refresh()}}}
+                    HStack(spacing:12){face(agent,44);Text(agent.display_name).font(.system(size:18,weight:.bold));Spacer();Text(ConnectionTime.label(model.document?.checked_at)).font(.caption).foregroundColor(.secondary);Button("모두 확인"){Task{if let item=agent.connections.first{await model.perform("check_all",item:item)}}};Button("새로 확인"){Task{await model.refresh(userInitiated:true)}}}
                     if !model.readNotice.isEmpty{Text(model.readNotice).font(.caption).foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true)}
                     if !model.notice.isEmpty{Text(model.notice).font(.caption).foregroundColor(.secondary).fixedSize(horizontal:false,vertical:true)}
                     if model.trackingRestart {Button("재시작 결과 다시 확인"){Task{await model.resumeRestart()}}.disabled(model.busy)}
@@ -510,7 +527,7 @@ struct ConnectionsView:View {
                             VStack(alignment:.leading,spacing:6){Text(group.title).font(.caption.weight(.semibold)).foregroundColor(.secondary);VStack(spacing:0){ForEach(group.items){item in row(item);if item.id != group.items.last?.id{Divider().padding(.leading,12)}}}.background(card).cornerRadius(10)}
                         }
                     }
-                }else{if !model.readNotice.isEmpty{Text(model.readNotice).font(.caption).foregroundColor(.secondary)};Text(model.loading ? "연결 상태를 확인하는 중":"아직 연결 상태가 없어요");Button("새로 확인"){Task{await model.refresh()}}}
+                }else{if !model.readNotice.isEmpty{Text(model.readNotice).font(.caption).foregroundColor(.secondary)};Text(model.showsReadProgress ? "연결 상태를 확인하는 중":"아직 연결 상태가 없어요");Button("새로 확인"){Task{await model.refresh(userInitiated:true)}}}
             }.padding(22).frame(maxWidth:.infinity,alignment:.leading)}
         }.frame(minWidth:760,minHeight:500).onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)){_ in Task{await model.refresh()}}
         .onChange(of:model.selected){_ in Task{await model.refresh()}}
