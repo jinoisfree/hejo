@@ -132,3 +132,13 @@
 8. **롤백 준비물(그대로 있음)**: 이전 문 릴리스 `/Users/Shared/hejo-releases/3fa3461fe95f-owner/hejo`(삭제 안 함), 백업 `.build/shelf/backup/`(운영 team-kit worktree, 추적 안 함), 적용·복원 스크립트 `.build/shelf/apply/apply.py`·`backup.py`. 원본·장부·조립 대상은 `apply.py restore`로 되돌릴 수 있고 문은 이전 릴리스 `hejo-install` + 재시작 1회다.
 9. **미검증·남은 일**: AT-SV-51(사장이 새 앱에서 창·카드 확인)은 앱 0.2.13(빌드 15) 릴리스·설치 뒤다. 앱 릴리스·설치·공개 push는 이번 허가 밖이라 하지 않았다. 실제 `shelf` 프레임을 앱 연결로 보낸 확인은 하지 않았다(앱 인증·실서버 메시지 금지 범위).
 10. **푸시 대상(승인 전, push 안 함)**: 운영 저장소 main `51acd54588149072a3ecf528d375014314dfa030`(원격 `origin`, 로컬 main이 원격보다 앞섬; 자동 기록 커밋 포함 여부는 푸시 확인 때 계획 담당이 본다). 공개 `hejo-shelf-public-20261128` `ab5e6fd173a35cf9563fcb7a5cf6c992cad8dea4`, 운영 문 줄 `hejo-shelf-ops-20261128` `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`(서버에는 이미 릴리스로 설치됨).
+
+---
+
+## TASK-06b 장부 보호 해시 갱신 (2026-11-29, 판정 3 V-4)
+
+1. **결과**: 성공. 재시작·다른 실행본 변경·push 없음. 운영 저장소 main 새 커밋 **`d9903a46678c1fb0c6ec6e2e96b3434f21074e7d`**(앞 커밋 `51acd545` 위, 로컬, `origin/main`보다 2 앞섬).
+2. **순서**: ① `hermes-skill-assemble --check` 143개 차이 0 확인 → ② `owner/skill-assembly.yaml` 백업(`.build/shelf/backup/ledger-06b/`, sha256 `aae33d06b79b…1750362`, 원본과 일치) → ③ 설치본과 어긋난 49건 중 TASK-06 `--write` 대상 47건(`record.json` 대상 목록과 대조)만 `sha256`을 현재 설치본 해시로 바꿈. 텍스트 줄 단위 교체(다른 키·순서·주석 그대로, 임시 파일 + 이름 바꾸기, 권한 0644 유지), 건드린 줄 47개. 이전부터 다르던 2건(`dark-jarvis`·`tiny-hippo`의 `pre-secretary-2026-10-17.md` 참조 파일)은 제외 → ④ `--check` 143개 차이 0(종료 0), `hermes-config-assemble --check` 차이 0, **장부 해시 불일치 49 → 2**(직접 계산).
+3. **운영 저장소 main**: `./sync`(종료 0, 토큰 경고 0) → 바뀐 미러는 `hermes/owner/skill-assembly.yaml`(47줄 교체)뿐(+ 이 작업과 무관한 `launchd/ai.hermes.gateway.plist` 미커밋 유지) → `./airport-check` 종료 0 전 항목 PASS → `git commit --only hermes/owner/skill-assembly.yaml docs/changes/HEJO-SHELF-VIEW-20261128/ops-targets.md`. `ops-targets.md`에 06b 줄 추가.
+4. **효과**: 다음에 같은 원본을 바꾸는 작업이 `--write`에서 "조립 기준 뒤 변경됨"으로 거절되지 않는다(조립된 모든 항목이 설치본과 맞음, 예외는 위 2건뿐이며 이 원본들은 이번에 바뀌지 않았다).
+5. **푸시 대상(승인 전, push 안 함)**: 운영 저장소 main `d9903a46678c1fb0c6ec6e2e96b3434f21074e7d`(`51acd545` 포함), 공개 `hejo-shelf-public-20261128` `ab5e6fd173a35cf9563fcb7a5cf6c992cad8dea4`, 운영 문 줄 `hejo-shelf-ops-20261128` `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`.
