@@ -118,3 +118,16 @@
   - 어느 경우든 되돌린 뒤 멈추고 보고한다.
 - **금지**: Hermes 본체, ddots, 금고·`.env`·`auth.json`·토큰 파일 열기, 실제 Slack·hejo·디스코드·고객 메시지 보내기, 기록장 쓰기(임시 홈 제외), 허가 밖 재시작, 앱 설치·릴리스 게시, 공개 저장소 push·운영 저장소 push(플러그인 승인으로만), rebase·force.
 - **보고**: impl-report.md에 TASK-06 절을 더한다. 운영 저장소 main 커밋 전체 해시, 문 릴리스 이름, 재시작 횟수, AT-SV-40~43 결과를 적는다.
+
+---
+[인계: TASK-06b 장부 보호 해시 갱신, 2026-11-29, 판정 3 V-4]
+- 허가: TASK-06 사장 승인 범위 안의 장부 정합이다(재시작 없음, 실행 코드 변경 없음).
+- 순서
+  1. `~/.hermes/bin/hermes-skill-assemble --check`가 `0 differences`인지 확인한다. 아니면 멈춘다.
+  2. `owner/skill-assembly.yaml`을 `.build/shelf/backup/`에 해시와 함께 둔다.
+  3. TASK-06 `--write`로 쓴 47개 항목만 `sha256`을 현재 설치본 해시로 바꾼다. 다른 키·순서·주석은 유지하고, 이전부터 다르던 2개는 건드리지 않는다.
+  4. 다시 `--check` 0 차이를 확인한다. 장부 해시 불일치 수가 2로 줄었는지 센다.
+  5. 운영 저장소 main에서 `./sync` → `./airport-check` → `git commit --only` 장부 미러 경로와 `docs/changes/HEJO-SHELF-VIEW-20261128/ops-targets.md`(한 줄 추가). `launchd/ai.hermes.gateway.plist`는 섞지 않는다.
+- 실패하면 백업 장부로 되돌리고 멈춘다.
+- 금지: 재시작, 다른 실행본 변경, 비밀 파일 열기, push.
+- 보고: impl-report.md에 TASK-06b 절을 더한다(새 main 커밋 전체 해시, 불일치 수 전후).
