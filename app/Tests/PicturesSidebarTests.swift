@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
     try client.pair(address:args[3],code:"test_code-12",device:"Picture test")
     try await waitFor { client.isConnected && chat.model.employees.count==1 }
     let image=NSImage(size:CGSize(width:400,height:200));image.lockFocus();NSColor.green.setFill();CGRect(x:0,y:0,width:400,height:200).fill();image.unlockFocus()
-    let input=try PictureCodec.png(image.tiffRepresentation!)
+    let input=try defaultCroppedPNG(image.tiffRepresentation!)
     try await chat.files.setPicture(kind:"employee",id:"alpha",data:input)
     try await waitFor { chat.model.employees.first?.avatarCustom==true }
     _=chat.avatar("alpha")
@@ -60,7 +60,7 @@ import UniformTypeIdentifiers
         let encoded=NSMutableData(),writer=CGImageDestinationCreateWithData(encoded,type.identifier as CFString,1,nil)!
         CGImageDestinationAddImage(writer,source.makeImage()!,nil)
         try check(CGImageDestinationFinalize(writer),"AT68 input encoder \(type.identifier)")
-        let result=try PictureCodec.png(encoded as Data),image=NSBitmapImageRep(data:result)!
+        let result=try defaultCroppedPNG(encoded as Data),image=NSBitmapImageRep(data:result)!
         try check(image.pixelsWide==256 && image.pixelsHigh==256 && result.count<=512*1024,"AT68 256 PNG from \(type.identifier)")
         let center=image.colorAt(x:128,y:128)!.usingColorSpace(.sRGB)!
         try check(center.greenComponent>0.8 && center.redComponent<0.2,"AT68 center square instead of stretching edges")
@@ -69,7 +69,7 @@ import UniformTypeIdentifiers
     thumbnail.lockFocus();ProfileAvatar(image:fallback).draw(in:CGRect(x:0,y:0,width:64,height:64),name:"Test");thumbnail.unlockFocus()
     let sample=NSBitmapImageRep(data:thumbnail.tiffRepresentation!)!.colorAt(x:8,y:32)!.usingColorSpace(.sRGB)!
     try check(sample.greenComponent>0.8 && sample.redComponent<0.2,"AT68 nonsquare fallback photo fills without stretching")
-    do { _=try PictureCodec.png(Data("not image".utf8));throw TestFailure.assertion("AT68 nonimage accepted") } catch FileTransferFailure.invalidFile { }
+    do { _=try defaultCroppedPNG(Data("not image".utf8));throw TestFailure.assertion("AT68 nonimage accepted") } catch FileTransferFailure.invalidFile { }
     try check(PictureCodec.color(name:"Test employee",hex:nil)==PictureCodec.color(name:"Test employee",hex:nil),"AT68 deterministic name color")
     let color=PictureCodec.color(name:"Test employee",hex:"#12ABCD").usingColorSpace(.sRGB)!
     try check(abs(color.redComponent-18/255.0)<0.001 && abs(color.blueComponent-205/255.0)<0.001,"AT68 normalized roster color")

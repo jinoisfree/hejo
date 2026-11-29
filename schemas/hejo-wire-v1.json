@@ -91,6 +91,12 @@
       "$ref": "#/$defs/deadline_close_status"
     },
     {
+      "$ref": "#/$defs/shelf"
+    },
+    {
+      "$ref": "#/$defs/shelf_status"
+    },
+    {
       "$ref": "#/$defs/discord"
     },
     {
@@ -1187,6 +1193,9 @@
           "$ref": "#/$defs/deadline_close"
         },
         {
+          "$ref": "#/$defs/shelf"
+        },
+        {
           "$ref": "#/$defs/discord"
         },
         {
@@ -1264,6 +1273,9 @@
         },
         {
           "$ref": "#/$defs/deadline_close_status"
+        },
+        {
+          "$ref": "#/$defs/shelf_status"
         },
         {
           "$ref": "#/$defs/discord_status"
@@ -1742,6 +1754,324 @@
         "type",
         "ref",
         "reply"
+      ],
+      "additionalProperties": false
+    },
+    "shelf": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "shelf"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "shelf_status": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "shelf_status"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "document": {
+          "$ref": "#/$defs/shelf_document"
+        },
+        "reason": {
+          "enum": [
+            "unavailable",
+            "failed",
+            "timeout",
+            "invalid_response"
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ref",
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "ok": {
+              "const": true
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "not": {
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "ok": {
+              "const": false
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "not": {
+            "required": [
+              "document"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "shelf_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,120}$"
+    },
+    "shelf_described": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/shelf_id"
+        },
+        "easy": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "what": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "when": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "id",
+        "easy",
+        "title",
+        "what",
+        "when"
+      ]
+    },
+    "shelf_cell": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "pack",
+                "guide"
+              ]
+            },
+            "tools": {
+              "type": "array",
+              "maxItems": 2000,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/shelf_id"
+              }
+            },
+            "toolsets": {
+              "type": "array",
+              "maxItems": 2000,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/shelf_id"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "tools",
+            "toolsets"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_tool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cell": {
+              "$ref": "#/$defs/shelf_id"
+            }
+          },
+          "required": [
+            "cell"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_toolset": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_guidebook": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "enum": [
+                "shelf",
+                "hermes",
+                "staff"
+              ]
+            }
+          },
+          "required": [
+            "origin"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_employee": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "access": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "guidebooks": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "toolsets": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "access",
+        "guidebooks",
+        "tools",
+        "toolsets"
+      ],
+      "additionalProperties": false
+    },
+    "shelf_document": {
+      "description": "What each employee may open and use, in plain words. Every id in an employee's lists, a cell's lists and a tool's cell names an entry of the matching top-level list; the gate checks this because a schema cannot.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "cells": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_cell"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_tool"
+          }
+        },
+        "toolsets": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_toolset"
+          }
+        },
+        "guidebooks": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_guidebook"
+          }
+        },
+        "employees": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_employee"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "cells",
+        "tools",
+        "toolsets",
+        "guidebooks",
+        "employees"
       ],
       "additionalProperties": false
     },

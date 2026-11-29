@@ -58,6 +58,16 @@ final class MemoryCredentials: GateCredentialStore {
                     try captureBubbleWidths(to: URL(fileURLWithPath: args[2]))
                 } else if args.count == 3 && args[1] == "--owner-profile-unit" {
                     try ownerProfileTests(output:URL(fileURLWithPath:args[2]))
+                } else if args.count == 2 && args[1] == "--shelf" {
+                    try await shelfTests()
+                } else if args.count == 3 && args[1] == "--shelf-capture" {
+                    try await shelfTests(outputDirectory: URL(fileURLWithPath: args[2]))
+                } else if args.count == 2 && args[1] == "--picture-crop" {
+                    try await pictureCropTests()
+                } else if args.count == 3 && args[1] == "--crop-capture" {
+                    try await pictureCropCapture(to:URL(fileURLWithPath:args[2]))
+                } else if args.count == 5 && args[1] == "--owner-status" {
+                    try await ownerGateStatusTests(args)
                 } else if args.count == 7 && args[1] == "--owner-profile-transport" {
                     try await ownerProfileTransport(args)
                 } else if args.contains("--hejo-reconnect-boundaries") {
@@ -225,6 +235,8 @@ final class MemoryCredentials: GateCredentialStore {
                     try await CardAlertHarness.run(args)
                 } else if args.count == 6 && args[1] == "--card-done" {
                     try await cardDoneTests(args)
+                } else if args.count == 3 && args[1] == "--button-hover" {
+                    try await buttonHoverTests(args)
                 } else if args.count == 5 && args[1] == "--buttons" {
                     try await buttonsTests(args)
                 } else if args.count == 5 && args[1] == "--result-done" {
@@ -361,6 +373,7 @@ final class MemoryCredentials: GateCredentialStore {
         controller.panel.orderOut(nil)
         try check(LoginLaunchPresentation.resolve(.enabled, installed: false).canChange == false, "login registration requires installation")
         try ownerProfileTests()
+        try await shelfTests()
         try bubbleWidthTests()
         try await conversationUnitTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))
         try conversationUpdateTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))
@@ -378,6 +391,7 @@ final class MemoryCredentials: GateCredentialStore {
         try await review55Tests()
         try await review56Tests()
         try await memberStateTests()
+        try await reminderStateTests()
         try await sidebarTests()
         try await cardTests()
         try await scrollTests()
@@ -394,6 +408,7 @@ final class MemoryCredentials: GateCredentialStore {
         try await bubbleReplyTests(resourceDirectory:URL(fileURLWithPath:CommandLine.arguments.last!))
         try await petNotificationTests(resourceDirectory:URL(fileURLWithPath:CommandLine.arguments.last!))
         try picturesSidebarTests()
+        try await pictureCropTests()
         try appIconTests()
         try await loginTests()
         try composerTests()

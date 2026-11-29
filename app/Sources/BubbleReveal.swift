@@ -81,8 +81,11 @@ import AppKit
     private var installedNotice: Notice?
     private(set) var notice = Notice(kind:.idle,headline:"",detail:"",key:nil)
     private(set) var persistenceFailed = false
-    var reminders: [String:Double] { store.settings.reminders ?? [:] }
-    init(store:LocalStore) { self.store=store }
+    /// The member state that owns "remind me later" (`remind:<message id>`). Without it nothing can be scheduled.
+    var memberState: MemberState?
+    private var migrationTried = false
+    var reminders: [String:Double] { memberState?.reminders ?? [:] }
+    init(store:LocalStore,memberState:MemberState? = nil) { self.store=store;self.memberState=memberState }
     func showInstalled(_ text: String, now: Date) {
         installedNotice = Notice(kind: .update, headline: text, detail: "", key: nil, until: now.addingTimeInterval(10))
     }
@@ -96,12 +99,29 @@ import AppKit
         };return ""
     }
     private func save(_ next:[String:Double])->Bool {
-        guard next != reminders else {return true}
-        do {try store.update{$0.reminders=next};persistenceFailed=false;return true}
-        catch {persistenceFailed=true;return false}
+        let current=reminders
+        guard next != current else {return true}
+        guard let memberState else {persistenceFailed=true;return false}
+        do {
+            try memberState.setReminders(schedule:next.filter{current[$0.key] != $0.value},clear:current.keys.filter{next[$0] == nil}.sorted())
+            persistenceFailed=false;return true
+        } catch {persistenceFailed=true;return false}
+    }
+    /// The old per-Mac list moves to member state once, after this Mac has received the member state. An id the
+    /// member state already knows (even a cleared one) is not overwritten; on failure the old list stays for the next run.
+    private func migrateLocalReminders() {
+        guard !migrationTried,let memberState,memberState.account.isEmpty || memberState.hasFetched,let legacy=store.settings.reminders else {return}
+        migrationTried=true
+        var schedule:[String:Double]=[:]
+        for (id,due) in legacy where MemberState.remindKey(id).map({memberState.items[$0] == nil}) == true && due.isFinite && due >= 0 && due <= 9_007_199_254_740_991 { schedule[id]=due.rounded(.up) }
+        do {
+            if !schedule.isEmpty {try memberState.setReminders(schedule:schedule)}
+            try store.update{$0.reminders=nil}
+        } catch {persistenceFailed=true}
     }
     /// Replay is a baseline, not a new-answer event. Opening a thread dismisses its request only on this Mac.
     @discardableResult func update(_ input:Input, now:Date)->Bool {
+        migrateLocalReminders()
         let sorted=input.messages.sorted{$0.seq<$1.seq}, ids=Set(sorted.map(\.id))
         let eligible=sorted.filter{$0.role=="employee" && !input.muted.contains($0.key.employee) && !ThreadTools.thinking($0.text)}
         let questionIDs: Set<String>
@@ -174,7 +194,7 @@ import AppKit
     }
     @discardableResult func remindLater(now:Date)->Bool {
         guard notice.kind == .reply,let id=notice.id else {return false}
-        var next=reminders;next[id]=now.addingTimeInterval(Self.remindAfter).timeIntervalSince1970
+        var next=reminders;next[id]=now.addingTimeInterval(Self.remindAfter).timeIntervalSince1970.rounded(.up)
         guard save(next) else {return false};current=nil;notice=Notice(kind:.idle,headline:"",detail:"",key:nil);return true
     }
     func dismiss() {current=nil;notice=Notice(kind:.idle,headline:"",detail:"",key:nil)}

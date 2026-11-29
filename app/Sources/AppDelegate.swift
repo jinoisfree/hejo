@@ -15,6 +15,8 @@ import AppKit
     private var appUpdate: AppUpdate?
     private var currentAccount = ""
     private var toolsWindow:ConnectionsWindow?
+    private var shelfWindow:ShelfWindow?
+    private var staffCards:StaffCards!
     private var petSettings: PetSettingsWindow?
     private var threeTap: ThreeTapController!
     private var monitor: StatusMonitor?
@@ -49,6 +51,7 @@ import AppKit
             client = GateClient(store: store); pet = PetController(store: store, atlas: try SpriteAtlas())
             OptionWindows.petLevel = { [weak self] in self?.pet?.panel.level ?? .floating }
             conversation = try ConversationController(client: client)
+            bubble.memberState = conversation.model.memberState
             calendar = MacCalendar()
             calendar.onChange = { [weak self] events in self?.conversation.calendarEvents = events }
             bubbleReply=BubbleReplyCard(controller:conversation);pet.pet.installBubbleReply(bubbleReply)
@@ -56,6 +59,7 @@ import AppKit
             pet.pet.avatarForEmployee = { [weak self] id in self?.conversation.avatar(id) ?? ProfileAvatar(color:PictureCodec.color(name:id,hex:nil)) }
             conversationView = ConversationView(controller: conversation)
             conversationView.onConnections={ [weak self] profile in self?.showConnections(profile) }
+            conversationView.onStaffCard={ [weak self] employee in self?.showStaffCard(employee) }
             conversationView.homePetImage=pet.pet.atlas.image(row:0,frame:0)
             pet.pet.installConversation(conversationView)
             pet.installDrawer(conversationView)
@@ -158,6 +162,7 @@ import AppKit
         menu.addItem(withTitle: "대화 열기", action: #selector(openChat), keyEquivalent: "").target = self
         menu.addItem(withTitle:"작업 목록",action:#selector(showDashboard),keyEquivalent:"").target = self
         menu.addItem(withTitle:"내 캘린더",action:#selector(showCalendar),keyEquivalent:"").target = self
+        menu.addItem(withTitle:"가이드북·도구",action:#selector(showShelf),keyEquivalent:"").target = self
         menu.addItem(.separator())
         hideItem = menu.addItem(withTitle: "펫 숨기기", action: #selector(togglePet), keyEquivalent: ""); hideItem?.target = self
         pauseItem = menu.addItem(withTitle: "잠시 쉬기", action: #selector(togglePause), keyEquivalent: ""); pauseItem?.target = self
@@ -339,6 +344,28 @@ import AppKit
             window.contentView = MacCalendarView(model:calendar);window.minSize = NSSize(width:660,height:480);window.center();calendarWindow = window
         }
         if let calendarWindow { OptionWindows.show(calendarWindow) }
+    }
+    @objc func showShelf() {
+        if shelfWindow == nil {
+            let window=ShelfWindow(model:conversation.shelf,people:shelfPeople())
+            window.onClose={[weak self] in self?.forgetShelfIfClosed()}
+            shelfWindow=window
+        }
+        shelfWindow?.window.appearance=pet.panel.appearance
+        shelfWindow?.show()
+    }
+    func showStaffCard(_ employee:String) {
+        if staffCards == nil {
+            staffCards=StaffCards(model:conversation.shelf,people:{[unowned self] in self.shelfPeople()})
+            staffCards.appearance={[weak self] in self?.pet.panel.appearance}
+            staffCards.onClosed={[weak self] in self?.forgetShelfIfClosed()}
+        }
+        staffCards.show(employee)
+    }
+    private func shelfPeople()->ShelfPeople {conversation.shelfPeople{[weak self] in self?.showStaffCard($0)}}
+    /// The lists live only while a window can show them.
+    private func forgetShelfIfClosed() {
+        if shelfWindow?.window.isVisible != true && staffCards?.anyVisible != true {conversation.shelf.forget()}
     }
     @objc private func openChat() { pet.showChat() }
     @objc private func signOut() { conversation.model.memberState.disconnect(); currentAccount = ""; petSettings?.accountName.stringValue = "로그인 전"; Task { await client.signOut(); petSettings?.updateConnection(client.status.text); connection.present() } }

@@ -105,7 +105,7 @@ extension ConversationView {
             guard let self,let name=RoomDialogs.renameRoom(room.title) else{return};Task{await self.controller.roomCommand("room_save",room:room,title:name)}
         })
         menu.addItem(pictureMenu(kind:"room",id:room.id,name:room.title))
-        if room.picture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task{_ = await self?.controller.changePicture(kind:"room",id:room.id,url:nil)}})}
+        if room.picture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task{_ = await self?.controller.changePicture(kind:"room",id:room.id,png:nil)}})}
         menu.addItem(.separator())
         menu.addItem(RoomActionItem("직원 추가…"){[weak self] in guard let self,let members=RoomDialogs.invite(model.employees,room:room) else{return};Task{await self.controller.roomCommand("room_save",room:room,members:members)}})
         let lead=NSMenuItem(title:"대표 직원 바꾸기",action:nil,keyEquivalent:""),choices=NSMenu()

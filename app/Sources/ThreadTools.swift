@@ -83,6 +83,9 @@ enum ThreadAssessment {
         var approved = false
         var color: String? { pending != nil || pendingID != nil ? "#E01E5A" : working ? "#ECB22E" : settled || approved ? "#2EB67D" : nil }
     }
+    // The approval wording and the app-side judgement exist only in the old reference builds (the gate's
+    // `history_queries.py` is the judge of record); the shipped build keeps only the `Result` shape above.
+#if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
     static let yes: Set<String> = ["승인","전송","발송","발송해","승인, 발송해","응","응응","ㅇㅇ","네","예","좋아","진행","그래","오케이","ok","yes"]
     private static let patterns = [
         "nothingWaiting": #"승인(을|이)?\s*(기다리는|해\s*주실|해\s*줄|할|받을|드릴)[^\n.!?]{0,14}없"#,
@@ -118,6 +121,7 @@ enum ThreadAssessment {
         result.buttons=waiting.count>=2 ? Set(waiting.map{posts[$0].id}):Set(result.pending.map{[$0.id]} ?? [])
         return result
     }
+#endif
 }
 
 enum ReplyButtonPolicy {

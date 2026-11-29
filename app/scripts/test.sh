@@ -15,7 +15,7 @@ xcrun swiftc -D HEJO_LEGACY_REFERENCE -D HEJO_PERF_TESTING -swift-version 5 -par
   "${sources[@]}" Tests/*.swift -o .build/app-tests \
   -framework AppKit -framework EventKit -framework WebKit -framework Accelerate -framework ServiceManagement \
   -F .build/sparkle-2.10.0 -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/hejo.app/Contents/Frameworks
-codesign --force --sign "${HEJO_SIGNING_IDENTITY:-AIpet Local Development}" --timestamp=none .build/app-tests
+codesign --force --sign "${HEJO_SIGNING_IDENTITY:-hejo Local Development}" --timestamp=none .build/app-tests
 [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' .build/hejo.app/Contents/Info.plist)" == io.github.hermes-hejo.hejo ]]
 codesign --verify --strict .build/hejo.app
 printf '%s\n' 'AT-HF-23 PASS'
@@ -46,6 +46,7 @@ printf '%s\n' 'AT-HF-23 PASS'
 "${HEJO_PYTHON:-python3}" Tests/test_hooks.py
 
 bash Tests/OwnerProfileTransport.sh
+"${HEJO_PYTHON:-python3}" Tests/owner_status_fixture.py .build/app-tests
 (
   cd ..
   export HEJO_CARD_ALERT_BINARY=app/.build/app-tests
@@ -63,3 +64,8 @@ HEJO_THREE_TAP_TRACE="$wait_jitter_trace" .build/app-tests --wait-jitter "$wait_
 wait_jitter_trace_hash="$(shasum -a 256 "$wait_jitter_trace")"
 env -u HEJO_THREE_TAP_TRACE .build/app-tests --wait-jitter "$wait_jitter_output/disabled" Tests/WaitJitterTargets.json --trace-subset
 [[ "$(shasum -a 256 "$wait_jitter_trace")" == "$wait_jitter_trace_hash" ]]
+
+button_hover_output="$PWD/.build/button-hover/run"
+mkdir -p "$button_hover_output"
+if [[ -d .build/button-hover/baseline ]]; then export HEJO_BH_BASELINE_DIR="$PWD/.build/button-hover/baseline"; fi
+.build/app-tests --button-hover "$button_hover_output"

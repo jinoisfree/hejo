@@ -313,13 +313,23 @@ import UniformTypeIdentifiers
         }
     }
     @objc private func removeAction() { Task { await selectPicture(nil) } }
+    /// A file goes through the crop window first; nil removes the photo.
     func selectPicture(_ url:URL?) async {
         guard (url == nil ? remove.isEnabled : choose.isEnabled),let controller else { return }
         let scope = account
         busy = true;problem.stringValue = "";updateControls()
         defer { busy = false;refresh() }
-        _ = await controller.changePicture(kind:"owner",id:"owner",url:url,onFailure: { [weak self] error in
+        let report: (String)->Void = { [weak self] error in
             if let self,self.account == scope { self.problem.stringValue = error }
-        })
+        }
+        var png:Data?
+        if let url {
+            // The crop window is modal: the account may change while it is open, and then nothing is uploaded.
+            let client=controller.client,address=client.store.settings.address,token=client.bearer,epoch=client.connectionEpoch
+            guard let cropped = await controller.croppedPicture(from:url,onFailure:report),
+                  address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else { return }
+            png = cropped
+        }
+        _ = await controller.changePicture(kind:"owner",id:"owner",png:png,onFailure:report)
     }
 }

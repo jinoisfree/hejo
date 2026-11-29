@@ -1,12 +1,51 @@
 import AppKit
 
-/// One tracking area per control. Siblings in the same row share hover emphasis.
+/// Tracks the pointer over a row of sibling controls. Its owner receives enter/exit events for the whole row,
+/// including the gaps between buttons, so the primary button does not flicker while the pointer crosses a gap.
+private final class RowTracker: NSResponder {
+    weak var leader: HejoButton?
+    override func mouseEntered(with event:NSEvent) { leader?.rowPointer(inside:true) }
+    override func mouseExited(with event:NSEvent) { leader?.rowPointer(inside:false) }
+}
+
+/// An RGBA color with premultiplied components: mixing two of them equals cross-fading the two
+/// composited results over any backdrop, so every channel moves linearly.
+private struct Paint {
+    var r:CGFloat, g:CGFloat, b:CGFloat, a:CGFloat
+    init(_ color:NSColor) {
+        let c=color.usingColorSpace(.sRGB) ?? color
+        a=c.alphaComponent;r=c.redComponent*a;g=c.greenComponent*a;b=c.blueComponent*a
+    }
+    private init(r:CGFloat,g:CGFloat,b:CGFloat,a:CGFloat) {self.r=r;self.g=g;self.b=b;self.a=a}
+    var color: NSColor { a>0.0001 ? NSColor(srgbRed:r/a,green:g/a,blue:b/a,alpha:a):.clear }
+    static func mix(_ x:Paint,_ y:Paint,_ t:CGFloat)->Paint {
+        Paint(r:x.r+(y.r-x.r)*t,g:x.g+(y.g-x.g)*t,b:x.b+(y.b-x.b)*t,a:x.a+(y.a-x.a)*t)
+    }
+}
+/// Everything about a reply button that changes with its tone.
+private struct Look {
+    var fill:NSColor, stroke:NSColor, ink:NSColor, icon:NSColor, shadow:NSColor, shadowOpacity:Float
+    static func mix(_ x:Look,_ y:Look,_ t:CGFloat)->Look {
+        func blend(_ a:NSColor,_ b:NSColor)->NSColor {Paint.mix(Paint(a),Paint(b),t).color}
+        let shadowA=Paint.mix(Paint(x.shadow.withAlphaComponent(CGFloat(x.shadowOpacity))),Paint(y.shadow.withAlphaComponent(CGFloat(y.shadowOpacity))),t)
+        let opaque=shadowA.a>0.0001 ? NSColor(srgbRed:shadowA.r/shadowA.a,green:shadowA.g/shadowA.a,blue:shadowA.b/shadowA.a,alpha:1):y.shadow
+        return Look(fill:blend(x.fill,y.fill),stroke:blend(x.stroke,y.stroke),ink:blend(x.ink,y.ink),icon:blend(x.icon,y.icon),
+                    shadow:opaque,shadowOpacity:Float(shadowA.a))
+    }
+}
+
+/// One tracking area per control, plus one for the whole row. Siblings in the same row share hover emphasis.
 class HejoButton: NSButton {
     static func pillPath(_ rect:NSRect)->NSBezierPath {NSBezierPath(roundedRect:rect,xRadius:rect.height/2,yRadius:rect.height/2)}
     enum Shape { case pill, circle, text }
     enum Tone { case neutral, blue, green, outline }
+    /// The pointer is over this button.
     private(set) var hovered = false
+    /// The pointer is inside the row area (over a button or in a gap), shared by every button of the row.
+    private var rowInside = false
     private var area: NSTrackingArea?
+    private var rowArea: NSTrackingArea?
+    private var rowTracker: RowTracker?
     var shape: Shape = .pill, emphasized = false, greenAccent = false, result = false, blueResult = false
     var replyIcon: String?, usesReplyStyle = false
     var truncatesTitle=false
@@ -15,6 +54,14 @@ class HejoButton: NSButton {
     var remaining: (() -> Double)?
     private var animation: Timer?
     var performAction: (() -> Void)?
+    /// Hover light fades in over 0.15 s and out over 0.35 s; reduce motion switches instantly.
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    var transitionClock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    private var targetTone: Tone?
+    private var transition: (from:Look, to:Tone, start:TimeInterval, duration:TimeInterval)?
+    private var transitionTimer: Timer?
+    /// True only while a fade is running; it is false once the fade has finished and its timer is gone.
+    var transitionRunning: Bool { transitionTimer != nil }
     @objc private func activate() { performAction?() }
     func configure(_ label: String, icon: String? = nil, shape: Shape = .pill, primary: Bool = false,
                    green: Bool = false, action: @escaping () -> Void) {
@@ -32,48 +79,151 @@ class HejoButton: NSButton {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let area { removeTrackingArea(area); self.area=nil }
-        guard usesReplyStyle else { return }
+        guard usesReplyStyle else { removeRowTracking(); return }
         let area=NSTrackingArea(rect:.zero,options:[.activeAlways,.inVisibleRect,.mouseEnteredAndExited],owner:self,userInfo:nil)
         addTrackingArea(area); self.area=area
+        for button in rowButtons { button.refreshRowTracking() }
     }
-    private var siblings: [HejoButton] { superview?.subviews.compactMap { $0 as? HejoButton } ?? [] }
-    private func hover(_ on:Bool) {
+    /// Reply-style buttons sharing this button's parent view: the row.
+    private var rowButtons: [HejoButton] { superview?.subviews.compactMap { ($0 as? HejoButton).flatMap { $0.usesReplyStyle ? $0:nil } } ?? [] }
+    private var rowRectInWindow: NSRect? {
+        guard let superview, window != nil else { return nil }
+        let frame=rowButtons.map(\.frame).reduce(NSRect.null) { $0.union($1) }
+        return frame.isNull ? nil:superview.convert(frame,to:nil)
+    }
+    /// The first button of a row owns one tracking area on the parent view covering every button and gap.
+    private func refreshRowTracking() {
+        let row=rowButtons
+        guard usesReplyStyle, row.count>1, row.first === self, let superview else { removeRowTracking(); return }
+        let frame=row.map(\.frame).reduce(NSRect.null) { $0.union($1) }
+        if let rowArea, rowArea.rect == frame, superview.trackingAreas.contains(rowArea) { return }
+        removeRowTracking()
+        let tracker=rowTracker ?? RowTracker()
+        tracker.leader=self;rowTracker=tracker
+        let area=NSTrackingArea(rect:frame,options:[.activeAlways,.mouseEnteredAndExited],owner:tracker,userInfo:nil)
+        superview.addTrackingArea(area);rowArea=area
+    }
+    private func removeRowTracking() {
+        if let rowArea {
+            if let superview, superview.trackingAreas.contains(rowArea) { superview.removeTrackingArea(rowArea) }
+            self.rowArea=nil
+        }
+    }
+    override func viewWillMove(toSuperview newSuperview:NSView?) {
+        removeRowTracking()
+        super.viewWillMove(toSuperview:newSuperview)
+    }
+    fileprivate func rowPointer(inside:Bool) {
+        let row=rowButtons.isEmpty ? [self]:rowButtons
+        let before=row.map { $0.tone }
+        for button in row { button.rowInside=inside; if !inside { button.hovered=false } }
+        for (button,tone) in zip(row,before) { button.retarget(from:tone) }
+    }
+    private func hover(_ on:Bool,at location:NSPoint?) {
+        let row=rowButtons.contains(where:{ $0 === self }) ? rowButtons:[self]
+        let before=row.map { $0.tone }
         hovered=on
-        for sibling in siblings { if on && sibling !== self { sibling.hovered=false }; sibling.needsDisplay=true }
-        needsDisplay=true
+        if on {
+            for button in row { button.rowInside=true; if button !== self { button.hovered=false } }
+        } else if rowInside {
+            // Leaving a button into a gap keeps the row lit; only a point outside the row area ends it.
+            let stays=location.flatMap { point in rowRectInWindow?.contains(point) } ?? false
+            if !stays { for button in row { button.rowInside=false } }
+        }
+        for (button,tone) in zip(row,before) { button.retarget(from:tone) }
     }
-    override func mouseEntered(with event:NSEvent) { super.mouseEntered(with:event); hover(true) }
-    override func mouseExited(with event:NSEvent) { super.mouseExited(with:event); hover(false) }
+    override func mouseEntered(with event:NSEvent) { super.mouseEntered(with:event); hover(true,at:event.locationInWindow) }
+    override func mouseExited(with event:NSEvent) { super.mouseExited(with:event); hover(false,at:event.locationInWindow) }
+    /// The settled shape this button is heading to; the drawing fades between settled shapes.
     var tone: Tone {
         if result { return greenAccent ? .green:blueResult ? .blue:.neutral }
         if hovered && isEnabled { return greenAccent ? .green:.blue }
-        if emphasized { return siblings.contains(where: { $0.hovered && $0 !== self }) ? .outline:.blue }
+        // Inside the row, away from this button, the primary button shows an outline, but only while some button
+        // in the row can be pressed (a row that cannot be pressed shows no hover effect at all).
+        if emphasized { return !hovered && rowInside && rowButtons.contains(where:{ $0.isEnabled }) ? .outline:.blue }
         return .neutral
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow(); animation?.invalidate(); animation=nil
+        if window == nil { finishTransition() }
         if window != nil, remaining != nil {
             animation=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true) { [weak self] timer in
                 MainActor.assumeIsolated { self?.needsDisplay=true; if (self?.remaining?() ?? 0) <= 0 { self?.invalidateIntrinsicContentSize();timer.invalidate() } }
             }
         }
     }
+    // MARK: hover fade
+    private func isCounting() -> Bool { (remaining?() ?? 0)>0 }
+    /// The look of a settled tone, resolved in this view's appearance.
+    private func look(_ tone:Tone,counting:Bool) -> Look {
+        var result:Look!
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let tint:NSColor = tone == .green ? .systemGreen:.systemBlue
+            let filled=(tone == .blue || tone == .green) && !counting
+            let ink:NSColor = !isEnabled ? .disabledControlTextColor : filled ? .white:.labelColor
+            result=Look(fill:filled ? tint:NSColor.labelColor.withAlphaComponent(0.08),
+                        stroke:tone == .outline ? tint:NSColor.white.withAlphaComponent(0.22),
+                        ink:ink,icon:tone == .outline ? tint:ink,shadow:tint,
+                        shadowOpacity:filled && shape != .text ? 0.35:0)
+        }
+        return result
+    }
+    private func progress(_ transition:(from:Look, to:Tone, start:TimeInterval, duration:TimeInterval)) -> CGFloat {
+        CGFloat(min(1,max(0,(transitionClock()-transition.start)/transition.duration)))
+    }
+    /// What is on screen right now: the settled look, or a point on the running fade.
+    private func displayedLook() -> Look {
+        let counting=isCounting()
+        guard let transition, !result, !counting else { return look(tone,counting:counting) }
+        let t=progress(transition)
+        let end=look(transition.to,counting:false)
+        guard t<1 else { return end }
+        return Look.mix(transition.from,end,t*t*(3-2*t))
+    }
+    /// Called after a hover change: start fading from what is shown now to the new settled tone.
+    private func retarget(from previous:Tone) {
+        needsDisplay=true
+        guard usesReplyStyle else { return }
+        let new=tone,old=targetTone ?? previous
+        guard new != old else { targetTone=new; return }
+        let from=transition != nil ? displayedLook():look(old,counting:false)
+        targetTone=new
+        if result || isCounting() || reduceMotion() || window == nil { finishTransition(); return }
+        let duration:TimeInterval = new == .blue || new == .green ? 0.15:0.35
+        transition=(from:from,to:new,start:transitionClock(),duration:duration)
+        guard transitionTimer == nil else { return }
+        let timer=Timer(timeInterval:1.0/60,repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.needsDisplay=true
+                if let transition=self.transition, self.progress(transition)<1 { return }
+                self.finishTransition()
+            }
+        }
+        RunLoop.main.add(timer,forMode:.common);transitionTimer=timer
+    }
+    /// Forget the fade: the next drawing is the settled look and nothing keeps redrawing.
+    private func finishTransition(redraw:Bool=true) {
+        transitionTimer?.invalidate();transitionTimer=nil;transition=nil
+        if redraw { needsDisplay=true }
+    }
     override func draw(_ dirtyRect:NSRect) {
         guard usesReplyStyle else { super.draw(dirtyRect); return }
-        let style=tone, rect=bounds.insetBy(dx:0.5,dy:0.5)
+        // A tone change that did not come from hover (enabled state, configure) shows at once.
+        if targetTone != tone && transition?.to != tone { targetTone=tone;finishTransition(redraw:false) }
+        let rect=bounds.insetBy(dx:0.5,dy:0.5)
         let path=Self.pillPath(rect)
-        let tint:NSColor = style == .green ? .systemGreen:.systemBlue
-        let counting=(remaining?() ?? 0)>0
-        let filled=(style == .blue || style == .green) && !counting
+        let look=displayedLook()
+        let counting=isCounting()
         if let layer {
-            layer.shadowOpacity=filled && shape != .text ? 0.35:0
+            layer.shadowOpacity=look.shadowOpacity
             layer.shadowRadius=7;layer.shadowOffset=CGSize(width:0,height:-2)
-            layer.shadowColor=tint.cgColor
+            layer.shadowColor=look.shadow.cgColor
             layer.shadowPath=CGPath(roundedRect:rect,cornerWidth:rect.height/2,cornerHeight:rect.height/2,transform:nil)
         }
         if shape != .text {
-            (filled ? tint:NSColor.labelColor.withAlphaComponent(0.08)).setFill();path.fill()
-            (style == .outline ? tint:NSColor.white.withAlphaComponent(0.22)).setStroke();path.lineWidth=1;path.stroke()
+            look.fill.setFill();path.fill()
+            look.stroke.setStroke();path.lineWidth=1;path.stroke()
         }
         if let fraction=remaining?(),fraction>0 {
             NSGraphicsContext.saveGraphicsState()
@@ -88,7 +238,7 @@ class HejoButton: NSButton {
             }
             NSGraphicsContext.restoreGraphicsState()
         }
-        let ink:NSColor = !isEnabled ? .disabledControlTextColor : filled ? .white:.labelColor
+        let ink=look.ink
         let attrs:[NSAttributedString.Key:Any]=[.font:NSFont.systemFont(ofSize:12,weight:.medium),.foregroundColor:ink]
         if truncatesTitle {
             let paragraph=NSMutableParagraphStyle()
@@ -104,7 +254,7 @@ class HejoButton: NSButton {
         let gap:CGFloat=icon == nil || label.length==0 ? 0:4
         var x=(bounds.width-size.width-(icon == nil ? 0:13)-gap)/2
         if let icon {
-            FileTile.symbol(icon,point:12,at:NSPoint(x:x+6.5,y:bounds.midY),color:style == .outline ? tint:ink)
+            FileTile.symbol(icon,point:12,at:NSPoint(x:x+6.5,y:bounds.midY),color:look.icon)
             x+=13+gap
         }
         label.draw(at:NSPoint(x:x,y:bounds.midY-size.height/2),withAttributes:attrs)

@@ -17,5 +17,5 @@ xcrun swiftc -D HEJO_THREE_TAP_DIAGNOSTIC -swift-version 5 -parse-as-library -O 
   -target "$(uname -m)-apple-macosx13.0" "${sources[@]}" "$out/AppDelegate.swift" -o "$out/three-tap-diagnostic" \
   -framework AppKit -framework EventKit -framework WebKit -framework Accelerate -framework ServiceManagement \
   -F .build/sparkle-2.10.0 -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../hejo.app/Contents/Frameworks
-codesign --force --sign "${HEJO_SIGNING_IDENTITY:-AIpet Local Development}" --timestamp=none "$out/three-tap-diagnostic"
+codesign --force --sign "${HEJO_SIGNING_IDENTITY:-hejo Local Development}" --timestamp=none "$out/three-tap-diagnostic"
 printf '%s\n' 'THREE_TAP_DIAGNOSTIC_BUILD_OK'

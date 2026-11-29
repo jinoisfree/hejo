@@ -1,9 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-identity="${HEJO_SIGNING_IDENTITY:-AIpet Local Development}"
+identity="${HEJO_SIGNING_IDENTITY:-hejo Local Development}"
 if ! security find-identity -v -p codesigning | /usr/bin/grep -Fq "\"$identity\""; then
-  printf '%s\n' '서명 인증서가 없습니다. HEJO_SIGNING_IDENTITY를 확인하세요.' >&2
+  printf '서명 인증서가 없습니다: "%s". 이 이름의 코드 서명 인증서를 만들거나 HEJO_SIGNING_IDENTITY로 기존 인증서 이름을 지정하세요.\n' "$identity" >&2
   exit 1
 fi
 bundle=.build/hejo.app

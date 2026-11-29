@@ -64,6 +64,40 @@ struct StateDocument: Codable, Equatable {
         for (key, entry) in changes where wins(key, entry, result[key]) { result[key] = entry }
         return result
     }
+    // "Remind me later" bubbles (REQ-HAF-02): `remind:<message id>` holds the due time in unix seconds (decimal string), nil = cleared.
+    static let remindPrefix = "remind:"
+    /// A key the hub accepts (200 bytes, one line); nil for an id that cannot be stored.
+    static func remindKey(_ id: String) -> String? {
+        let key = remindPrefix + id
+        return id.isEmpty || id.contains("\n") || key.utf8.count > 200 ? nil : key
+    }
+    private var remindersRevision: UInt64?
+    private var remindersCache: [String: Double] = [:]
+    /// Due times of the pending reminders by message id. Cleared (nil) and malformed values do not appear.
+    var reminders: [String: Double] {
+        if remindersRevision != store.memberStateRevision {
+            var result: [String: Double] = [:]
+            for (key, entry) in items where key.hasPrefix(Self.remindPrefix) {
+                guard let text = entry.v, text.count <= 16, text.utf8.allSatisfy({ (48...57).contains($0) }), let due = Int(text) else { continue }
+                result[String(key.dropFirst(Self.remindPrefix.count))] = Double(due)
+            }
+            remindersCache = result; remindersRevision = store.memberStateRevision
+        }
+        return remindersCache
+    }
+    /// One queued write for several reminders. Throws (and queues nothing) when an id cannot be stored or the local write fails.
+    func setReminders(schedule: [String: Double] = [:], clear: [String] = [], at: Double = Date().timeIntervalSince1970) throws {
+        var values: [String: String?] = [:]
+        for (id, due) in schedule {
+            guard let key = Self.remindKey(id), due.isFinite, due >= 0, due <= 9_007_199_254_740_991 else { throw CocoaError(.coderInvalidValue) }
+            values[key] = .some(String(Int64(due)))
+        }
+        for id in clear {
+            guard let key = Self.remindKey(id) else { throw CocoaError(.coderInvalidValue) }
+            values[key] = .some(nil)
+        }
+        try set(values, at: at)
+    }
     func value(_ key: String) -> String? { items[key]?.v }
     func read(_ key: String) -> Int { Int(value(key) ?? "") ?? 0 }
     private func persist(document: StateDocument, pending: [String: StateEntry]) throws {

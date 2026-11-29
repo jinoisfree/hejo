@@ -72,7 +72,7 @@ func homeRequire<T>(_ value:T?,_ message:String)throws->T {guard let value else{
     let image=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:1,pixelsHigh:1,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:4,bitsPerPixel:32)!
     image.setColor(NSColor(srgbRed:0.2,green:0.4,blue:0.7,alpha:1),atX:0,y:0);let url=URL(fileURLWithPath:args[2]).appendingPathComponent("home-test.png")
     try image.representation(using:.png,properties:[:])!.write(to:url)
-    let picture=await controller.changePicture(kind:"room",id:HomeRoom.pictureID,url:url)
+    let picture=await controller.changePicture(kind:"room",id:HomeRoom.pictureID,png:try defaultCroppedPNG(Data(contentsOf:url)))
     try check(picture?.hasPrefix("/v1/pictures/room/home-main")==true,"AT80 home picture uses existing authenticated path")
     model.configureHome{$0.picture=picture};await view.clearHomePicture();try check(model.home.settings.picture==picture && controller.notice=="사진을 지우지 못했어요. 다시 시도해 주세요.","AT80 failed photo delete preserves layout address");await view.clearHomePicture();try check(model.home.settings.picture==nil,"AT80 home picture deletion clears shared layout address")
     client.stop();print("AT-HF-80 HOME NETWORK PASS")

@@ -381,6 +381,7 @@ import UniformTypeIdentifiers
     }
     func toggleSidebar() { if sidebarWidth>0 { shownSidebarWidth=sidebarWidth; setSidebarWidth(0) } else { setSidebarWidth(shownSidebarWidth) } }
     var onConnections:((String)->Void)?
+    var onStaffCard:((String)->Void)?
     func employeeMenu(row: Int) -> NSMenu {
         guard sidebarRows.indices.contains(row) else { return blankMenu() }
         let selected=sidebarRows[row]
@@ -389,11 +390,12 @@ import UniformTypeIdentifiers
         guard selected.kind == .room || selected.kind == .home else { return blankMenu() }
         if let room=controller.model.groups[selected.id] {return groupMenu(room)}
         let employee = selected.id, model = controller.model, menu = NSMenu()
+        menu.addItem(RoomActionItem("직원 카드"){[weak self] in self?.onStaffCard?(employee)});menu.addItem(.separator())
         appendPinMenu(menu,room:employee);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(employee) ? "알림 켜기":"알림 끄기"){model.toggleMute(employee)});menu.addItem(.separator())
         if let person=model.employees.first(where:{$0.id==employee}),person.avatarCustom != nil {
             menu.addItem(pictureMenu(kind:"employee",id:employee,name:person.name))
-            if person.avatarCustom==true { menu.addItem(RoomActionItem("사진 지우기") { [weak self] in Task { _=await self?.controller.changePicture(kind:"employee",id:employee,url:nil) } }) }
+            if person.avatarCustom==true { menu.addItem(RoomActionItem("사진 지우기") { [weak self] in Task { _=await self?.controller.changePicture(kind:"employee",id:employee,png:nil) } }) }
         }
         menu.addItem(RoomActionItem("목록에서 빼기") { model.hide(employee) })
         return menu
@@ -411,7 +413,7 @@ import UniformTypeIdentifiers
         for room in model.groups.values.filter({$0.archived != true}).sorted(by:{$0.title<$1.title}) {let choice=RoomActionItem("#"+room.title){[weak self] in self?.changeHomeChannel(room.id)};choice.state=model.homeChannel?.id==room.id ? .on:.off;channels.addItem(choice)}
         item.submenu=channels;menu.addItem(item)
         menu.addItem(pictureMenu(kind:"room",id:model.homeChannel?.id ?? HomeRoom.pictureID,name:model.homeChannel?.title ?? model.name(HomeRoom.id)))
-        if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task {if let room=model.homeChannel {_=await self?.controller.changePicture(kind:"room",id:room.id,url:nil)}else{await self?.clearHomePicture()}}})}
+        if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task {if let room=model.homeChannel {_=await self?.controller.changePicture(kind:"room",id:room.id,png:nil)}else{await self?.clearHomePicture()}}})}
         menu.addItem(.separator())
         if let room=model.homeChannel {menu.addItem(RoomActionItem("직원 추가…"){[weak self] in guard let self,let members=RoomDialogs.invite(model.employees,room:room) else{return};Task{await self.controller.roomCommand("room_save",room:room,members:members)}});menu.addItem(.separator())}
         let recipient=NSMenuItem(title:"기본 받을 직원",action:nil,keyEquivalent:""),choices=NSMenu()
@@ -458,7 +460,8 @@ import UniformTypeIdentifiers
             guard result == .OK,let url=picker.url,let self,address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else { return }
             Task {
                 guard address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else{return}
-                if let picture=await self.controller.changePicture(kind:kind,id:id,url:url) {self.pictureUploaded(picture,id:id,section:section)}
+                guard let png=await self.controller.croppedPicture(from:url),address==client.store.settings.address,token==client.bearer,epoch==client.connectionEpoch else{return}
+                if let picture=await self.controller.changePicture(kind:kind,id:id,png:png) {self.pictureUploaded(picture,id:id,section:section)}
             }
         }
     }

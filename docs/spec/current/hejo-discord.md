@@ -10,6 +10,7 @@
 | 켜짐 | 공용 창고 | `<HOME>/shared/hejo/discord/settings.json` | 문(앱 요청 때만) |
 | 방 ↔ 포럼 채널, 분류 id | 공용 창고 | `<HOME>/shared/hejo/discord/channels.json` | 문 |
 | 보낸 디스코드 글 ↔ hejo 글 | 공용 창고 | `<HOME>/shared/hejo/discord/sent.jsonl`(덧붙이기만) | 문 |
+| 디스코드 창 배치 사본(구획·1:1 묶음) | 공용 창고 | `<HOME>/shared/hejo/discord/layout.json`(0600). 원본은 허브 회원 상태의 화면 배치이며, 앱이 연결마다 디스코드 지원을 확인한 뒤 현재 배치를 한 번 보내 덮어쓴다(지워져도 복구, HEJO-ARCH-FIT REQ-HAF-03) | 문(앱이 보낸 값으로만) |
 | 받은 디스코드 글 ↔ hejo 글 | 기록장 | 사장 글 행의 `client_msg_id` = `discord:{표지}:{채널}:{글 묶음}:{글}` | 문 |
 | 봇 토큰 | 사장 금고 | 기본 프로필 `.env`(Hermes가 읽음, hejo는 읽지 않음) | 사장 |
 
@@ -25,6 +26,10 @@
 - **REQ-HD-06 작성 중:** 대응 글 묶음이 있는 스레드에서 직원 차례가 도는 동안 8초에 한 번 이하로 작성 중 표시를 요청한다.
 - **REQ-HD-07 창 공존:** 디스코드 창은 자기에게서 온 사장 글만 되보내지 않는다(텔레그램 창은 HEJO-TELEGRAM-REMOVE에서 없앰).
 - **REQ-HD-08 앱:** 설정 "연결과 동기화" 페이지에 디스코드 구역(상태, 연결 코드·남은 초, 켜기, 연결 해제, 준비 안내). `hello.features`는 `rooms`·`discord`. 앱은 연결(`welcome`)마다 디스코드 상태 조회를 1번 보낸다. AppKit.
+
+## 아직 이 문서에 옮기지 않은 것
+
+글 고침·삭제 따라가기, 스레드 끝 보관, 켤 때 한 번 맞추기(HEJO-DISCORD-FOLLOW)와 디스코드 버튼(HEJO-BUTTONS)은 [ARCHITECTURE](../../ARCHITECTURE.md) 4절과 각 작업 판정서가 현재 원본이다. 이 문서로 옮기는 일은 후속 문서 작업으로 남긴다(HEJO-ARCH-FIT tasks.md).
 
 ## 알려진 한계
 
