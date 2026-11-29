@@ -23,3 +23,27 @@
 
 ### 판정
 - TASK-00: 완료. 작업 전체: 미완료(구현 전). 다음: TASK-01(team-kit)·TASK-02(문) 착수.
+
+## 2회차 (2026-11-29) — TASK-01·02 후보: 통과, 작업 전체는 미완료(서버 적용 전)
+
+- 대상: team-kit 운영 저장소 worktree 브랜치 `hermes-hejo-jino-link-talk-20261129` 커밋 `0d4995ef8fbc53912052b4af438a8cc7b0844839`·`8e7a65934ab832a9fa974dfed990858f42c3b228`(시작 `ee4ab72b`, 24파일 +1966/−75). hejo 문 공개 `40ca6cc6c58d41de27fb24feb95af9fc9797025a`(시작 `f85f205`, 4파일 +318/−2), 운영 문 줄 `73f31ef5c9382ef3498767f92cecf248656fd412`(시작 `392c23f`, 같은 4파일). 보고서 hejo `e46e8dc`. 플러그인 수집 변경(hejo main = 보고서 1개)과 보고가 맞다. 코드 커밋은 worktree 브랜치에 있다.
+
+### 직접 확인
+- team-kit `tests/test_link_talk.py`+`tests/test_button_policy.py`를 빈 임시 `HOME`으로 다시 돌렸다: 65 passed(34+31).
+- 기준·후보 실패 목록(`baseline-team-kit.failed`/`after-team-kit.failed`) diff 없음. 공개 문 후보 실패에 기준에 없는 새 실패 없음. 실제 데이터 해시 `real-before.txt`=`real-after.txt`.
+- 공개·운영 줄 `gate/discord.py` 바이트 동일(`cmp`). 공개 후보는 `github/main` 위 빨리 감기 가능.
+- 코드 읽음: `work_forget.forget` — 첫 실행만 재확인, 원본(a) → 장부(c, (a) 뒤 사본) → 저장소(b) → 진단(d) → 쓸기(e), 단계 전 사본·`done` 저장, 원본 실패 시 장부 이하 진행 안 함. 디스코드 `checklist_interaction` — 짝 확인이 `on_interaction` 맨 앞에서 먼저 돌고, 선택은 `edit_message`로 `default`를 다시 그리며, `작성`은 메시지의 `default`를 읽어 앱과 같은 `선택: …`을 `adapter.receive`로 넣는다. `component_signature`가 Select를 따로 처리한다.
+- 원본 삭제 길(`default_call_tool`): `model_tools.handle_function_call(..., skip_pre_tool_call_hook=True)`. 건너뛰는 것은 플러그인 `pre_tool_call` 전부다. team-kit에서는 `app_tools.register`의 `gate`(= `write_policy.gate`: 소유자 확인 + 삭제 승인 요구)와 `_personal_mutation_approval`(개인 업무 승인)이다. 둘 다 소유자·승인 관문이다. 실행 미들웨어 `execution`은 그대로 돌아 `owner_chat`을 다시 확인하고 `native` 문맥으로 처리 함수를 부른다. 호스트도 승인 뒤 실행에서 같은 인자를 쓴다(`agent/tool_executor.py` 1694행). 사장 결정 "체크 제출 = 승인"(D4-4)과 맞고, 호출마다 `owner_ok()`를 따로 확인하며 승인 요약을 `rows`에 남긴다.
+
+### 설계 적합성(4.2)
+- 칸: 조정자는 저장소 목록만 갖고, 저장소별 찾기·지우기·되살리기는 각 기존 모듈에 있다(두 번째 형식 원본 없음). 새 상태 파일 없음. 운영 정책 파일 무변경. 문은 기록장 레코드 종류·통신 규격 무변경. spec 2a절 D4-1~D4-8과 맞다.
+- 보고된 계획 차이(`td` 대신 호스트 공식 진입, 디스코드 시험 위치, 재확인 비교 범위, S6 되살리기를 취소 상태로)는 모두 수용한다. 원본 삭제 길이 실서버에서 맞지 않으면 원본만 실패하고 업무 기록은 그대로 남는 안전한 실패다.
+
+### 지적
+| # | 등급 | 내용 | 원인 분류 | 처분 |
+|---|---|---|---|---|
+| V2-01 | 정보 | 원본 삭제 실호출·디스코드 실제 `edit_message`(웹후크 글) [미실행] | 환경(실제 삭제·실제 상호작용 금지) | TASK-03에서 도구 등록 이름만 읽기 확인, 실제 동작은 사장 관측 AT-LT-30 |
+| V2-02 | 정보 | `scripts/test.sh` 전체는 기준부터 첫 단계 실패로 끝까지 못 감 | 환경(기준 실패) | 같은 pytest 단계를 기준과 비교한 것으로 갈음 |
+
+### 판정
+- TASK-01·02: 통과(증거 수준 2). 작업 전체: 미완료. 남은 것: TASK-03(서버 적용), TASK-04(공개 푸시 대상), 사장 관측.
