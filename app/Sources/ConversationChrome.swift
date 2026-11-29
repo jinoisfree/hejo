@@ -88,11 +88,11 @@ final class EmployeeSidebarCell:NSTableCellView {
             toolTip=name+" · 오른쪽 클릭으로 이름 편집 · "+(row.open ? "접기":"펼치기")
         } else {setAccessibilityLabel(name+(unread>0 ? ", 새 글 \(unread)개":"")+(faces.isEmpty ? "":", "+faces.map(\.0).joined(separator:", ")));toolTip=name}
         freshnessMark.isHidden = row.freshness == .ready
-        freshnessMark.string = row.freshness == .unknown ? "?":"↻"
+        freshnessMark.string = "?"
         freshnessMark.foregroundColor = NSColor.secondaryLabelColor.cgColor
-        if row.freshness != .ready {
-            toolTip = (toolTip ?? name)+" · "+row.freshness.label
-            setAccessibilityLabel(name+", "+row.freshness.label)
+        if row.freshness == .unknown {
+            toolTip = (toolTip ?? name)+" · 집계 확인 중"
+            setAccessibilityLabel(name+", 집계 확인 중")
         }
         needsLayout=true;needsDisplay=true;roomInk.needsDisplay=true
     }
@@ -267,16 +267,6 @@ final class FileChip: HejoButton {
     override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
 }
 final class PassiveLabel: NSTextField { override func hitTest(_ point:NSPoint) -> NSView? { nil } }
-func historyRefreshMark(_ label:String) -> NSTextField {
-    let mark = PassiveLabel(labelWithString:"↻")
-    mark.font = .systemFont(ofSize:12)
-    mark.textColor = .secondaryLabelColor
-    mark.alignment = .center
-    mark.setAccessibilityLabel(label)
-    mark.toolTip = label
-    mark.isHidden = true
-    return mark
-}
 /// SwiftUI's capsule/circle controls translated into native drawing, including its hit area.
 /// Shared track and segment geometry for composer modes and drawer filters.
 final class ComposerModeTrack: NSView {

@@ -2,10 +2,12 @@
 import AppKit
 
 @MainActor enum HistoryJumpStatusHarness {
-    static func labels(in view:NSView) -> [String] {
-        guard !view.isHiddenOrHasHiddenAncestor else { return [] }
-        return [view.accessibilityLabel(),(view as? NSTextField)?.stringValue].compactMap { $0 }
-            + view.subviews.flatMap { labels(in:$0) }
+    static func showsRefresh(in view:NSView) -> Bool {
+        guard !view.isHiddenOrHasHiddenAncestor else { return false }
+        let text = [view.accessibilityLabel(), view.toolTip, (view as? NSTextField)?.stringValue].compactMap { $0 }
+        return text.contains { $0 == "↻" || $0.contains("갱신 중") || $0.contains("갱신하고 있어요") }
+            || ((view as? EmployeeSidebarCell).map { !$0.freshnessMark.isHidden && $0.freshnessMark.string as? String == "↻" } ?? false)
+            || view.subviews.contains { showsRefresh(in:$0) }
     }
 
     static func saveScreenshot(of view:NSView,named name:String) throws {

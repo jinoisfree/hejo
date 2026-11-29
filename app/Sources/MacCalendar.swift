@@ -37,6 +37,7 @@ final class MacCalendar {
     private(set) var events: [CalendarEntry] = []
     private(set) var access: CalendarAccess = .unknown
     private(set) var loading = false
+    var showsProgress: Bool { loading && (refreshInForeground || foregroundReloadWanted || lastRead == .distantPast) }
     private(set) var selected: CalendarEntry?
     private(set) var notice: String?
     var query = "" { didSet { onPresentation?() } }
@@ -46,29 +47,55 @@ final class MacCalendar {
     var onPresentation: (() -> Void)?
     private let source: CalendarSource
     private let queue = DispatchQueue(label: "hejo.calendar", qos: .userInitiated)
+    private let clock: () -> Date
     private var lastRead = Date.distantPast
+    private var refreshInForeground = false
+    private var foregroundReloadWanted = false
+    private static let checkingNotice = "일정을 확인하는 중…"
     private var reloadWanted = false
     private var accessRequestWanted = false
     private var generation = 0
     private var observer: NSObjectProtocol?
-    init(source: CalendarSource = EventKitCalendarSource(), observe: Bool = true) {
+    init(source: CalendarSource = EventKitCalendarSource(), observe: Bool = true, clock: @escaping () -> Date = Date.init) {
         self.source = source
+        self.clock = clock
         if observe {
             observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: nil, queue: .main) { [weak self] _ in
-                self?.invalidate(); self?.refresh(force: true)
+                self?.calendarChanged()
             }
         }
     }
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
-    private func invalidate() {
-        defer { onPresentation?() }
-        generation += 1; events = []; selected = nil; onChange?([])
+    private func calendarChanged() {
+        generation += 1
+        let status = source.access
+        if notice == Self.checkingNotice { notice = nil }
+        if status != .allowed {
+            let hadReadAccess = access == .allowed
+            access = status
+            events = []
+            selected = nil
+            notice = nil
+            if hadReadAccess { onChange?([]) }
+        }
+        if loading { onPresentation?() }
+        refresh(force: true)
     }
     /// No EventKit access from smoke tests: those inject a synthetic CalendarSource instead.
-    func refresh(force: Bool = false, requestAccess: Bool = false) {
-        guard !loading else { if force { reloadWanted = true }; accessRequestWanted = accessRequestWanted || requestAccess; return }
-        guard force || Date().timeIntervalSince(lastRead) >= 60 else { return }
-        loading = true; onPresentation?()
+    func refresh(force: Bool = false, requestAccess: Bool = false, userInitiated: Bool = false) {
+        guard !loading else {
+            if force { reloadWanted = true }
+            accessRequestWanted = accessRequestWanted || requestAccess
+            if userInitiated && !foregroundReloadWanted {
+                foregroundReloadWanted = true
+                onPresentation?()
+            }
+            return
+        }
+        guard force || clock().timeIntervalSince(lastRead) >= 60 else { return }
+        refreshInForeground = userInitiated
+        loading = true
+        onPresentation?()
         let revision = generation, browseMonth = month
         queue.async { [self] in
             if requestAccess && source.access == .unknown {
@@ -96,24 +123,25 @@ final class MacCalendar {
             defer { onPresentation?() }
             loading = false
             if generation == revision {
-                access = status; events = status == .allowed ? values : []; lastRead = Date()
+                let publish = status == .allowed || access != status || lastRead == .distantPast
+                access = status; events = status == .allowed ? values : []; lastRead = clock()
                 if let selected { self.selected = events.first { $0.id == selected.id } }
                 if status != .allowed { selected = nil }
-                onChange?(events)
+                if publish { onChange?(events) }
             }
-            if reloadWanted || generation != revision || accessRequestWanted {
-                let request = accessRequestWanted
-                reloadWanted = false; accessRequestWanted = false
-                refresh(force: true, requestAccess: request)
+            if reloadWanted || generation != revision || accessRequestWanted || foregroundReloadWanted {
+                let request = accessRequestWanted, foreground = foregroundReloadWanted
+                reloadWanted = false; accessRequestWanted = false; foregroundReloadWanted = false
+                refresh(force: true, requestAccess: request, userInitiated: foreground)
             }
         }
     }
-    func browse() { generation += 1; relatedIDs = nil; selected = nil; notice = nil; query = ""; refresh(force: true, requestAccess: true) }
+    func browse() { generation += 1; relatedIDs = nil; selected = nil; notice = nil; query = ""; refresh(force: true, requestAccess: true, userInitiated: true) }
     func moveMonth(_ offset: Int) {
         defer { onPresentation?() }
         generation += 1
         month = Calendar.current.date(byAdding: .month, value: offset, to: month)!
-        selected = nil; notice = nil; refresh(force: true)
+        selected = nil; notice = nil; refresh(force: true, userInitiated: true)
     }
     var visibleEvents: [CalendarEntry] {
         let end = Calendar.current.date(byAdding: .month, value: 1, to: month)!
@@ -126,14 +154,14 @@ final class MacCalendar {
         generation += 1
         relatedIDs = Set(references.map(\.id)); selected = nil; notice = nil; query = ""
         if references.count == 1, let reference = references.first { select(reference) }
-        else { refresh(force: true) }
+        else { refresh(force: true, userInitiated: true) }
     }
     /// Re-read the exact occurrence on every click. Deleted/moved occurrences cannot open a different event.
     func select(_ reference: CalendarEntry) {
         defer { onPresentation?() }
         generation += 1
         let revision = generation
-        selected = nil; notice = "일정을 확인하는 중…"
+        selected = nil; notice = Self.checkingNotice
         queue.async { [self] in
             let status = source.access
             let candidates = status == .allowed ? source.events(from: reference.start.addingTimeInterval(-1), to: max(reference.end, reference.start.addingTimeInterval(1))) : []

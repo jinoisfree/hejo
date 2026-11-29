@@ -36,7 +36,6 @@ import AppKit
     var onOpenSource: ((URL) -> Void)?
     private let footer=NSStackView()
     private let warnings=NSStackView()
-    private let refreshMark=historyRefreshMark("대화 알림을 갱신 중이에요.")
     private var warningText: [String] = []
     var avatar: (String) -> ProfileAvatar = {ProfileAvatar(color:PictureCodec.color(name:$0,hex:nil))}
     private var previous: TodoDrawerModel.Snapshot?, previousFilter: TodoDrawerModel.Filter?, previousSelection: String?
@@ -48,7 +47,7 @@ import AppKit
             guard let self else{return};self.batch.toggle();self.controller?.clearBatchFailures();self.choices=[];self.batchSent=[];self.batchIDs=[:]
             self.redraw()
         }
-        filters.addSubview(close);filters.addSubview(filterTrack);filters.addSubview(refreshMark);addSubview(filters)
+        filters.addSubview(close);filters.addSubview(filterTrack);addSubview(filters)
         close.setAccessibilityLabel("처리할 일 닫기")
         scroll.drawsBackground=false;scroll.hasVerticalScroller=true;scroll.autohidesScrollers=true
         stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=7
@@ -90,7 +89,6 @@ import AppKit
         batchToggle.frame=CGRect(x:14,y:2,width:105,height:22)
         close.frame=CGRect(x:252,y:band-34,width:24,height:24)
         filterTrack.frame=CGRect(x:14,y:band-(Self.bandHeight+ComposerModeTrack.height)/2,width:230,height:ComposerModeTrack.height)
-        refreshMark.frame=CGRect(x:width-14,y:(band-16)/2,width:14,height:16)
         let buttons=filterTrack.subviews.compactMap{$0 as? ComposerButton}
         if !buttons.isEmpty {
             let segmentWidth=(filterTrack.bounds.width-2*ComposerModeTrack.inset)/CGFloat(buttons.count)
@@ -125,15 +123,12 @@ import AppKit
             if let card=cardViews.first(where:{$0.card.key==key})?.card {load(card,more:true)}
         }
     }
-    func setHistoryUpdating(_ updating:Bool) { refreshMark.isHidden = !updating }
 
     // The common title divider is already drawn by ConversationView at y=44.
     func show(_ value:TodoDrawerModel.Snapshot, filter:TodoDrawerModel.Filter, selected:String?) {
-        setHistoryUpdating(value.historyUpdating)
         showWarnings([value.warning,value.confirmationWarning ?? value.closeWarning].compactMap { $0 })
         selectedID=selected
         var cardsOnly = value
-        cardsOnly.historyUpdating = false
         cardsOnly.gateStatus = .connected
         cardsOnly.failed = false
         cardsOnly.closeFailed = false

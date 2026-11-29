@@ -24,9 +24,9 @@ final class MacCalendarView: NSView, NSTextFieldDelegate, NSSplitViewDelegate {
         for scroll in [list,detail] {scroll.drawsBackground = false;scroll.hasVerticalScroller = true;scroll.autohidesScrollers = true;scroll.scrollerStyle = .overlay;split.addArrangedSubview(scroll)}
         list.documentView = rows;detail.documentView = details
         [title,month,search,progress,explanation,refreshButton,previous,next,browse,allow,settings,split].forEach(addSubview)
-        refreshButton.invoke = { [weak model] in model?.refresh(force:true,requestAccess:true) }
+        refreshButton.invoke = { [weak model] in model?.refresh(force:true,requestAccess:true,userInitiated:true) }
         previous.invoke = { [weak model] in model?.moveMonth(-1) };next.invoke = { [weak model] in model?.moveMonth(1) }
-        browse.invoke = { [weak model] in model?.browse() };allow.invoke = { [weak model] in model?.refresh(force:true,requestAccess:true) }
+        browse.invoke = { [weak model] in model?.browse() };allow.invoke = { [weak model] in model?.refresh(force:true,requestAccess:true,userInitiated:true) }
         settings.invoke = { [weak model] in model?.openSettings() }
         model.onPresentation = { [weak self] in self?.refresh() }
         refresh()
@@ -35,7 +35,8 @@ final class MacCalendarView: NSView, NSTextFieldDelegate, NSSplitViewDelegate {
     func refresh() {
         title.stringValue = model.relatedIDs == nil ? "내 캘린더":"대화와 관련된 일정"
         month.stringValue = model.month.formatted(.dateTime.year().month(.wide))
-        if model.loading {progress.startAnimation(nil)} else {progress.stopAnimation(nil)}
+        progress.isHidden = !model.showsProgress
+        if model.showsProgress {progress.startAnimation(nil)} else {progress.stopAnimation(nil)}
         let allowed = model.access == .allowed
         [explanation,allow,settings].forEach { $0.isHidden = allowed }
         [search,split].forEach { $0.isHidden = !allowed }
@@ -48,7 +49,7 @@ final class MacCalendarView: NSView, NSTextFieldDelegate, NSSplitViewDelegate {
             button.invoke = { [weak model] in model?.select(event) };rows.addSubview(button);eventButtons.append(button)
         }
         if eventButtons.isEmpty {
-            let empty = NSTextField(labelWithString:model.loading ? "조회 중…":"표시할 일정이 없어요.")
+            let empty = NSTextField(labelWithString:model.showsProgress ? "조회 중…":"표시할 일정이 없어요.")
             empty.textColor = .secondaryLabelColor;empty.frame = NSRect(x:16,y:16,width:220,height:20);rows.addSubview(empty)
         }
         details.subviews.forEach { $0.removeFromSuperview() };detailLabels = []
