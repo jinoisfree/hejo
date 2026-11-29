@@ -98,7 +98,7 @@ import AppKit
             pet.onFocus={ [weak self] in guard let self else{return};self.pet.panel.makeFirstResponder(self.conversationView.editor.editor) }
             conversationView.refresh()
             pet.canCollapse={ [weak self] in self?.conversationView.pickingFiles != true }
-            pet.onExpansionChanged = { [weak self] expanded in if !expanded {self?.conversationView.folded()};self?.conversation.model.setVisible(expanded); if expanded { self?.conversation.model.memberState.activate() };self?.refreshPetActivity() }
+            pet.onExpansionChanged = { [weak self] expanded in if expanded { self?.conversationView.unfolded() } else { self?.conversationView.folded() };self?.conversation.model.setVisible(expanded); if expanded { self?.conversation.model.memberState.activate() };self?.refreshPetActivity() }
             connection = LoginWindow(client: client)
             connection.onSignedIn = { [weak self] _, me in self?.currentAccount = me.account; self?.petSettings?.accountName.stringValue = me.account; self?.applyMemberSettings(me.settings) }
             installEditMenu()

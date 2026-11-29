@@ -959,6 +959,12 @@ import Foundation
             try await settle()
             try await wait("jump_ready_idle") { !loader.busy && !model.history.refreshing }
             let edge = fixture.scenario == "jump-ready-edge"
+            if edge,view.history.frame(for:first.thread) == nil {
+                scroll(0)
+                requestOlderList()
+                try await settle()
+                try await wait("jump_edge_displayed") { view.history.frame(for:first.thread) != nil && !loader.busy }
+            }
             let reducedMotion = fixture.scenario == "jump-reduced-motion-interior"
             let entry = fixture.scenario.hasPrefix("jump-entry-") ? String(fixture.scenario.dropFirst("jump-entry-".count)) : nil
             let cardOnly = entry == "worker" || entry == "bubble"
@@ -1308,7 +1314,7 @@ import Foundation
             let firstPage = try await observe().requests
             try require(!firstPage.contains { $0.kind=="threads" && $0.cursor },"AT-ALD-29 no automatic list request")
             var previousCount = view.history.contents.count
-            for _ in 0..<((count+49)/50) {
+            for _ in 0..<((count+9)/10) {
                 scroll(0)
                 requestOlderList()
                 try await settle()
@@ -1475,7 +1481,15 @@ import Foundation
             else if fixture.scenario == "refresh-fails" {
                 try await control("fail-refresh")
                 try await control("live")
-            } else { scroll(0) }
+            } else {
+                for _ in 0..<((fixture.threads.count + 9) / 10) {
+                    if view.history.frame(for:first.thread) != nil { break }
+                    scroll(0)
+                    requestOlderList()
+                    try await settle()
+                }
+                scroll(0)
+            }
             try await control("release")
             if fixture.scenario == "refresh-fails" {
                 try await wait("global_failure") { loader.failure != nil }

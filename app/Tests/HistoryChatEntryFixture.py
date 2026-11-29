@@ -1,0 +1,140 @@
+"""Isolated gate and AppKit frame evidence for chat room entry."""
+import asyncio
+import hashlib
+import json
+import os
+from pathlib import Path
+import time
+
+from aiohttp import web
+import pytest
+
+from gate.history import HistoryError
+from gate.tests.support import airport, gate, pytest_sessionfinish, registered
+from app.Tests.HistoryAutoloadFixture import fixture_id
+
+
+@pytest.mark.asyncio
+async def test_chat_entry(gate, tmp_path):
+    evidence = Path(os.environ.get("CHAT_ENTRY_EVIDENCE", ".build/chat-entry/acceptance")).resolve()
+    evidence.mkdir(parents=True, exist_ok=True)
+    threads = [fixture_id(5000 + i) for i in range(130)]
+    beta = [fixture_id(6000 + i) for i in range(3)] + [threads[9]]
+    roots = []
+    for room, keys in (("alpha", threads), ("beta", beta)):
+        for index, key in enumerate(keys):
+            result = await gate.send(room, (f"Fixture {index + 1}\n" + "One more line\n" * 4).strip(),
+                                     metadata={"thread_id": key})
+            assert result.success
+            if room == "alpha":
+                roots.append(result.message_id)
+            if room == "alpha" and index == 9:
+                reply = await gate.send(room, "\n".join(f"Reply fixture line {i}" for i in range(48)),
+                                        metadata={"thread_id": key})
+                assert reply.success
+
+    queries = []
+    held = asyncio.Event()
+    held.set()
+    hold = None
+    original = gate.server.history_query
+
+    async def query(session, context, document, rooms):
+        fields = {key: document.get(key) for key in ("kind", "scope", "anchor")}
+        cursor = document.get("cursor")
+        entry = dict(fields, cursor=bool(cursor), began=time.monotonic())
+        if cursor:
+            entry["cursorID"] = hashlib.sha256(cursor.encode()).hexdigest()[:16]
+        queries.append(entry)
+        try:
+            if document["kind"] == "threads" and document["scope"] == "alpha":
+                if hold == "hold-alpha" or hold == "hold-anchor" and document.get("anchor"):
+                    entry["held"] = True
+                    await asyncio.wait_for(held.wait(), timeout=10)
+            response = await original(session, context, document, rooms)
+            if document["kind"] == "threads":
+                entry["threads"] = [row.get("key", {}).get("thread") for row in response["items"]]
+            return response
+        except HistoryError as error:
+            entry["error"] = error.code
+            raise
+        finally:
+            entry["ended"] = time.monotonic()
+
+    gate.server.history_query = query
+
+    pairing = gate.auth.pair_code()
+
+    async def control(request):
+        nonlocal hold
+        action = request.match_info["action"]
+        if action == "held":
+            return web.json_response(any(row.get("held") and "ended" not in row for row in queries))
+        queries.append({"control": action, "at": time.monotonic()})
+        if action.startswith("hold-"):
+            hold = action
+            held.clear()
+        elif action == "release":
+            hold = None
+            held.set()
+        elif action == "reconnect":
+            # The old waiter stays at the barrier. Only new requests continue.
+            hold = None
+            await asyncio.gather(*(connection.close() for connection in tuple(gate.server.connections)))
+        elif action == "delete":
+            await gate._record({"type": "delete", "scope": "thread", "room": "alpha", "thread": threads[9]})
+        elif action == "allow-pair":
+            return web.json_response(gate.auth.pair_code())
+        else:
+            raise web.HTTPBadRequest()
+        return web.json_response({})
+
+    app = web.Application()
+    app.router.add_post("/control/{action}", control)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    fixture = tmp_path / "chat-entry.json"
+    fixture.write_text(json.dumps(dict(threads=threads, beta=beta, reply=reply.message_id, roots=roots,
+                                       port=site._server.sockets[0].getsockname()[1],
+                                       evidence=str(evidence))), encoding="utf-8")
+    trace = evidence / "layout.jsonl"
+    trace.unlink(missing_ok=True)
+    process = await asyncio.create_subprocess_exec(
+        str(Path("app/.build/history-transport-tests").resolve()),
+        f"127.0.0.1:{gate.server.port}", pairing, str(tmp_path / "app-home"), threads[9],
+        "chat-entry", str(fixture), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "HEJO_THREE_TAP_TRACE": str(trace)})
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=60)
+        (evidence / "app.stdout.log").write_bytes(stdout)
+        (evidence / "app.stderr.log").write_bytes(stderr)
+        assert process.returncode == 0, stderr.decode()[-4000:]
+        print(stdout.decode(), end="")
+        assert trace.stat().st_size > 0
+        held_for_warm = next(row for row in queries if row.get("held"))
+        assert held_for_warm["kind"] == "threads" and not held_for_warm["anchor"]
+        anchor = [row for row in queries if row.get("anchor") == threads[9] and row["kind"] == "threads"]
+        assert any(row.get("threads") == threads[9:59] and not row["cursor"] for row in anchor)
+        assert any(row.get("threads") == threads[:9] and row["cursor"] for row in anchor)
+        ambiguous = next(index for index, row in enumerate(queries)
+                         if row.get("scope") == "home" and row.get("anchor") == threads[9]
+                         and row.get("error") == "target_missing")
+        fallback = [row for row in queries[ambiguous + 1:]
+                    if row.get("scope") == "home" and row.get("kind") == "threads" and not row["anchor"]]
+        assert [len(row["threads"]) for row in fallback[:3]] == [50, 50, 34]
+        assert [row["cursor"] for row in fallback[:3]] == [False, True, True]
+        cursor_ends = {}
+        for row in queries:
+            cursor_id = row.get("cursorID")
+            if cursor_id is not None:
+                assert cursor_ends.get(cursor_id, 0) <= row["began"], "concurrent duplicate cursor"
+                cursor_ends[cursor_id] = row["ended"]
+    finally:
+        held.set()
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+        (evidence / "requests.json").write_text(json.dumps(queries, indent=2), encoding="utf-8")
+        await runner.cleanup()

@@ -37,6 +37,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
     var onBlank: (() -> Void)?
     var onMeasured: (() -> Void)?
     var onOlder: (() -> Void)?
+    var onNewer: (() -> Void)?
     struct LoadCard {
         let id: String
         let visible: Bool
@@ -97,6 +98,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         })
     }
     private var olderRequestedAt = -Double.infinity
+    private var newerRequestedAt = -Double.infinity
     let table = Table()
     private(set) var contents: [NativeThreadCard.Content] = []
     private(set) var layouts: [NativeThreadCard.Layout] = []
@@ -339,9 +341,14 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         reportLoadViewport()
     }
     private func requestHistoryEdges(delta: CGFloat) {
-        guard clock()-olderRequestedAt > 0.35 else {return}
-        if delta>0,contentView.bounds.minY<=100 {
-            olderRequestedAt=clock();onOlder?()
+        let viewport = contentView.bounds
+        if delta > 0, viewport.minY <= viewport.height / 2, clock() - olderRequestedAt > 0.35 {
+            olderRequestedAt = clock()
+            onOlder?()
+        } else if delta < 0, measuredDocumentHeight - viewport.maxY <= viewport.height / 2,
+                  clock() - newerRequestedAt > 0.35 {
+            newerRequestedAt = clock()
+            onNewer?()
         }
     }
     override func scrollWheel(with event:NSEvent){
@@ -354,6 +361,45 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         tracedMove = nil
         requestHistoryEdges(delta:event.scrollingDeltaY)
     }
+    struct ReadingLocation {
+        let card: String
+        let message: String?
+        let offset: CGFloat
+    }
+
+    func readingLocation(in cards: Set<String>) -> ReadingLocation? {
+        let viewport = contentView.bounds
+        var fallback: ReadingLocation?
+        for layout in layouts where cards.contains(layout.content.id) {
+            let id = layout.content.id
+            guard let row = frame(for:id),row.intersects(viewport) else { continue }
+            if fallback == nil {
+                fallback = .init(card:id,message:nil,offset:row.minY-viewport.minY)
+            }
+            // Layout anchors also contain accessories and message aliases.
+            // Only a real post ID can be used in an authenticated history lookup.
+            for placed in layout.placed {
+                guard case .post(let post) = placed.piece,!post.pending else { continue }
+                let rect = placed.frame.offsetBy(dx:row.minX,dy:row.minY)
+                if rect.intersects(viewport) {
+                    return .init(card:id,message:post.id,offset:rect.minY-viewport.minY)
+                }
+            }
+        }
+        return fallback
+    }
+
+    func needsMoreRows(_ cards: [NativeThreadCard.Content]) -> Bool {
+        let width = max(1,contentSize.width - 2 * ChatMetrics.horizontalInset)
+        guard width > 1, contentView.bounds.height > 1 else { return false }
+        var available = contentView.bounds.height
+        for card in cards {
+            available -= NativeThreadCard.layout(card,width:width).height + table.intercellSpacing.height
+            if available <= 0 { return false }
+        }
+        return true
+    }
+
     private struct ReaderAnchor { let card: String; let message: String?; let offset: CGFloat; let input: Int; let revision: Int }
     private var replyPlacement: (anchor: ReaderAnchor, confirmed: Bool)?
 
@@ -408,7 +454,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
               let rect = frame(for:anchor.card,message:anchor.message) else { return }
         move(to:rect.minY-anchor.offset, reason:"anchor", reservedEvent:reservedEvent)
     }
-    func show(_ contents:[NativeThreadCard.Content],identity:String,entry:String?=nil,historyMode:Bool=false, autoloadAppended:Bool=false, prependAnchor:String?=nil){
+    func show(_ contents:[NativeThreadCard.Content],identity:String,entry:String?=nil,historyMode:Bool=false, autoloadAppended:Bool=false, prependAnchor:String?=nil, readingLocation:ReadingLocation?=nil){
         self.historyMode=historyMode
         func bodyIDs(_ cards:[NativeThreadCard.Content])->Set<String> {
             Set(cards.flatMap{($0.top+($0.replies ?? [])).compactMap{piece -> String? in
@@ -418,12 +464,12 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         let removed=historyMode && !bodyIDs(self.contents).subtracting(bodyIDs(contents)).isEmpty
         if appearanceRevision != ChatAppearance.revision {
             appearanceRevision=ChatAppearance.revision;deferredWork?.cancel();deferredWork=nil;deferred=nil
-            apply(contents,identity:identity,entry:entry,autoloadAppended:autoloadAppended,prependAnchor:prependAnchor);return
+            apply(contents,identity:identity,entry:entry,autoloadAppended:autoloadAppended,prependAnchor:prependAnchor,readingLocation:readingLocation);return
         }
         // Do not retain an extra generation of text while over budget. Required visible/
         // pinned content remains displayed; its excess is observable instead of truncated.
         let canDefer = !historyMode || textPayloadBytes([self.contents,self.layouts.map(\.content),contents])+textKitPayloadBytes <= textPayloadBudgetBytes
-        if !removed,canDefer,identity==self.identity,clock()-wheelAt<0.25 {
+        if readingLocation == nil,!removed,canDefer,identity==self.identity,clock()-wheelAt<0.25 {
             let start=deferred?.3 ?? clock()
             if clock()-start<2 {
                 deferred=(contents,identity,entry,start,autoloadAppended || deferred?.4 == true,prependAnchor ?? deferred?.5);deferredWork?.cancel()
@@ -438,7 +484,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         let appended = autoloadAppended || (identity == self.identity && deferred?.4 == true)
         let preferred = prependAnchor ?? (identity == self.identity ? deferred?.5:nil)
         deferredWork?.cancel();deferredWork=nil;deferred=nil
-        apply(contents,identity:identity,entry:entry,autoloadAppended:appended,prependAnchor:preferred)
+        apply(contents,identity:identity,entry:entry,autoloadAppended:appended,prependAnchor:preferred,readingLocation:readingLocation)
     }
     func flushDeferred(){
         guard let (contents,identity,entry,start,autoloadAppended,prependAnchor)=deferred else{return}
@@ -449,10 +495,10 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         deferred=nil;deferredWork=nil;apply(contents,identity:identity,entry:entry,autoloadAppended:autoloadAppended,prependAnchor:prependAnchor)
         onMeasured?()
     }
-    private func apply(_ contents:[NativeThreadCard.Content],identity:String,entry:String?,autoloadAppended:Bool,prependAnchor:String?){
+    private func apply(_ contents:[NativeThreadCard.Content],identity:String,entry:String?,autoloadAppended:Bool,prependAnchor:String?,readingLocation:ReadingLocation?=nil){
         let outgoingReply = historyMode ? outgoingReplyAnchor(in:contents):nil
         let anchor = historyMode && outgoingReply == nil
-            ? readerAnchor(allowAtEnd:autoloadAppended,preferredMessage:prependAnchor) : nil
+            ? readerAnchor(allowAtEnd:autoloadAppended || contents.first?.id != self.contents.first?.id,preferredMessage:prependAnchor) : nil
         keepGeneration += 1
         let oldHeights = rowHeights
         let oldIDs = self.contents.map(\.id)
@@ -470,7 +516,10 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         streamingRows=Set(self.contents.filter(streaming).map(\.id)).union(streamingNow)
         if outgoingReply==nil,!changed,follow==nil,!isScrollingToTarget,!streamingNow.isEmpty,old.bottom<=120,resizing==nil {follow=Place(bottom:0,input:userScrolls,revision:scrollRevision);glidedAt=clock();idle=0}
         self.identity=identity;self.contents=contents;remeasure(force:true)
-        if entryActive {
+        if let readingLocation,let rect=frame(for:readingLocation.card,message:readingLocation.message) {
+            entryActive=false
+            move(to:rect.minY-readingLocation.offset,reason:"entry")
+        } else if entryActive {
             entryID=entry
             placeEntry()
             if waitingForTarget { waitingOrigin = contentView.bounds.minY }
