@@ -83,3 +83,10 @@
   - `hejo-ship prepare` 종료 0: `hejo-0.2.13-arm64.zip` 7055835 B, sha256 `fc4ff599…`.
 - 푸시 대상은 `github/main` `8d623e3`→`f85f205`(빨리 감기)로 바뀌었다. 네 작업의 공개 결과가 모두 들어 있다.
 - 남은 순서: 푸시 승인 → 사장 `hejo-ship publish` → 앱 업데이트 → 각 작업의 실물 확인(SHELF-VIEW AT-SV-51 등)과 공개 문서 반영.
+
+### 7회차 (2026-11-29) — 원격 반영과 게시 확인
+
+- 사장이 터미널에서 직접 푸시했다. `git ls-remote github refs/heads/main` = `f85f2056cbfd05a9d964cb71bcac4a73810e9436`이고, `merge-base --is-ancestor` 검사도 성공했다.
+- GitHub 릴리스 `v0.2.13`이 13:33(KST)에 게시됐다. 자산은 `appcast.xml`과 `hejo-0.2.13-arm64.zip`이다.
+- 이로써 PROFILE-FIX의 공개 결과(사진 자르기 창, 문 갱신 안내)가 0.2.13으로 배포됐다. 운영 문은 이미 서버에 적용됐다(3fa3461).
+- 남은 것(비차단): 0.2.13으로 업데이트한 뒤 사장의 실제 자르기 사용. 함께 실린 작업(SHELF-VIEW AT-SV-51, BUTTON-HOVER TASK-04 현재 명세)의 남은 확인은 각 작업 문서에서 처리한다. 공개판 작업 문서·현재 명세 커밋은 별도 문서 작업으로 남긴다.
