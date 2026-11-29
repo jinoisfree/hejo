@@ -125,7 +125,7 @@ def discord_label(label, icon):
 
 
 def waiting_card(card):
-    return ('answer' in card and card['answer'] is None and bool(card['buttons'])
+    return ('answer' in card and card['answer'] is None and (bool(card['buttons']) or bool(card.get('checklist')))
             and card.get('reply_state') not in ('answered', 'closed'))
 
 
@@ -140,7 +140,33 @@ def component_view(items):
 
 
 def component_signature(items):
-    return [(b.custom_id, b.label, b.style) for b in items]
+    # A select menu has no label or style. Which options are ticked is the owner's choice kept in the message itself,
+    # so it is not part of the signature: a refresh must not clear it.
+    return [(b.custom_id, tuple(o.label for o in b.options), b.min_values, b.max_values) if hasattr(b, 'options')
+            else (b.custom_id, b.label, b.style) for b in items]
+
+
+CHECKLIST_PARTS = ('sel', 'send', 'skip')
+MAX_SELECT_OPTIONS = 25
+
+
+def checklist_view(card, tag, selected=()):
+    """A checklist question as one multi-select menu plus 작성 (and 건너뛰기 when it may be skipped).
+
+    The ticked options are the options marked ``default``: the message holds the choice, the door keeps nothing."""
+    from discord import ButtonStyle, SelectOption, ui
+    items = card['checklist']['items']
+    ids = {part: f"hejo:{tag}:{card['msg_id']}:{part}" for part in CHECKLIST_PARTS}
+    if len(items) > MAX_SELECT_OPTIONS or any(len(i) > 100 for i in ids.values()) or any(len(item) > 100 for item in items):
+        return None
+    view = ui.View(timeout=None)
+    view.add_item(ui.Select(custom_id=ids['sel'], placeholder='체크할 것을 고르세요', min_values=0, max_values=len(items),
+                            options=[SelectOption(label=item, value=item, default=item in selected) for item in items]))
+    view.add_item(ui.Button(label='작성', custom_id=ids['send'], style=ButtonStyle.primary))
+    if card['checklist']['can_skip']:
+        view.add_item(ui.Button(label='건너뛰기', custom_id=ids['skip'], style=ButtonStyle.secondary))
+    view.stop()
+    return view
 
 
 class ButtonResponse:
@@ -362,6 +388,8 @@ class Discord:
                 return await interaction.response.send_message('지금은 처리할 수 없어요', ephemeral=True)
             if mid != 'x':
                 card = self.adapter.journal.history.present(mid, defer_ready=False) or {}
+                if card.get('checklist') and button_id in CHECKLIST_PARTS:
+                    return await self.checklist_interaction(interaction, tag, mid, button_id, card)
                 choices = ask_row(card)['buttons'] if waiting_card(card) else []
                 button = next((b for b in choices if b['id'] == button_id), None)
                 if not button:
@@ -371,6 +399,48 @@ class Discord:
             await self.submit_button(interaction, tag, mid, button_id)
         except Exception as exc:
             log.warning('discord_interaction_failed kind=%s', type(exc).__name__)
+
+    async def checklist_interaction(self, interaction, tag, mid, part, card):
+        """Ticking only redraws the message with the ticked options; 작성 and 건너뛰기 put the owner's answer in the
+        thread as the sentence the app sends for the same choice (``선택: …`` / ``건너뛰기``)."""
+        if not waiting_card(card):
+            return await interaction.response.send_message('지금은 처리할 수 없어요', ephemeral=True)
+        items = card['checklist']['items']
+        if part == 'sel':
+            ticked = [item for item in items if item in ((interaction.data or {}).get('values') or [])]
+            view = checklist_view(card, tag, ticked)
+            if view is None:
+                return await interaction.response.send_message('지금은 처리할 수 없어요', ephemeral=True)
+            return await interaction.response.edit_message(view=view)
+        if part == 'skip':
+            if not card['checklist']['can_skip']:
+                return await interaction.response.send_message('지금은 처리할 수 없어요', ephemeral=True)
+            text = '건너뛰기'
+        else:
+            menu = next((child for row in getattr(interaction.message, 'components', ()) for child in row.children
+                         if getattr(child, 'custom_id', None) == f'hejo:{tag}:{mid}:sel'), None)
+            ticked = {option.value for option in getattr(menu, 'options', ()) if option.default}
+            chosen = [item for item in items if item in ticked]
+            if not chosen:
+                return await interaction.response.send_message('고른 것이 없어요. 항목을 고른 뒤 작성을 눌러 주세요', ephemeral=True)
+            text = '선택: ' + ', '.join(chosen)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        denied = self.interaction_denial(interaction, tag)
+        if denied:
+            return await interaction.followup.send(denied, ephemeral=True)
+        row = self.adapter.journal.message(mid)
+        if not row:
+            return await interaction.followup.send('지금은 처리할 수 없어요', ephemeral=True)
+        client_id = f'discord:{tag}:{interaction.id}'
+        if any(r.get('client_msg_id') == client_id for r in self.adapter.journal.records):
+            return await interaction.followup.send('이미 보냈어요', ephemeral=True)
+        frame = {'employee': row['employee'], 'thread': row['thread'], 'text': text, 'client_msg_id': client_id,
+                 'files': [], **({'room': row['room']} if row.get('room') else {})}
+        response = ButtonResponse()
+        received = await self.adapter.receive(frame, response)
+        if not received or response.frame.get('type') == 'error':
+            return await interaction.followup.send('지금은 처리할 수 없어요', ephemeral=True)
+        await interaction.followup.send('보냈어요', ephemeral=True)
 
     async def open_comment(self, interaction, tag, mid, button_id):
         from discord import ui, TextStyle
@@ -956,6 +1026,11 @@ class Discord:
             return f'\n{result} · {source}', None
         if reply_rules.defer_decision(projected) or not waiting_card(projected):
             return '', None
+        if projected.get('checklist'):
+            view = checklist_view(projected, tag, projected['checklist'].get('selected', ()))
+            if view is None:
+                return '\n(이 선택은 hejo 앱에서 체크해 주세요)', None
+            return '', view
         buttons = ask_row(projected)['buttons']
         items = []
         for btn in buttons:

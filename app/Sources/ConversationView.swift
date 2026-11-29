@@ -68,7 +68,74 @@ import UniformTypeIdentifiers
     private var longReplyBases:[String:CGFloat]=[:]
     private var longReplyWindowBase:CGFloat?
     var isReadingResize=false
-    private var enteredPlace=""
+    private struct SavedReadingLocation {
+        let key: ConversationKey
+        let location: NativeThreadList.ReadingLocation
+    }
+    private var readingPlaces: [String:SavedReadingLocation] = [:]
+    private var readingAccount = ""
+    private var readingLogin = 0
+    private var readingConnection = 0
+    private var readingPlace = ""
+    private var enteringPlace = true
+    private var chatFolded = false
+    private var restoredReading: SavedReadingLocation?
+    private var visibleReadingCards: [String:ConversationKey] = [:]
+    private var neighborhood: [ConversationKey]?
+    private var windowRequest: UUID?
+    private var extendingOlder: Bool?
+    private var exhaustedEdge: [Bool:ConversationKey] = [:]
+    private var unavailableReadingKeys = Set<ConversationKey>()
+
+    private var unfoldedForReading: ConversationKey? {
+        if let request = navigation,request.endsThread,
+           windowRequest != nil || endMessage(in:request.key) == nil { return nil }
+        return restoredReading?.key ?? openThread
+    }
+
+    private func historyCardID(_ key: ConversationKey) -> String {
+        guard controller.client.store.historyMode, controller.model.isHome else { return key.thread }
+        return "\(key.employee.utf8.count):\(key.employee)\(key.thread)"
+    }
+
+    private func saveReadingPlace() {
+        guard controller.client.store.historyMode,!enteringPlace,!chatFolded,!readingPlace.isEmpty,
+              let location = history.readingLocation(in:Set(visibleReadingCards.keys)),
+              let key = visibleReadingCards[location.card] else { return }
+        readingPlaces[readingPlace] = .init(key:key,location:location)
+    }
+
+    private func resetReadingDisplay() {
+        if navigation?.endsThread == true { cancelNavigation() }
+        controller.historyLoading.cancelThreadWindow()
+        windowRequest = nil
+        extendingOlder = nil
+        exhaustedEdge.removeAll()
+        unavailableReadingKeys.removeAll()
+        neighborhood = nil
+        restoredReading = nil
+        visibleReadingCards.removeAll()
+        enteringPlace = true
+        windowed.reset()
+    }
+
+    private func updateReadingPlace(_ place: String) {
+        let client = controller.client
+        let account = client.store.historyIdentity
+        if readingLogin != client.loginEpoch || readingAccount != account {
+            readingLogin = client.loginEpoch
+            readingAccount = account
+            readingPlaces.removeAll()
+            readingPlace = ""
+            resetReadingDisplay()
+        }
+        let reconnected = readingConnection != 0 && readingConnection != client.connectionEpoch
+        readingConnection = client.connectionEpoch
+        guard readingPlace != place || reconnected else { return }
+        saveReadingPlace()
+        resetReadingDisplay()
+        readingPlace = place
+    }
     func beginReadingResize(){isReadingResize=true;longReplyBases.removeAll();longReplyWindowBase=nil;history.beginReadingResize()}
     func endReadingResize(){history.endReadingResize();isReadingResize=false;reportOpenHeight()}
     func tickWorkspaceMotion(){
@@ -270,15 +337,16 @@ import UniformTypeIdentifiers
         controller.historyLoading.onRefreshStarted = { [weak self] in self?.updateHistoryStatus() }
         controller.historyLoading.onAnchor = { [weak self] key,id,bottom in
             guard let self else { return }
-            if bottom { self.history.scrollTo(key.thread,message:id,bottom:true) }
+            if bottom { self.history.scrollTo(self.historyCardID(key),message:id,bottom:true) }
             else if self.navigation?.key == key { self.refresh() }
         }
-        history.onReaderInput = { [weak self] in self?.cancelNavigation() }
+        history.onReaderInput = { [weak self] in self?.cancelReadingMovement() }
         history.onViewport = { [weak self] ids in
             guard let self,self.controller.model.pinHistoryViewport(ids) else {return}
             DispatchQueue.main.async { [weak self] in self?.refresh() }
         }
         history.onOlder = { [weak self] in self?.loadOlder() }
+        history.onNewer = { [weak self] in self?.extendReading(older:false) }
         history.onLoadViewport = { [weak self] cards in self?.updateHistoryLoads(cards) }
         history.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
         history.onBlank={ [weak self] in self?.foldAll() }
@@ -314,7 +382,7 @@ import UniformTypeIdentifiers
         controller.onRestoreDraft={ [weak self] key,newPost,inHome in
             guard let self else{return};self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
             if newPost {self.newKeys[self.placeNamespace]=key;self.controller.registerNewPlace(key)};self.controller.composeKey=key
-            if !newPost {self.history.scrollTo(key.thread)}
+            if !newPost {self.history.scrollTo(self.historyCardID(key))}
         }
         appearanceObserver=NotificationCenter.default.addObserver(forName:ChatAppearance.didChange,object:nil,queue:.main){[weak self] _ in MainActor.assumeIsolated {self?.applyChatAppearance()} }
         controller.onShowFailure={ [weak self] failure in self?.chooseEmployee(failure.shown) };controller.onChange={ [weak self] in
@@ -369,7 +437,7 @@ import UniformTypeIdentifiers
     private func reveal(_ key:ConversationKey,inHome:Bool=false,direct:Bool=true) {
         rememberPlace()
         let place=inHome ? HomeRoom.id:key.employee
-        if identity != place { identity=place;windowed.reset() }
+        if identity != place { identity=place }
         writingPlace=controller.client.store.settings.address+"\u{1}"+place+(inHome ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
         searchOpen=false;historySearch.reset();search.stringValue="";openThread=key;replyMode=true;automatic=false;controller.composeKey=key
         if direct { controller.model.selectUserThread(key, notify: false, inHome: inHome) }
@@ -506,11 +574,12 @@ import UniformTypeIdentifiers
         if let key=controller.composeKey ?? controller.model.selected,!controller.draft.isEmpty {lastPlaces[placeNamespace]=key}
         else {lastPlaces[placeNamespace]=nil}
     }
-    private func entry(_ employee:String,home:Bool) {
+    private func entry(_ employee:String,home:Bool,remember:Bool=true) {
         cancelNavigation()
-        rememberPlace();controller.cancelFollowup();openThread=nil;searchHighlight=nil;searchHighlightThread=nil;enteredPlace=""
+        if remember { rememberPlace() }
+        controller.cancelFollowup();openThread=nil;searchHighlight=nil;searchHighlightThread=nil
         let namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
-        writingPlace=namespace;identity=employee;windowed.reset()
+        writingPlace=namespace;identity=employee
         if let saved=lastPlaces[namespace],!controller.draft(for:saved).isEmpty {
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
             let savedDeleted = controller.client.store.historyMode ? controller.model.history.deletedThreads[saved] != nil : controller.model.timeline(saved).isEmpty
@@ -571,24 +640,52 @@ import UniformTypeIdentifiers
         entry(HomeRoom.id,home:true);refresh()
     }
     func chooseThread(_ key:ConversationKey) {
-        cancelNavigation()
+        let wasOpen = openThread == key
+        cancelReadingMovement()
+        restoredReading = nil
         controller.cancelFollowup()
-        controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;replyMode=true; openThread=openThread == key ? nil : key
+        controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key)
+        automatic = false
+        replyMode = true
+        openThread = wasOpen ? nil : key
         if openThread != key,searchHighlightThread==key {searchHighlight=nil;searchHighlightThread=nil}
+        if openThread == key { prepareThreadEnd(key) }
         controller.model.selectUserThread(key, inHome: controller.model.isHome)
-        if openThread==key { positionUnfoldedThread(key) }
     }
 
-    private func positionUnfoldedThread(_ key:ConversationKey) {
-        let opensPage = controller.client.store.historyMode && controller.historyLoading.open(key)
-        history.scrollTo(key.thread,bottom:!opensPage,keepCentered:opensPage)
+    private func endMessage(in key: ConversationKey) -> String? {
+        let model = controller.model
+        if !controller.client.store.historyMode { return controller.timeline(key).last?.id }
+        guard let message = model.historyEndMessage(in:key),model.canDisplayHistoryBody(message,in:key) else { return nil }
+        return message
+    }
+
+    private func prepareThreadEnd(_ key: ConversationKey) {
+        controller.historyLoading.cancelThreadWindow()
+        windowRequest = nil
+        extendingOlder = nil
+        navigation = .init(key:key,position:.threadEnd,immediate:true,opensThreadWhenReady:false)
+        history.beginTargetPositioning()
     }
 
     private struct Navigation {
+        enum Position {
+            case message(String?)
+            case threadEnd
+        }
         let key: ConversationKey
-        let message: String?
+        let position: Position
         let immediate: Bool
         let opensThreadWhenReady: Bool
+
+        var message: String? {
+            if case .message(let id) = position { return id }
+            return nil
+        }
+        var endsThread: Bool {
+            if case .threadEnd = position { return true }
+            return false
+        }
     }
     private var navigation: Navigation?
     private var preparingOpening = false
@@ -600,13 +697,37 @@ import UniformTypeIdentifiers
     }
 
     private func cancelNavigation() {
+        if let request = navigation,request.endsThread {
+            if openThread == request.key { openThread = nil }
+            if extendingOlder == nil {
+                controller.historyLoading.cancelThreadWindow()
+                windowRequest = nil
+            }
+        }
         navigation = nil
         controller.historyLoading.cancelNavigation()
         history.stopTargetPositioning()
     }
 
+    private func cancelReadingMovement() {
+        let wasNavigating = navigation != nil
+        cancelNavigation()
+        if extendingOlder == nil, windowRequest != nil {
+            controller.historyLoading.cancelThreadWindow()
+            windowRequest = nil
+            if enteringPlace || wasNavigating {
+                readingPlaces[readingPlace] = nil
+                refresh()
+            }
+        }
+    }
+
     private func navigate(to key:ConversationKey,message:String?=nil,inHome:Bool=false,direct:Bool=true) {
         cancelNavigation()
+        controller.historyLoading.cancelThreadWindow()
+        windowRequest = nil
+        extendingOlder = nil
+        restoredReading = nil
         let model = controller.model
         let ready: Bool
         if let message {
@@ -616,12 +737,12 @@ import UniformTypeIdentifiers
                 ready = model.messages[message] != nil
             }
         } else {
-            ready = model.history.summaries[key] != nil || history.frame(for:key.thread) != nil
+            ready = model.history.summaries[key] != nil || history.frame(for:historyCardID(key)) != nil
         }
         let acrossRooms = model.selectionIdentity != (inHome ? HomeRoom.id:key.employee)
         let opensThreadWhenReady = !ready && !acrossRooms && message != nil && openThread != key
         let unfolded = openThread
-        navigation = .init(key:key,message:message,immediate:ready && (preparingOpening || acrossRooms),
+        navigation = .init(key:key,position:.message(message),immediate:acrossRooms || ready && preparingOpening,
                            opensThreadWhenReady:opensThreadWhenReady)
         history.beginTargetPositioning()
         reveal(key,inHome:inHome,direct:direct)
@@ -633,21 +754,30 @@ import UniformTypeIdentifiers
     }
 
     private func resolveNavigation() {
-        guard let request = navigation,!preparingOpening else { return }
+        guard let request = navigation,!preparingOpening,windowRequest == nil else { return }
+        if request.endsThread {
+            let card = historyCardID(request.key)
+            guard !history.hasDeferredUpdate,let message = endMessage(in:request.key),
+                  history.contents.contains(where:{ $0.id == card && $0.expanded }),
+                  history.frame(for:card,message:message,requiresMessage:true) != nil else { return }
+            navigation = nil
+            history.scrollTo(card,message:message,bottom:true,immediate:true)
+            return
+        }
         let message: String?
         let hasBody = request.message.map { controller.model.messages[$0] != nil } ?? true
-        if hasBody && history.frame(for:request.key.thread,message:request.message,requiresMessage:true) != nil {
+        if hasBody && history.frame(for:historyCardID(request.key),message:request.message,requiresMessage:true) != nil {
             message = request.message
         } else if let failure = controller.historyLoading.failure as? HistoryFailure,
                   failure == .server("target_missing",retryable:false) {
             cancelNavigation()
-            guard history.frame(for:request.key.thread) != nil else { return }
+            guard history.frame(for:historyCardID(request.key)) != nil else { return }
             message = nil
         } else {
             return
         }
         navigation = nil
-        history.scrollTo(request.key.thread,message:message,immediate:request.immediate)
+        history.scrollTo(historyCardID(request.key),message:message,immediate:request.immediate)
     }
 
     func finishOpeningEntry() {
@@ -757,7 +887,8 @@ import UniformTypeIdentifiers
     }
     private func reportOpenHeight() {
         let needed: CGFloat?
-        if !isReadingResize,let openThread, let layout=history.layouts.first(where: { $0.content.id == openThread.thread }) {
+        if !isReadingResize,let openThread,unfoldedForReading == openThread,
+           let layout=history.layouts.first(where: { $0.content.id == historyCardID(openThread) }) {
             needed = max(0, bounds.height - history.frame.height) + layout.height + 32
         } else { needed = nil }
         var total=needed
@@ -787,10 +918,28 @@ import UniformTypeIdentifiers
     func writeReply() {
         guard let key=(replyMode ? controller.model.selected:nil) ?? newest(controller.model.selectionIdentity) else{return}
         controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;controller.cancelFollowup();replyMode=true;openThread=key
-        controller.model.selectUserThread(key, inHome: controller.model.isHome);history.scrollTo(key.thread)
+        controller.model.selectUserThread(key, inHome: controller.model.isHome);history.scrollTo(historyCardID(key))
     }
-    func foldAll() {cancelNavigation();searchHighlight=nil;searchHighlightThread=nil;expandedMessages.removeAll();longReplyBases.removeAll();longReplyWindowBase=nil;openThread=nil;createThread()}
-    func folded() {_=closeSearchIfOpen();foldAll();controller.folded()}
+    func foldAll() {cancelReadingMovement();restoredReading=nil;searchHighlight=nil;searchHighlightThread=nil;expandedMessages.removeAll();longReplyBases.removeAll();longReplyWindowBase=nil;openThread=nil;createThread()}
+    func folded() {
+        saveReadingPlace()
+        if controller.client.store.historyMode {
+            rememberPlace()
+            chatFolded = true
+            resetReadingDisplay()
+        }
+        _=closeSearchIfOpen()
+        foldAll()
+        controller.folded()
+    }
+
+    func unfolded() {
+        guard chatFolded else { return }
+        chatFolded = false
+        if navigation == nil,controller.model.selected != nil {
+            entry(controller.model.selectionIdentity,home:controller.model.isHome,remember:false)
+        }
+    }
     var interruptible:ConversationKey? {
         guard let openThread,controller.model.typing[openThread] != nil else{return nil};return openThread
     }
@@ -846,6 +995,7 @@ import UniformTypeIdentifiers
             if streamReveal.pending && streamTimer==nil {streamTimer=Timer.scheduledTimer(withTimeInterval:1.0/30,repeats:true){[weak self] _ in
                 Task {@MainActor in guard let self else{return};if self.streamReveal.pending {self.refresh()}else{self.streamTimer?.invalidate();self.streamTimer=nil}}
             }}
+            updateReadingPlace(model.selected == nil ? "" : placeNamespace)
             if composerAddress != controller.client.store.settings.address || identity != model.selectionIdentity,let old=writingKey,!controller.savedDraft(old,address:composerAddress).isEmpty {lastPlaces[writingPlace]=old}
             controller.prepareDraftAddress()
             if composerAddress != controller.client.store.settings.address {composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
@@ -857,9 +1007,9 @@ import UniformTypeIdentifiers
             let replyDeleted = controller.composeKey.map {model.history.deletedThreads[$0] != nil} ?? false
     #endif
             if identity != model.selectionIdentity || writingPlace != placeNamespace {
-                identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
+                identity=model.selectionIdentity;openThread=nil;automatic=true
                 if let saved=lastPlaces[placeNamespace],!controller.draft(for:saved).isEmpty,autoKeys[placeNamespace] != saved {
-                    automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
+                    automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome,markRead:false)
                 } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
             } else if automatic {selectAutomatic(identity,home:model.isHome)}
             else if replyMode,let old=controller.composeKey,replyDeleted {
@@ -890,46 +1040,7 @@ import UniformTypeIdentifiers
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
             updateSidebarRows()
             ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
-            if let selected {
-                let current=model.selectionIdentity
-    #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
-                threads=model.isHome ? model.homeThreads:(model.room(for:current).map { model.threads(room:$0,query:"") } ?? []).sorted { (model.history.summaries[$0.key]?.rootSeq ?? model.timeline($0.key).first?.seq ?? 0) < (model.history.summaries[$1.key]?.rootSeq ?? model.timeline($1.key).first?.seq ?? 0) }
-    #else
-                threads=model.isHome ? model.homeThreads:(model.room(for:current).map {model.threads(room:$0,query:"")} ?? []).sorted {(model.history.summaries[$0.key]?.rootSeq ?? 0)<(model.history.summaries[$1.key]?.rootSeq ?? 0)}
-    #endif
-                if identity != current { windowed.reset(); identity=current; openThread=nil }
-                threads=controller.includingPending(threads,scope:model.isHome ? model.homeScope:[current])
-                if let navigation,navigation.opensThreadWhenReady,let message=navigation.message,
-                   model.canDisplayHistoryBody(message,in:navigation.key) {
-                    openThread = navigation.key
-                }
-                let shown=Set(windowed.visibleIDs(threads.map(\.id),revealing:navigation?.key.thread ?? openThread?.thread))
-                var cards:[NativeThreadCard.Content]=[], previous:Date?
-                if shown.count<threads.count || (controller.client.store.historyMode && model.history.threadPages[model.isHome ? "home":current]?.next != nil) {cards.append(lineContent(id:"older",title:controller.client.replayComplete ? "이전 글 보기":"불러오는 중…",older:true))}
-                if threads.isEmpty {cards.append(lineContent(id:"empty",title:controller.client.replayComplete ? "아직 표시할 글이 없어요.":"불러오는 중…",top:40))}
-                if history.followsAnswer {let visibleRooms=Set(threads.map{ $0.key.employee });for line in model.messages.values where visibleRooms.contains(line.key.employee) && line.streaming && line.role != "owner" {expandedMessages.insert(line.id)}}
-                for thread in threads where shown.contains(thread.id) {
-                    let timeline=controller.timeline(thread.key)
-                    let summary=model.history.summaries[thread.key]
-                    let date=summary.map{model.date(model.isHome ? $0.lastTime:$0.rootTime)} ?? (model.isHome ? timeline.map{model.date($0.timestamp)}.max() ?? .distantPast:model.date(timeline.first?.timestamp ?? ""))
-                    if previous==nil || !Calendar.current.isDate(previous!,inSameDayAs:date) { cards.append(dayContent(date,id:thread.id)) }
-                    cards.append(threadContent(thread));previous=date
-                }
-                ThreeTapDiagnostics.endSpan("refresh_cards", phase); phase = ThreeTapDiagnostics.startSpan()
-                let appended = controller.client.store.historyMode && controller.historyLoading.takeAutomaticAppends().contains { key in
-                    threads.contains { $0.key == key && shown.contains($0.id) }
-                }
-                let prependAnchor = controller.client.store.historyMode
-                    ? controller.historyLoading.takeAutomaticPrependAnchor(for:openThread):nil
-                history.show(cards,identity:current,entry:newest(current)?.thread,
-                             historyMode:controller.client.store.historyMode,autoloadAppended:appended,
-                             prependAnchor:prependAnchor)
-                if enteredPlace != current {enteredPlace=current;let last=threads.last?.key,newest=newest(current);history.enter(newest==last ? nil:newest?.thread)}
-    #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
-                if !automatic,!controller.client.store.historyMode,model.timeline(selected).isEmpty,controller.timeline(selected).isEmpty {replyMode=false}
-    #endif
-
-            } else { threads=[]; history.show([],identity:"",historyMode:controller.client.store.historyMode) }
+            renderReadingHistory(selected:selected)
             ThreeTapDiagnostics.endSpan("refresh_history", phase); phase = ThreeTapDiagnostics.startSpan()
             let draft=controller.draft
             if !editor.editor.hasMarkedText() && (writingKey != controller.composeKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
@@ -1245,7 +1356,8 @@ import UniformTypeIdentifiers
         searchHighlight=source.searchHighlight;searchHighlightThread=source.searchHighlightThread
         searchOpen=source.searchOpen;search.stringValue=source.search.stringValue
         highlightedMessageID=source.highlightedMessageID;highlightUntil=source.highlightUntil;drawerSelectedID=source.drawerSelectedID
-        windowed=source.windowed;identity=source.identity;enteredPlace=source.enteredPlace
+        windowed=source.windowed;identity=source.identity;readingPlace=source.readingPlace
+        readingAccount=source.readingAccount;readingLogin=source.readingLogin;readingConnection=source.readingConnection;enteringPlace=source.enteringPlace
         automatic=source.automatic;replyMode=source.replyMode;autoKeys=source.autoKeys;newKeys=source.newKeys;lastPlaces=source.lastPlaces
         composerAddress=source.composerAddress;writingPlace=source.writingPlace;sidebarWidth=source.sidebarWidth
         drawerShownWidth=source.drawerShownWidth;longReplyBases=source.longReplyBases;longReplyWindowBase=source.longReplyWindowBase
@@ -1290,7 +1402,7 @@ import UniformTypeIdentifiers
     }
     private func updateHistoryLoads(_ cards: [NativeThreadList.LoadCard]) {
         let model = controller.model
-        let keys = Dictionary(threads.map { ($0.id,$0.key) },uniquingKeysWith:{ first,_ in first })
+        let keys = visibleReadingCards
         var targets: [HistoryCoordinator.AutoLoad] = []
         var visibleBodies = Set<String>()
         for group in [cards.filter(\.visible),cards.filter { !$0.visible }] {
@@ -1302,7 +1414,7 @@ import UniformTypeIdentifiers
                 for id in ids where card.pieces.contains(id) {
                     targets.append(contentsOf:[.content(key,id),.restore(key,id)])
                 }
-                if key == openThread {
+                if key == unfoldedForReading {
                     if let id = ids.first, card.pieces.contains(id) { targets.append(.older(key,id)) }
                     if let id = ids.last, card.pieces.contains(id) { targets.append(.newer(key,id)) }
                 }
@@ -1311,12 +1423,223 @@ import UniformTypeIdentifiers
         controller.historyLoading.updateLoadingTargets(targets,visibleBodies:visibleBodies,scope:model.isHome ? "home":model.selectionIdentity)
     }
 
-    @objc private func loadOlder() {
-        let model=controller.model, scope=model.isHome ? "home":model.selectionIdentity
-        let more=controller.client.store.historyMode && model.history.threadPages[scope]?.next != nil
-        if windowed.older(loadedCount:threads.count,hasEarlier:more) {controller.historyLoading.olderThreads()}
-        refresh()
+    private func requestReadingWindow(_ key: ConversationKey, purpose: HistoryCoordinator.ThreadWindowPurpose,
+                                      quota: Int = ThreadWindow.pageSize) {
+        guard windowRequest == nil else { return }
+        let request = UUID()
+        windowRequest = request
+        controller.historyLoading.requestThreadWindow(request,key:key,purpose:purpose) { [weak self] result in
+            guard let self, self.windowRequest == request else { return }
+            self.windowRequest = nil
+            switch purpose {
+            case .entry, .target:
+                if let result { self.neighborhood = result }
+                else if self.navigation == nil { self.readingPlaces[self.readingPlace] = nil }
+                else { self.unavailableReadingKeys.insert(key) }
+            case .latest:
+                if result == nil { self.cancelNavigation() }
+            case .body(let message):
+                if result == nil, self.readingPlaces[self.readingPlace]?.key == key {
+                    self.readingPlaces[self.readingPlace] = nil
+                    self.neighborhood = nil
+                } else if result == nil && message == nil {
+                    self.unavailableReadingKeys.insert(key)
+                }
+            case .edge(let older):
+                self.extendingOlder = nil
+                if let result,let index = result.firstIndex(of:key) {
+                    let incoming = older ? result.prefix(index) : result.dropFirst(index + 1)
+                    let keys = self.threads.map(\.key)
+                    let known = Set(keys)
+                    let additions = incoming.filter{ !known.contains($0) }
+                    if additions.isEmpty { self.exhaustedEdge[older] = key }
+                    else {
+                        let combined = older ? additions + keys : keys + additions
+                        self.neighborhood = combined
+                        _ = self.windowed.extend(combined,older:older,count:quota)
+                    }
+                } else {
+                    self.exhaustedEdge[older] = key
+                }
+            }
+            self.refresh()
+        }
     }
+
+    private func renderReadingHistory(selected: ConversationKey?) {
+        let model = controller.model
+        let inHistory = controller.client.store.historyMode
+        guard selected != nil, !chatFolded else {
+            threads = []
+            history.show([],identity:"",historyMode:inHistory)
+            return
+        }
+        let scope = model.isHome ? "home" : model.selectionIdentity
+        let regular: [ConversationThread]
+        if model.isHome {
+            regular = model.homeThreads
+        } else if inHistory {
+            regular = (model.history.threadOrder[scope] ?? []).compactMap { model.history.summaries[$0]?.thread }
+        } else {
+            regular = model.threads(employee:scope).sorted {
+                (model.timeline($0.key).first?.seq ?? 0) < (model.timeline($1.key).first?.seq ?? 0)
+            }
+        }
+        let knownThreads = regular.filter{ !unavailableReadingKeys.contains($0.key) }
+        var saved = inHistory && enteringPlace && navigation == nil ? readingPlaces[readingPlace] : nil
+        if let key = saved?.key, model.history.deletedThreads[key] != nil
+            || saved?.location.message.map({ model.history.deletedMessages.contains($0) }) == true {
+            saved = nil
+            readingPlaces[readingPlace] = nil
+        }
+        if neighborhood == nil, let key = saved?.key,
+           let cached = controller.historyLoading.cachedThreadWindow(containing:key) {
+            neighborhood = cached
+        }
+        let pendingScope = model.isHome ? model.homeScope : [scope]
+        var source = neighborhood?.compactMap{ key in
+            pendingScope.contains(key.employee) ? model.history.summaries[key]?.thread : nil
+        } ?? knownThreads
+        if let edge = source.last?.key, neighborhood != nil,
+           let index = knownThreads.firstIndex(where:{ $0.key == edge }) {
+            let known = Set(source.map(\.key))
+            source += knownThreads.dropFirst(index + 1).filter{ !known.contains($0.key) }
+        }
+        let latest = knownThreads.last?.key
+        let reachesLatest = neighborhood == nil || latest == source.last?.key
+        threads = reachesLatest ? controller.includingPending(source,scope:pendingScope) : source
+        let keys = threads.map(\.key)
+
+        let explicit = navigation?.endsThread == false ? navigation : nil
+        if let request = navigation,request.endsThread {
+            if let message = endMessage(in:request.key),windowRequest == nil {
+                expandedMessages.insert(message)
+            } else if inHistory,windowRequest == nil {
+                requestReadingWindow(request.key,purpose:.latest)
+            }
+        }
+        if inHistory, let target = explicit?.key ?? saved?.key {
+            let index = keys.firstIndex(of:target)
+            let missingNeighbors = index.map {
+                let later = keys.count - $0 - 1
+                return $0 < max(4,9 - later) && model.history.threadPages[scope]?.complete != true
+            } ?? true
+            let hasSummary = model.history.summaries[target] != nil
+            let message = saved?.location.message ?? model.history.summaries[target]?.rootID
+            let hasBody = message.map{ model.canDisplayHistoryBody($0,in:target) } ?? false
+            if neighborhood == nil, !unavailableReadingKeys.contains(target), (missingNeighbors || !hasSummary), windowRequest == nil {
+                requestReadingWindow(target,purpose:navigation == nil ? .entry(message:saved?.location.message) : .target)
+            } else if let saved,!hasBody, windowRequest == nil {
+                requestReadingWindow(saved.key,purpose:.body(message:saved.location.message))
+            }
+            if windowRequest != nil && (enteringPlace || saved != nil) {
+                showReadingLoading()
+                return
+            }
+        }
+        if inHistory, enteringPlace, let navigation = explicit,let message = navigation.message,
+           !model.canDisplayHistoryBody(message,in:navigation.key),
+           controller.historyLoading.failure as? HistoryFailure != .server("target_missing",retryable:false) {
+            showReadingLoading()
+            return
+        }
+        if inHistory, enteringPlace, navigation == nil, saved == nil {
+            if let latest,let summary = model.history.summaries[latest],
+               !model.canDisplayHistoryBody(summary.rootID,in:latest) {
+                if windowRequest == nil, controller.historyLoading.failure == nil {
+                    requestReadingWindow(latest,purpose:.body(message:nil))
+                }
+                showReadingLoading()
+                return
+            }
+            if keys.isEmpty && model.history.threadPages[scope] == nil {
+                showReadingLoading()
+                return
+            }
+        }
+
+        let beginning = enteringPlace
+        if let saved { restoredReading = saved }
+        if let navigation,navigation.opensThreadWhenReady,let message=navigation.message,
+           model.canDisplayHistoryBody(message,in:navigation.key) { openThread = navigation.key }
+        let target = navigation?.key ?? saved?.key ?? (beginning
+            ? (inHistory ? keys.last : newest(model.selectionIdentity) ?? keys.last)
+            : nil)
+        _ = windowed.visibleKeys(keys,target:target,size:inHistory ? ThreadWindow.pageSize : 50)
+        var cards: [NativeThreadCard.Content] = []
+        repeat {
+            let shown = Set(windowed.visibleKeys(keys,target:target,size:inHistory ? ThreadWindow.pageSize : 50))
+            let rows = threads.filter{ shown.contains($0.key) }
+            visibleReadingCards = Dictionary(uniqueKeysWithValues:rows.map{ (historyCardID($0.key),$0.key) })
+            cards.removeAll(keepingCapacity:true)
+            var previous: Date?
+            if history.followsAnswer {
+                let rooms = Set(threads.map{ $0.key.employee })
+                for line in model.messages.values where rooms.contains(line.key.employee) && line.streaming && line.role != "owner" {
+                    expandedMessages.insert(line.id)
+                }
+            }
+            for thread in rows {
+                let summary = model.history.summaries[thread.key]
+                let date = summary.map{ model.date(model.isHome ? $0.lastTime:$0.rootTime) }
+                    ?? controller.timeline(thread.key).first.map{model.date($0.timestamp)} ?? .distantPast
+                if previous == nil || !Calendar.current.isDate(previous!,inSameDayAs:date) {
+                    cards.append(dayContent(date,id:historyCardID(thread.key)))
+                }
+                cards.append(threadContent(thread))
+                previous = date
+            }
+            if !inHistory || !beginning || !history.needsMoreRows(cards) || shown.count == keys.count { break }
+            let older = windowed.first != keys.first
+            guard windowed.extend(keys,older:older) < ThreadWindow.pageSize else { break }
+        } while true
+
+        if !cards.isEmpty,
+           windowed.first != keys.first || model.history.threadPages[scope]?.next != nil {
+            cards.insert(lineContent(id:"older",title:controller.client.replayComplete ? "이전 글 보기":"불러오는 중…",older:true),at:0)
+        }
+        if cards.isEmpty {
+            cards.append(lineContent(id:"empty",title:controller.client.replayComplete ? "아직 표시할 글이 없어요.":"불러오는 중…",top:40))
+        }
+        let appended = inHistory && controller.historyLoading.takeAutomaticAppends().contains{ visibleReadingCards[historyCardID($0)] != nil }
+        let prepend = inHistory ? controller.historyLoading.takeAutomaticPrependAnchor(for:unfoldedForReading) : nil
+        enteringPlace = false
+        history.show(cards,identity:readingPlace,entry:nil,historyMode:inHistory,autoloadAppended:appended,
+                     prependAnchor:prepend,readingLocation:saved?.location)
+        if beginning, navigation?.immediate == true, !preparingOpening {
+            history.layoutSubtreeIfNeeded()
+            resolveNavigation()
+        }
+        if beginning, inHistory, history.needsMoreRows(cards), let first=windowed.first,
+           model.history.threadPages[scope]?.next != nil, windowRequest == nil {
+            extendingOlder = true
+            requestReadingWindow(first,purpose:.edge(older:true))
+        }
+    }
+
+    private func showReadingLoading() {
+        visibleReadingCards.removeAll()
+        history.show([lineContent(id:"loading",title:"불러오는 중…",top:40)],
+                     identity:readingPlace + "\u{1}loading",historyMode:true)
+    }
+
+    private func extendReading(older: Bool) {
+        let keys = threads.map(\.key)
+        let size = controller.client.store.historyMode ? ThreadWindow.pageSize : 50
+        let quota = windowed.extend(keys,older:older,count:size)
+        let edge = older ? windowed.first : windowed.last
+        if quota > 0, let edge, exhaustedEdge[older] != edge, windowRequest == nil, controller.client.store.historyMode {
+            let model = controller.model
+            let scope = model.isHome ? "home" : model.selectionIdentity
+            if neighborhood != nil || older && model.history.threadPages[scope]?.next != nil {
+                extendingOlder = older
+                requestReadingWindow(edge,purpose:.edge(older:older),quota:quota)
+            }
+        }
+        if quota < size { refresh() }
+    }
+
+    @objc private func loadOlder() { extendReading(older:true) }
     func attachmentPicker()->NSOpenPanel {
         let panel=NSOpenPanel();panel.level = .modalPanel;panel.canChooseDirectories=false;panel.allowsMultipleSelection=true
         panel.message="보낼 사진이나 파일을 고르세요.";panel.prompt="첨부"
@@ -1415,13 +1738,13 @@ import UniformTypeIdentifiers
         if let failed { top.append(historyRetryPiece(failed,id:thread.id+":root-retry")) }
         let knownReplies = messages.filter { $0.id != summary?.rootID }
         let replies = historyReplies(thread.key,messages:knownReplies,order:replyOrder(thread.key,messages:knownReplies),shown:Set(knownReplies.map(\.id)),expanded:expanded,edge:nil)
-        return .init(id:thread.id,top:top,replies:replies.isEmpty ? nil:replies,rail:nil,actions:[.init(title:historyCopyKey==thread.key ? historyCopyProgress+" · 취소":"전체 복사",symbol:"doc.on.doc",label:"스레드 전체 복사",identifier:"copy-"+thread.id,color:.secondaryLabelColor,invoke:{[weak self] in self?.copyHistory(thread.key)})],deleting:nil,
+        return .init(id:historyCardID(thread.key),top:top,replies:replies.isEmpty ? nil:replies,rail:nil,actions:[.init(title:historyCopyKey==thread.key ? historyCopyProgress+" · 취소":"전체 복사",symbol:"doc.on.doc",label:"스레드 전체 복사",identifier:"copy-"+thread.id,color:.secondaryLabelColor,invoke:{[weak self] in self?.copyHistory(thread.key)})],deleting:nil,
             style:.init(inset:ThreadAppearance.inset,fill:0,stroke:NSColor.labelColor.withAlphaComponent(0.16),lineWidth:1,background:ThreadAppearance.surface(dark:dark),replyBackground:ThreadAppearance.replySurface(dark:dark)),
             bell:summary?.bell,onBell:{[weak self] in self?.controller.model.toggleBell(thread.key)},clickCard:pick,textClick:nil,
             quiet:.secondaryLabelColor,expanded:expanded)
     }
     func threadContent(_ thread:ConversationThread)->NativeThreadCard.Content {
-        let model=controller.model,messages=controller.timeline(thread.key),expanded=openThread==thread.key
+        let model=controller.model,messages=controller.timeline(thread.key),expanded=unfoldedForReading==thread.key
         let summary=model.history.summaries[thread.key]
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
         let actualRoot=controller.client.store.historyMode ? (summary.flatMap { value in messages.first{$0.id==value.rootID} } ?? messages.first{$0.pending}):messages.first
@@ -1501,7 +1824,7 @@ import UniformTypeIdentifiers
         if !root.pending,hasEmployee {actions.append(.init(title:"분기",symbol:branchAsked ? "checkmark":"arrow.triangle.branch",label:"새 스레드로 이어가기",identifier:"branch-"+thread.id,enabled:controller.canSend && !branchAsked,color:branchAsked ? accent:replyCount>=50 ? .systemOrange:quiet,invoke:{ [weak self] in Task { [key=thread.key] in await self?.controller.branch(key)} }))}
         if !root.pending,!controller.deleting.contains(thread.key),(replyCount==0 ? root.role=="owner":model.selected==thread.key) {actions.append(.init(title:sure ? "정말 삭제":"삭제",symbol:"trash",label:sure ? "스레드 삭제 확인":"스레드 삭제",identifier:"delete-"+thread.id,enabled:controller.canSend,color:sure ? .systemRed:quiet,alwaysLabel:sure,invoke:{ [weak self] in Task { [key=thread.key] in await self?.controller.deleteThread(key)} }))}
         if foldable && expanded {actions.append(.init(title:"접기",symbol:"chevron.up",label:"접기",identifier:"fold-"+thread.id,color:quiet,alwaysLabel:true,invoke:{ [weak self] in self?.togglePile(thread.key) }))}
-        return .init(id:thread.id,top:top,replies:answer.isEmpty ? nil:answer,rail:nil,actions:actions,deleting:controller.deleting.contains(thread.key) ? "삭제 중…":nil,
+        return .init(id:historyCardID(thread.key),top:top,replies:answer.isEmpty ? nil:answer,rail:nil,actions:actions,deleting:controller.deleting.contains(thread.key) ? "삭제 중…":nil,
             style:.init(inset:ThreadAppearance.inset,fill:0,stroke:highlighted ? .controlAccentColor:target ? .controlAccentColor:NSColor.labelColor.withAlphaComponent(dark ? 0.16:0.12),lineWidth:highlighted ? 2:target ? 1.5:1,background:ThreadAppearance.surface(dark:dark),status:tone,replyBackground:ThreadAppearance.replySurface(dark:dark)),
             bell:model.bell(thread.key),onBell:{ [weak self] in self?.controller.model.toggleBell(thread.key) },clickCard:pick,textClick:!expanded && foldable ? pick:nil,
             quiet:quiet,expanded:expanded,replyTarget:target)
@@ -1513,7 +1836,7 @@ import UniformTypeIdentifiers
         if !mine,controller.model.thinking(message) {return [.accessory(id:message.id+":thinking",height:34,view:{[weak controller] in TypingBubbleView(name:controller?.model.name(message.speaker) ?? "",avatar:controller?.avatar(message.speaker) ?? ProfileAvatar(),nameColor:controller?.palette(message.speaker,dark:dark).name.nsColor,activity:message.text.components(separatedBy:"\n").dropFirst().first ?? "답변을 준비하고 있습니다")} )]}
         let received=streamReveal.frame(message.id,now:motionTime(),immediately:reduceMotion()) ?? message.text
         let streaming=message.streaming || streamReveal.revealing(message.id)
-        let foldable = !mine && !streaming && LongReply.needsFolding(message.text), folded=foldable && !expandedMessages.contains(message.id) && searchHighlightThread != message.key
+        let foldable = !mine && !streaming && LongReply.needsFolding(message.text), folded=foldable && !expandedMessages.contains(message.id) && searchHighlightThread != message.key && restoredReading?.location.message != message.id
         let shown=folded ? LongReply.preview(received):received
         let palette=controller.palette(message.speaker,dark:dark)
         let input=PostBodyInput(id:message.id,original:message.text,shown:shown,mine:mine,pending:message.pending,streaming:streaming,dark:dark,
@@ -1646,7 +1969,15 @@ import UniformTypeIdentifiers
         }
         return pieces
     }
-    private func togglePile(_ key:ConversationKey) {openThread=openThread==key ? nil:key;if openThread != key,searchHighlightThread==key {searchHighlight=nil;searchHighlightThread=nil};refresh();if openThread==key { positionUnfoldedThread(key) }}
+    private func togglePile(_ key: ConversationKey) {
+        let wasOpen = unfoldedForReading == key || navigation?.endsThread == true && navigation?.key == key
+        cancelReadingMovement()
+        restoredReading = nil
+        openThread = wasOpen ? nil : key
+        if openThread != key,searchHighlightThread == key { searchHighlight=nil;searchHighlightThread=nil }
+        if openThread == key { prepareThreadEnd(key) }
+        refresh()
+    }
     private func requestThumbnail(_ file:MessageFile,employee:String) {
         guard thumbnails.image(file.id)==nil,!failedThumbnails.contains(file.id),!fetchingThumbnails.contains(file.id) else{return}
         fetchingThumbnails.insert(file.id)

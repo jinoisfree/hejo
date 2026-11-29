@@ -133,7 +133,7 @@ import Foundation
     }
 
     private func startIfNeeded() {
-        if dirty || (failure == nil && (!reads.isEmpty || !demands.isEmpty || nextLoad() != nil)) { start() }
+        if dirty || (failure == nil && (!reads.isEmpty || !demands.isEmpty || threadWindowRequest != nil || nextLoad() != nil)) { start() }
     }
 
     private func load(_ target: AutoLoad, context: String, run: Int, forCard: Bool) async throws {
@@ -217,6 +217,191 @@ import Foundation
             } catch HistoryFailure.server("target_missing", _) {
                 missing.insert(candidate)
             }
+        }
+    }
+
+    enum ThreadWindowPurpose: Equatable {
+        case entry(message: String?)
+        case target
+        case body(message: String?)
+        case latest
+        case edge(older: Bool)
+    }
+
+    private struct ThreadWindowRequest {
+        let id: UUID
+        let scope: String
+        let key: ConversationKey
+        let purpose: ThreadWindowPurpose
+        let completion: ([ConversationKey]?) -> Void
+    }
+    private struct OlderThreadCursor {
+        let context: String
+        let first: ConversationKey
+        let anchor: String?
+        let next: String?
+    }
+    private var olderThreadCursors: [String:OlderThreadCursor] = [:]
+    private var threadWindowRequest: ThreadWindowRequest?
+    // A single verified neighborhood per scope can be reused before a new request.
+    private var recentThreadWindows: [String:[ConversationKey]] = [:]
+
+    func cachedThreadWindow(containing key: ConversationKey) -> [ConversationKey]? {
+        guard session == client.historySession,let keys = recentThreadWindows[scope],keys.contains(key) else { return nil }
+        return keys
+    }
+
+    func requestThreadWindow(_ id: UUID, key: ConversationKey, purpose: ThreadWindowPurpose,
+                             completion: @escaping ([ConversationKey]?) -> Void) {
+        guard client.store.historyMode else { return }
+        inputsChanged()
+        threadWindowRequest = .init(id:id,scope:scope,key:key,purpose:purpose,completion:completion)
+        if purpose == .latest { failure = nil }
+        startIfNeeded()
+    }
+
+    func cancelThreadWindow() {
+        threadWindowRequest = nil
+    }
+
+    private func loadThreadWindow(_ request: ThreadWindowRequest, context: String, run: Int) async throws {
+        func current() -> Bool { threadWindowRequest?.id == request.id && scope == request.scope }
+        func page(anchor: String?, cursor: String? = nil) async throws -> (keys: [ConversationKey], next: String?) {
+            var fields: [String:Any] = [:]
+            fields["anchor"] = anchor
+            fields["cursor"] = cursor
+            let response = try await query("threads",scope:request.scope,context:context,run:run,fields:fields)
+            guard current() else { throw CancellationError() }
+            let keys = try model.applyHistoryThreads(response,scope:request.scope,context:context,
+                                                      generation:generation,recordPage:false)
+            guard Set(keys).count == keys.count else { throw HistoryFailure.invalidResponse }
+            return (keys,response["next"] as? String)
+        }
+        func finish(_ keys: [ConversationKey]?) {
+            guard current() else { return }
+            threadWindowRequest = nil
+            request.completion(keys)
+        }
+
+        func rememberCursor(first: ConversationKey?, anchor: String?, next: String?) {
+            if let first {
+                olderThreadCursors[request.scope] = .init(context:context,first:first,anchor:anchor,next:next)
+            }
+        }
+
+        func scan(anchor: String?) async throws -> [ConversationKey]? {
+            var result = try await page(anchor:anchor)
+            if anchor != nil && !result.keys.contains(request.key) { return nil }
+            var cursors = Set<String>()
+            while let cursor = result.next {
+                if let index = result.keys.firstIndex(of:request.key) {
+                    rememberCursor(first:result.keys.first,anchor:anchor,next:result.next)
+                    let earlier = index
+                    let later = result.keys.count - index - 1
+                    switch request.purpose {
+                    case .entry, .target:
+                        if earlier >= max(4,9 - later) { return result.keys }
+                    case .body, .latest: return result.keys
+                    case .edge(let older):
+                        if !older || earlier >= ThreadWindow.pageSize { return result.keys }
+                    }
+                }
+                guard cursors.insert(cursor).inserted else { throw HistoryFailure.invalidResponse }
+                let previous = try await page(anchor:anchor,cursor:cursor)
+                let known = Set(result.keys)
+                result = (previous.keys.filter { !known.contains($0) } + result.keys,previous.next)
+            }
+            if result.keys.contains(request.key) {
+                rememberCursor(first:result.keys.first,anchor:anchor,next:result.next)
+                return result.keys
+            }
+            return nil
+        }
+
+        do {
+            let keys: [ConversationKey]?
+            func load() async throws -> [ConversationKey]? {
+                if request.purpose == .edge(older:true) {
+                    let stored = olderThreadCursors[request.scope]
+                    let regular = model.history.threadPages[request.scope]
+                    let continuation: OlderThreadCursor?
+                    if let stored,stored.first == request.key,stored.context == context {
+                        continuation = stored
+                    } else if let regular,regular.context == context,model.history.threadOrder[request.scope]?.first == request.key {
+                        continuation = .init(context:context,first:request.key,anchor:nil,next:regular.next)
+                    } else {
+                        continuation = nil
+                    }
+                    if let continuation {
+                        guard let cursor = continuation.next else { return [request.key] }
+                        // A failed cursor will be reopened at the boundary by the retry below.
+                        olderThreadCursors[request.scope] = nil
+                        do {
+                            let previous = try await page(anchor:continuation.anchor,cursor:cursor)
+                            rememberCursor(first:previous.keys.first,anchor:continuation.anchor,next:previous.next)
+                            return previous.keys.filter { $0 != request.key } + [request.key]
+                        } catch HistoryFailure.server("cursor_expired", _) {}
+                    }
+                }
+                do {
+                    if let direct = try await scan(anchor:request.key.thread) { return direct }
+                } catch HistoryFailure.server("target_missing", _) {
+                    // A home thread ID can match more than one room. Verify the full key.
+                }
+                return try await scan(anchor:nil)
+            }
+            do {
+                switch request.purpose {
+                case .body, .latest: keys = [request.key]
+                default: keys = try await load()
+                }
+            } catch HistoryFailure.server("cursor_expired", _) {
+                keys = try await load()
+            }
+            guard current() else { return }
+            guard let keys else { finish(nil); return }
+            let id: String?
+            switch request.purpose {
+            case .edge:
+                finish(keys)
+                return
+            case .target:
+                recentThreadWindows[request.scope] = keys
+                finish(keys)
+                return
+            case .entry(let saved):
+                id = saved
+                recentThreadWindows[request.scope] = keys
+            case .body(let saved):
+                id = saved
+            case .latest:
+                if model.historyEndMessage(in:request.key).map({model.canDisplayHistoryBody($0,in:request.key)}) != true {
+                    do {
+                        try await loadThreadOpening(request.key,anchor:nil,context:context,run:run,
+                                                    loadLatestBody:true,current:current)
+                    } catch HistoryFailure.server("target_missing", _) {
+                        finish(nil)
+                        return
+                    }
+                }
+                finish(keys)
+                return
+            }
+            let message = id ?? model.history.summaries[request.key]?.rootID
+            if let message, !model.canDisplayHistoryBody(message,in:request.key) {
+                do {
+                    model.historyOpenAnchor = message
+                    try await loadThreadOpening(request.key,anchor:message,context:context,run:run,current:current)
+                } catch HistoryFailure.server("target_missing", _) {
+                    if current(), model.historyOpenAnchor == message { model.historyOpenAnchor = nil }
+                    finish(nil)
+                    return
+                }
+            }
+            finish(keys)
+        } catch {
+            guard current() else { return }
+            throw error
         }
     }
 
@@ -347,8 +532,10 @@ import Foundation
         default: break
         }
     }
-    private func loadThreadOpening(_ key: ConversationKey, anchor: String?, context: String, run: Int) async throws {
+    private func loadThreadOpening(_ key: ConversationKey, anchor: String?, context: String, run: Int,
+                                   loadLatestBody: Bool = false, current: () -> Bool = { true }) async throws {
         func superseded() -> Bool {
+            guard current() else { return true }
             guard let anchor,let navigation,navigation.key == key else { return false }
             return navigation.message != anchor
         }
@@ -365,8 +552,17 @@ import Foundation
         guard let summary = model.history.summaries[key] else { return }
         // Root is an explicit ID, never the first body of a partial page.
         try await loadRoot(key,context:context,run:run)
+        guard !superseded() else { return }
         try await content(summary.rootID,key:key,context:context,run:run)
-        if let anchor {try await content(anchor,key:key,context:context,run:run)}
+        guard !superseded() else { return }
+        if let target = loadLatestBody ? model.historyEndMessage(in:key) : anchor {
+            if loadLatestBody,model.evictedHistoryBodies[target] != nil {
+                try await demand(.restore(key,target),context:context,run:run,publish:false)
+            } else {
+                if loadLatestBody { model.historyRestorePin = target }
+                try await content(target,key:key,context:context,run:run)
+            }
+        }
     }
     private func content(_ id: String, key: ConversationKey, context: String, run: Int, retry: Bool = true) async throws {
         guard model.history.contentKeys[id] == key, let reference = model.history.contentReferences[id],
@@ -383,10 +579,10 @@ import Foundation
     var pendingReceipts: (() -> [(String,String)])?
     private(set) var failure: Error?
     var busy: Bool { task != nil }
-    var showProgress: Bool { busy && (dirty || !demands.isEmpty || model.history.refreshing) }
+    var showProgress: Bool { busy && (dirty || !demands.isEmpty || threadWindowRequest != nil || model.history.refreshing) }
     init(client: GateClient, model: ConversationModel) { self.client = client; self.model = model }
     deinit { task?.cancel() }
-    func stop() { loadingTargets=[]; loadStates=[:]; retried=[]; visibleBodies=[]; automaticAppends=[]; automaticPrependAnchors=[:]; model.historyRestorePin=nil; operation += 1; task?.cancel(); task = nil; reads = []; demands = []; failReplyOpens(HistoryFailure.changed); input = nil; session = nil }
+    func stop() { cancelThreadWindow(); recentThreadWindows.removeAll(); olderThreadCursors.removeAll(); loadingTargets=[]; loadStates=[:]; retried=[]; visibleBodies=[]; automaticAppends=[]; automaticPrependAnchors=[:]; model.historyRestorePin=nil; operation += 1; task?.cancel(); task = nil; reads = []; demands = []; failReplyOpens(HistoryFailure.changed); input = nil; session = nil }
     private var scope: String { model.isHome ? "home":model.selected?.employee ?? "home" }
     func inputsChanged() {
         guard client.store.historyMode, client.isConnected, let current = client.historySession else { return }
@@ -404,7 +600,8 @@ import Foundation
                 if request.key != model.selected { cancelNavigation() }
                 else if request.needsBody { demands.append(.open(request.key,request.message)) }
             }
-            if newSession { reads.removeAll() }
+            if newSession { reads.removeAll(); recentThreadWindows.removeAll(); olderThreadCursors.removeAll() }
+            if threadWindowRequest?.scope != scope { cancelThreadWindow() }
             else { reads.removeAll { $0.3 != model.history.intentGeneration } }
             failReplyOpens(HistoryFailure.changed)
             if newSession {
@@ -415,7 +612,7 @@ import Foundation
             if newSession || selectionScope != scope || !model.visible && visible {
                 loadingTargets = []; visibleBodies = []
             }
-            if newSession || newInput { contextDirty = true; contextVersion += 1; model.history.context = nil }
+            if newSession || newInput || selectionScope != scope { contextDirty = true; contextVersion += 1; model.history.context = nil }
             input = encoded; session = current; selection = model.selected; selectionScope = scope; visible = model.visible
             dirty = true; start()
         } catch { failure = error; onChange?() }
@@ -453,7 +650,7 @@ import Foundation
             do {
                 // Collect same-turn roster/member/visibility notifications first.
                 await Task.yield()
-                while self.dirty || !self.reads.isEmpty || !self.demands.isEmpty || self.nextLoad() != nil {
+                while self.dirty || !self.reads.isEmpty || !self.demands.isEmpty || self.threadWindowRequest != nil || self.nextLoad() != nil {
                     try self.check(run)
                     let refresh = self.dirty; self.dirty = false
                     refreshing = refresh
@@ -463,12 +660,41 @@ import Foundation
                         try self.check(run)
                         self.seedNeeded = false
                     }
-                    if refresh {
+                    let directOpen = self.threadWindowRequest?.purpose == .latest
+                    if refresh && !directOpen {
                         try await self.refresh(context:context,run:run)
                         self.failure = nil
                         self.refreshFailed = false
                     }
                     refreshing = false
+                    if let request = self.threadWindowRequest {
+                        do {
+                            try await self.loadThreadWindow(request,context:context,run:run)
+                        } catch HistoryFailure.server("unavailable", retryable:true) {
+                            // A small number of server snapshot slots is shared with the regular
+                            // list and notices. Reopen a context once before offering retry.
+                            self.contextDirty = true
+                            self.dirty = true
+                            let fresh = try await self.context(run)
+                            do {
+                                try await self.loadThreadWindow(request,context:fresh,run:run)
+                            } catch HistoryFailure.server("unavailable", retryable:true) where request.purpose == .latest {
+                                // The server retains two contexts. A direct open can share all
+                                // slots with the preceding refresh and its selected-thread query.
+                                self.contextDirty = true
+                                let replacement = try await self.context(run)
+                                try await self.loadThreadWindow(request,context:replacement,run:run)
+                            }
+                            continue
+                        }
+                        try self.check(run)
+                    }
+                    if refresh && directOpen {
+                        // The card already identifies its thread. Give its last page the
+                        // query slots before refreshing the room and sidebar aggregates.
+                        self.dirty = true
+                        continue
+                    }
                     while let request = self.demands.first {
                         try await self.demand(request,context:context,run:run)
                         try self.check(run)
@@ -631,6 +857,7 @@ import Foundation
             }
         }
         if let selected = model.selected, model.history.summaries[selected] != nil,
+           !(threadWindowRequest?.key == selected && threadWindowRequest?.purpose == .latest),
            !holdsNavigationMessage(in:selected) {
             let page = try await query("messages",scope:selected.employee,context:context,run:run,
                                        fields:["target":["room":selected.employee,"thread":selected.thread]])

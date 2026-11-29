@@ -534,14 +534,14 @@ struct ConversationThread: Identifiable {
         }
         for row in decoded { history.totals[row.id] = row }
     }
-    func applyHistoryThreads(_ page: [String:Any], scope: String, context: String, generation: Int, older: Bool = false) throws {
+    @discardableResult func applyHistoryThreads(_ page: [String:Any], scope: String, context: String, generation: Int,
+                                                older: Bool = false, recordPage: Bool = true) throws -> [ConversationKey] {
         guard history.accepts(context:context,generation:generation) else { throw HistoryFailure.changed }
         let rows = page["items"] as? [[String:Any]] ?? []
         let summaries = try rows.filter{$0["removed"] as? Bool != true}.map { row -> HistoryThreadSummary in
             try HistoryHTTP.validate(row,kind:"threads")
             return try decode(row,as:HistoryThreadSummary.self)
         }
-        var order = history.threadOrder[scope] ?? []
         for summary in summaries {
             let key = summary.conversationKey
             guard summary.revision > (history.deletedThreads[key] ?? 0),
@@ -549,7 +549,9 @@ struct ConversationThread: Identifiable {
             history.summaries[key] = summary
         }
         let incoming = summaries.filter{$0.revision > (history.deletedThreads[$0.conversationKey] ?? 0)}.map(\.conversationKey)
-        order = incoming + order.filter{!incoming.contains($0)}
+        guard recordPage else { return incoming }
+        let previous = history.threadOrder[scope] ?? []
+        var order = incoming + previous.filter{!incoming.contains($0)}
         order = order.filter { history.summaries[$0] != nil && (scope != "home" || homeScope.contains($0.employee)) }
         order.sort {
             guard let a=history.summaries[$0],let b=history.summaries[$1] else{return false}
@@ -561,6 +563,7 @@ struct ConversationThread: Identifiable {
         }
         history.threadOrder[scope] = order
         history.threadPages[scope] = try historyPageState(page,context:context)
+        return incoming
     }
     private func historyPageState(_ page: [String:Any], context: String) throws -> HistoryPageState {
         guard let through = HistoryHTTP.integer(page["through"]), let complete = HistoryHTTP.boolean(page["complete"]),
@@ -572,6 +575,11 @@ struct ConversationThread: Identifiable {
     func canDisplayHistoryBody(_ id:String,in key:ConversationKey) -> Bool {
         guard let root=history.summaries[key]?.rootID,messages[root] != nil,messages[id]?.key == key else { return false }
         return id == root || historyReplyIDs(key).contains(id)
+    }
+
+    func historyEndMessage(in key: ConversationKey) -> String? {
+        guard history.messagePages[key]?.newerCount == 0 || hasUnpagedLiveHistory(key) else { return nil }
+        return historyReplyIDs(key).last ?? history.summaries[key]?.rootID
     }
 
     func hasUnpagedLiveHistory(_ key: ConversationKey) -> Bool {
