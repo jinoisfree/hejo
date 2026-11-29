@@ -22,3 +22,24 @@
 7. **미검증 범위와 남은 위험**: 긴 목록을 스크롤하는 도중 새 카드가 들어올 때 스크롤 위치 체감(목록을 뒤집은 영향)은 설치 뒤 사장 확인이 필요하다. 설치된 앱은 별도 릴리스 전까지 바뀌지 않는다.
 8. **미완료 원인 분류**: 요구 추가(사용자 결정 D-02가 실행 중에 확정됨). 구현 결함이 아니다. 남은 조건: 같은 브랜치 `737adde` 위에서 TASK-05로 P-3을 구현하고, AT-DW-01~14와 `app/scripts/test.sh`를 다시 통과한 뒤 2회차 검증을 받는다.
 9. **현재 명세 반영 요청**: 완료 판정 뒤 TASK-04에서 한다.
+
+---
+
+## 검증 판정: HEJO-DRAWER-CARD / 2회차 (2026-11-29)
+
+1. **판정: 완료.** 대상: P-1·P-2·P-3 전부(REQ-DW-01~03, NFR-DW-01).
+2. **검증 조건**: 교차 모델(계획·검증 Claude Opus 5.5, 구현 Claude Sonnet 5.5). 검토 코드는 공개 worktree 커밋 `96a54d10da639aed2a76a72233989a47e8221ccf`(부모 `737adde`, 그 부모 `f85f205` = 현재 `github/main`), 깨끗한 작업 트리.
+3. **설계 적합성(4.2)**: 기준이 `AttentionRail.inset` 하나다. 묶음 여백 `groupInset`(4)과의 차 `railShift`로 질문 줄 막대와 "━ n개 남음"을 옮기고, 묶음 머리 주의 줄은 묶음 테두리 기준으로 그린다. 숫자를 따로 박지 않았고 설계 3.1의 P-3과 같다. 질문 줄 글자는 막대 뒤 4pt이고 오른쪽 버튼 frame은 그대로다(AC-10·11). 선택 테두리 2pt에서도 x가 같다(AC-12). 1회차 B-1은 해소됐다.
+4. **직접 확인한 것**
+   - `git diff 737adde 96a54d1`: `TodoDrawerView.swift`(+33/−6), `DrawerCardTests.swift`(AT-DW-12~14 추가, AT-DW-08 비교 영역 분리), `app/scripts/test.sh` 1줄.
+   - AT-DW-08 변경은 spec 2판 AT-DW-08 문구(주의 줄은 위치 제외 색·폭·높이 비교)에 맞춘 것으로, 기대값 완화가 아니다.
+   - AT-DW-12는 머리 주의 줄 x를 비트맵에서 찾아 재고(`dwDetectRail`), 막대 왼쪽 경계 픽셀 차도 확인한다. 제품 값을 복사하지 않았다.
+   - 같은 worktree에서 `source .build/drawer-card/env.sh; bash app/scripts/test.sh`: 종료 0. AT-DW SUMMARY 13/13 PASS(AT-DW-08은 카드 12장 비교), BUTTON_HOVER 11/11.
+   - 같은 환경에서 `scripts/scan_private.py`: 종료 0.
+   - 로그는 `/tmp/dw-verify2/`(판정 뒤 삭제)다.
+   - 화면: `app/.build/drawer-card/after-rail/evidence/dark-selected.png`에서 세 종류 막대와 "━"가 한 세로줄에 있다.
+   - 증거 수준: 2(요구 수준 도달).
+5. **지적**: 차단 없음. 비차단 N-1(루트 `scripts/test.sh` 기존 실패 `test_at_htr_02_tracked_sources`, `f85f205`부터 있음)은 별도 작업 후보로 유지한다.
+6. **기획설계로 넘긴 것**: 없음.
+7. **미검증 범위와 남은 위험**: 설치본 화면은 별도 릴리스 전까지 바뀌지 않는다. 긴 목록 스크롤 중 새 카드가 들어올 때의 체감(뒤집은 목록의 영향)과 실제 사장 화면 관측은 릴리스 뒤 사장 확인 몫이다.
+8. **현재 명세 반영**: `docs/spec/current/hejo-thread-status.md` "가운데 창 카드 높이·선택·막대 (HEJO-DRAWER-CARD)" 절에 REQ-DW-01~03을 적었다(TASK-04 완료).
