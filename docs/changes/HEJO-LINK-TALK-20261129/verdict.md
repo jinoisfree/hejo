@@ -47,3 +47,26 @@
 
 ### 판정
 - TASK-01·02: 통과(증거 수준 2). 작업 전체: 미완료. 남은 것: TASK-03(서버 적용), TASK-04(공개 푸시 대상), 사장 관측.
+
+## 3회차 (2026-11-29) — TASK-03 서버 적용: 통과. 남은 것은 푸시 승인과 사장 관측
+
+- 대상: 운영 저장소 main `5fc52892650f064b6c699181bee941e25bc350c9`(24파일, 부모 `ee4ab72b`), 서버 문 새 릴리스 `/Users/Shared/hejo-releases/73f31ef5c938-link-talk`, 보고서 hejo `9bc7ec0`(impl-report 7절). 플러그인 수집 변경(hejo main = 보고서 1개)과 보고가 맞다.
+
+### 직접 확인
+- 문 링크 `~/.hermes/plugins/hejo` → `73f31ef5c938-link-talk/hejo/gate`, 릴리스 `RELEASE` = `73f31ef5…`, 설치된 `gate/discord.py` = 커밋 `73f31ef`의 파일(`cmp` 같음).
+- team-kit 실행 원본 = 운영 main `5fc52892` 미러(`link_decisions.py` `5cfddd88…`, `work_forget.py` `bd648a14…`, `button_policy.py` `621d92d8…` 각각 일치).
+- 게이트웨이 pid 48343, 시작 17:39:33(파일 교체 뒤, 재시작 1회).
+- ops-targets 적용 결과 표: 사전 확인, 보관·롤백 연습, 연결 확인(hejo 6·slack·photon·discord), AT-LT-21 읽기 전용 찾기(체크 이름 `업무 기록`·`진단 기록`, 원본 0, 해시 96줄 전후 같음), `./sync` 수집 = 후보 21개, `./airport-check` 종료 0. 실제 삭제·글·되살리기 0회.
+
+### 설계 적합성(4.2)
+- 적용이 spec 5절·HEJO-BUTTONS 문 릴리스 방식과 같다. 이전 릴리스를 남겨 롤백 길이 있다. 칸 변경 없음.
+- 현재 명세 반영: `docs/spec/current/hejo-discord.md`에 REQ-HD-09(디스코드 체크 목록)와 실물 미확인 한계를 더했다. team-kit 쪽 현재 설명은 운영 저장소 `docs/작은하마.md`·`docs/학습과-알림.md`(커밋 `5fc52892`에 포함)가 원본이다.
+
+### 지적
+| # | 등급 | 내용 | 원인 분류 | 처분 |
+|---|---|---|---|---|
+| V3-01 | 정보 | 실행 중 게이트웨이에서 `notion` 삭제 도구가 보이는지 미확인 | 환경(실호출 금지) | 사장 관측. 안 보이면 원본만 실패하고 안내(안전한 실패) |
+| V3-02 | 정보 | `launchd/ai.hermes.gateway.plist` 미커밋 변경은 이 작업 전부터 있던 것 | — | 이 작업 범위 밖, 손대지 않음 |
+
+### 판정
+- TASK-03: 통과(증거 수준 3). 작업 전체: **부분 완료** — 서버에는 반영됐고, 남은 것은 ① 푸시 승인(운영 main `5fc52892` → origin/main, 공개 `40ca6cc` → github/main, 둘 다 빨리 감기) ② 사장 관측 AT-LT-30(디스코드·앱에서 지시 → 체크 → `작성`). 둘 다 사장 몫이라 추가 구현 지시는 없다.
