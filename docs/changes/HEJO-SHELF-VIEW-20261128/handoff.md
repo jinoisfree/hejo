@@ -70,3 +70,51 @@
   - PROFILE-FIX 공개 브랜치의 현재 tip(`8efaf34` 이상, 그 판정 대상)을 `hejo-shelf-public-20261128`에 병합한다. 충돌에서 의도 판단이 필요하면 멈추고 보고한다.
   - 앱 `unit()` 전체와 `--shelf`, 문 pytest, `scan_private.py`를 다시 돌린다.
 - 금지·TASK-06 차단은 9절 그대로다. 문·앱 코드는 V-3 병합 외에 바꾸지 않는다(문서 모양 v1 그대로).
+
+---
+[인계: TASK-06 서버 적용, 2026-11-29]
+- 사장 결정(2026-11-29): 쉬운 설명 표 "지금 좋고"(AT-SV-50 통과, 고칠 것 없음), 서버 적용 "적용". 이 결정으로 허가되는 운영 작업은 다음이다.
+  - 실행 원본(`<HOME>`) 교체: team-kit·서가·직책 명세서·`bin/hermes-shelf`·`catalog.json`
+  - 조립 장부 보호 해시 정합(F2)과 `hermes-skill-assemble --write` 1회
+  - 문 릴리스·설치 1회, 게이트웨이 재시작 **1회**(롤백 때 1회 추가)
+  - 운영 저장소 main의 `./sync`·커밋
+- 기준: 후보 = 운영 team-kit 브랜치 `457f8d41`(시작 `bd34ee39`), 운영 문 줄 `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`. 지금 서버 문 링크 = `3fa3461fe95f-owner`. 위험도 고위험, 증거 수준 4. 선례: [HEJO-BUTTONS handoff](../HEJO-BUTTONS-20261127/handoff.md) 9절 TASK-06·07, [HEJO-PROFILE-FIX handoff](../HEJO-PROFILE-FIX-20261128/handoff.md) TASK-02, spec 4.6.
+- 순서
+  1. **사전 확인**
+     - 게이트웨이가 유휴다(진행 중 턴·작업 0, 직전 시작 뒤 300초 초과). 문 링크 6개가 모두 `3fa3461fe95f-owner`다.
+     - 운영 저장소 HEAD가 `bd34ee39` 뒤로 움직였으면, 후보가 바꾸는 경로와 겹치는지 본다(`git diff bd34ee39 HEAD -- <후보 경로>`).
+       - 겹치면 후보를 현재 HEAD 위에 cherry-pick으로 새 worktree에 다시 만든다(BUTTONS kit2 선례). 이어서 team-kit 전체 시험과 `./airport-check`를 다시 돌린다.
+       - 의도 판단이 필요한 충돌이면 멈추고 보고한다.
+     - 실행 원본의 대상 파일 sha256이 후보 기준(미러)과 같은지 확인한다. 다르면 멈추고 보고한다.
+  2. **백업**: 운영 worktree `.build/shelf/backup/`에 sha256과 함께 둔다. 대상은 바뀔 실행 원본 파일 전부, `owner/skill-assembly.yaml`, 각 직원의 바뀔 조립 대상 `SKILL.md` 전부다.
+     - 0700 임시 사본에서 복원 연습을 한 번 한다(재시작 없음).
+  3. **F2**: `owner/skill-assembly.yaml`에서 보호 해시가 설치본과 어긋난 `SKILL.md` 5건의 `sha256`을 현재 설치본 해시로 맞춘다(선례 운영 저장소 `2894058b`).
+     - 그 5건의 설치본이 렌더링 결과와 같은지(`--check` 기준) 먼저 확인한다.
+     - 다르면(학습으로 바뀐 내용이면) 맞추지 말고 멈추고 보고한다.
+  4. **team-kit 반영**: 후보 파일을 실행 원본의 realpath 실제 파일에만 넣는다. 임시 파일을 쓴 뒤 이름 바꾸기로 교체하고, 새 파일은 권한을 그대로 둔다. 이어서 다음을 확인한다.
+     - `bin/hermes-plugin-store --check`
+     - `catalog.json` = `generate_catalog()`
+     - `hermes-config-assemble --check` 차이 0
+     - `hermes-skill-assemble --check`
+  5. **조립**: `hermes-skill-assemble --write` 1회. 거절된 대상이 있으면 쓰기 전에 멈추고 롤백한다. 끝나면 다음이 모두 맞아야 한다.
+     - `--check` 깨끗
+     - 직원별 Hermes 스킬 개수가 적용 전과 같음
+     - 우리 `SKILL.md`의 `name`·`description`이 같음(AT-SV-06 방식)
+  6. **문 릴리스**: 운영 문 줄 `392c23f`로 `install/hejo-release <공용 릴리스 폴더>/392c23f8c8cd-shelf/hejo` 1회, 그 릴리스의 `hejo-install --home <루트 홈>` 1회.
+  7. **재시작 1회**.
+  8. **확인**
+     - AT-SV-40~43.
+     - F3: `employee-google-workspace`가 목록에 있으면 출처·`easy` 값을 기록한다(바꾸지 않음).
+     - 문 로그 경고·오류는 기존 재시작 줄과 구분해 적는다.
+     - 시험 전후 실제 문 기록장 스레드 수가 같은지 적는다.
+  9. **기록**: 운영 저장소 main에서 다음 순서로 한다.
+     - `./sync`(토큰 경고가 나면 커밋하지 않고 멈춤) → `./airport-check`
+     - `git commit --only <sync가 바꾼 이 작업의 미러 경로 + docs/changes/HEJO-SHELF-VIEW-20261128/easy-review.md·ops-targets.md>`
+     - 실제 경로·PID·해시는 `ops-targets.md`에만 쓴다.
+     - 이 작업과 무관한 sync 변경은 커밋에 섞지 않고 목록만 보고한다.
+- **롤백**(spec 4.6)
+  - 3~5에서 실패하면: 백업으로 원본·장부·조립 대상을 되돌리고, 새 파일(`bin/hermes-shelf`·새 모듈·`__pycache__`)을 지운다. `--check`가 깨끗한지 확인한다. 재시작은 하지 않는다.
+  - 6~8에서 실패하면: 위에 더해 `3fa3461fe95f-owner` 릴리스의 `hejo-install --home <루트 홈>`과 재시작 1회를 추가한다.
+  - 어느 경우든 되돌린 뒤 멈추고 보고한다.
+- **금지**: Hermes 본체, ddots, 금고·`.env`·`auth.json`·토큰 파일 열기, 실제 Slack·hejo·디스코드·고객 메시지 보내기, 기록장 쓰기(임시 홈 제외), 허가 밖 재시작, 앱 설치·릴리스 게시, 공개 저장소 push·운영 저장소 push(플러그인 승인으로만), rebase·force.
+- **보고**: impl-report.md에 TASK-06 절을 더한다. 운영 저장소 main 커밋 전체 해시, 문 릴리스 이름, 재시작 횟수, AT-SV-40~43 결과를 적는다.
