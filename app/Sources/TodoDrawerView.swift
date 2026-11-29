@@ -8,6 +8,9 @@ import AppKit
         let row:QuestionRow, key:ConversationKey, selection:String?, editing:MessageButton?, pending:Bool, connected:Bool, failure:String?
     }
     private var rowViews=[String:(RowState,NSView)]()
+    /// The question groups as drawn, with whether each holds the selected card. Their border is a CALayer color
+    /// (a fixed CGColor), so it is set again whenever the appearance changes.
+    private var questionGroups=[(view:NSView,selected:Bool)]()
     private var finished=[ConversationKey:(String,Date)]()
     private var expiry:Timer?
     private var pageEnds=[ConversationKey:NSView]()
@@ -21,7 +24,7 @@ import AppKit
     private lazy var batchToggle=HejoButton(frame:.zero)
     private let filters=NSView(), filterTrack=ComposerModeTrack()
     private lazy var close=TodoDrawerButton("✕"){[weak self] in self?.onClose?()}
-    private let scroll=NSScrollView(), stack=NSStackView()
+    private let scroll=NSScrollView(), stack=TodoDrawerList()
     private var appearanceObserver: NSObjectProtocol?
     private var viewportObserver: NSObjectProtocol?
     var onViewport: (([TodoDrawerModel.Card]) -> Void)?
@@ -69,7 +72,7 @@ import AppKit
         addSubview(warnings)
         setAccessibilityLabel("처리할 일")
         appearanceObserver=NotificationCenter.default.addObserver(forName:ChatAppearance.didChange,object:nil,queue:.main){ [weak self] _ in
-            MainActor.assumeIsolated { self?.needsDisplay=true;self?.cardViews.forEach{$0.needsDisplay=true} }
+            MainActor.assumeIsolated { self?.needsDisplay=true;self?.cardViews.forEach{$0.needsDisplay=true};self?.refreshGroupBorders() }
         }
     }
     required init?(coder:NSCoder){fatalError()}
@@ -78,7 +81,16 @@ import AppKit
         if let viewportObserver { NotificationCenter.default.removeObserver(viewportObserver) }
     }
     override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance(); needsDisplay=true;cardViews.forEach{$0.needsDisplay=true}
+        super.viewDidChangeEffectiveAppearance(); needsDisplay=true;cardViews.forEach{$0.needsDisplay=true};refreshGroupBorders()
+    }
+    /// Selected question group: accent color, 2 pt. Others: the normal separator, 1 pt. The card inside draws no border of its own.
+    private func refreshGroupBorders() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            for (group,selected) in questionGroups {
+                group.layer?.borderWidth=selected ? 2:1
+                group.layer?.borderColor=(selected ? NSColor.controlAccentColor:NSColor.separatorColor).cgColor
+            }
+        }
     }
     override var acceptsFirstResponder: Bool {true}
     override func cancelOperation(_ sender:Any?){onClose?()}
@@ -105,7 +117,8 @@ import AppKit
         scroll.frame=CGRect(x:0,y:footerHeight,width:width,height:max(0,bounds.height-band-footerHeight))
         stack.frame.size.width=PetController.drawerWidth
         stack.layoutSubtreeIfNeeded()
-        stack.frame.size.height=max(scroll.frame.height,stack.fittingSize.height)
+        // Natural height only: spare room stays empty below the list instead of being handed to a card or group.
+        stack.frame.size.height=stack.fittingSize.height
         stack.layoutSubtreeIfNeeded()
         reportViewport()
     }
@@ -156,6 +169,7 @@ import AppKit
         pages=pages.filter{visibleKeys.contains($0.key)}
         pageEnds.removeAll()
         for view in stack.arrangedSubviews {stack.removeArrangedSubview(view);view.removeFromSuperview()}
+        questionGroups.removeAll()
         func add(_ view:NSView){stack.addArrangedSubview(view);view.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-2*Self.inset).isActive=true}
         for button in filterTrack.subviews {button.removeFromSuperview()}
         for kind in TodoDrawerModel.Filter.allCases where kind != .deadline || value.available {
@@ -196,8 +210,8 @@ import AppKit
                     if batch || expanded.contains(key) || answered.contains(key) {load(card)}
                     let rows=pages[key]?.rows ?? preview
                     let group=NSStackView();group.orientation = .vertical;group.spacing=2;group.alignment = .leading
-                    group.wantsLayer=true;group.layer?.cornerRadius=10;group.layer?.borderWidth=1
-                    group.layer?.borderColor=NSColor.separatorColor.cgColor
+                    group.wantsLayer=true;group.layer?.cornerRadius=10
+                    questionGroups.append((group,card.id == selected))
                     group.edgeInsets=NSEdgeInsets(top:1,left:4,bottom:6,right:4)
                     add(group);group.addArrangedSubview(view)
                     view.widthAnchor.constraint(equalTo:group.widthAnchor,constant:-8).isActive=true
@@ -207,6 +221,7 @@ import AppKit
                 } else {add(view)}
             }
         }
+        refreshGroupBorders()
         for view in footer.arrangedSubviews {footer.removeArrangedSubview(view);view.removeFromSuperview()}
         footer.isHidden=value.undoTitle == nil
         if let title=value.undoTitle {
@@ -426,6 +441,11 @@ private final class TodoDrawerButton: HejoButton {
     @objc private func pressed(){perform()}
 }
 
+/// The scrolled list. It is flipped so that a list shorter than the pane stays at the top, at its natural height.
+private final class TodoDrawerList:NSStackView {
+    override var isFlipped:Bool {true}
+}
+
 private final class TodoDrawerDivider:NSView {
     override func draw(_ dirtyRect:NSRect) {SidebarTone.primary(0.1).setFill();bounds.insetBy(dx:4,dy:0).fill()}
 }
@@ -465,6 +485,7 @@ final class TodoDrawerCardView: NSView {
         super.init(frame: .zero)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        setAccessibilitySelected(selected)
         setAccessibilityLabel(card.kind.rawValue+" · "+card.title+" · "+card.name+" · "+card.trailing+" · "+card.status)
         if let complete {
             let name: String

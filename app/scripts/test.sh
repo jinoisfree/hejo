@@ -69,3 +69,8 @@ button_hover_output="$PWD/.build/button-hover/run"
 mkdir -p "$button_hover_output"
 if [[ -d .build/button-hover/baseline ]]; then export HEJO_BH_BASELINE_DIR="$PWD/.build/button-hover/baseline"; fi
 .build/app-tests --button-hover "$button_hover_output"
+
+drawer_card_output="$PWD/.build/drawer-card/run"
+mkdir -p "$drawer_card_output"
+if [[ -d .build/drawer-card/baseline ]]; then export HEJO_DW_BASELINE_DIR="$PWD/.build/drawer-card/baseline"; fi
+.build/app-tests --drawer-card "$drawer_card_output"
