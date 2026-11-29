@@ -103,3 +103,32 @@
     - 공개 `hejo-shelf-public-20261128`: TASK-03 `f6612a5c5df35d8bdbb078de902d53da9339cc87`, PROFILE-FIX 첫 병합 `3b7147a7bd322deed18bcd30e201b5047c28f297`, TASK-04 `4366112c9a229bf635f6a30d782d7af618f5e400`, **PROFILE-FIX tip 병합 `ab5e6fd173a35cf9563fcb7a5cf6c992cad8dea4`(HEAD)**.
     - 운영 문 줄 `hejo-shelf-ops-20261128`: TASK-05 `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`(변경 없음). 이번 지시는 문 코드를 바꾸지 않았으므로 다시 시험하지 않았다.
     - 서버·운영 홈에는 아무것도 쓰지 않았다(조립 `--write`·문 설치·재시작·`./sync`·push 없음). 임시 덮개 홈·`/tmp` 폴더는 지웠다.
+
+---
+
+## TASK-06 서버 적용 (2026-11-29, 사장 승인: AT-SV-50 통과·적용 허가)
+
+1. **받은 지시**: handoff.md [인계: TASK-06 서버 적용] 순서 1~9, spec 4.6. 위험도 고위험, 증거 수준 4. 허가 범위: 실행 원본 교체·F2 보호 해시 정합·`skill-assemble --write` 1회·문 릴리스·설치 1회·게이트웨이 재시작 1회(롤백 때 1회 추가)·운영 저장소 main `./sync`와 커밋. 금지(비밀 파일 열기·메시지 보내기·push·앱 설치)는 지켰다.
+2. **결과**: **성공. 롤백 0회, 재시작 1회.** AT-SV-40~43 모두 통과. 운영 저장소 main 커밋 `51acd54588149072a3ecf528d375014314dfa030`(로컬, push 안 함). 실제 값은 운영 저장소 `docs/changes/HEJO-SHELF-VIEW-20261128/ops-targets.md`에만 있다.
+3. **순서별 결과**
+   - ① 사전 확인: 게이트웨이 pid 19798, 시작 뒤 12시간 10분, `active_agents 0`·`active_work null`, 링크 6개 = `3fa3461fe95f-owner`. 운영 HEAD가 `bd34ee39` 뒤로 움직였지만(`c0f142df`, 자동 기록·다른 작업 23개 경로) 후보가 바꾸는 경로(`hermes/` 68개 + 루트 3개)와 겹침 0이라 cherry-pick 재구성 없이 파일 단위로 반영했다. 후보 대상 `hermes/` 68개 경로의 실행 원본 sha256이 후보 기준(`bd34ee39` 미러)과 전부 같고 심링크 0. 적용 전 `--check` 3종 깨끗(스킬 143개 차이 0).
+   - ② 백업: 운영 worktree `.build/shelf/backup/`에 109개 파일(바뀔 실행 원본 61 + `owner/skill-assembly.yaml` + 조립 대상 `SKILL.md` 47)과 sha256·권한(`record.json`). 0700 임시 사본에서 적용 → 복원 → 해시·권한·새 파일 삭제를 확인했다(재시작 없음).
+   - ③ F2: 보호 해시 5줄만 현재 설치본 해시로 바꿈(설치본 = 렌더링 결과임을 먼저 확인). 나머지 어긋난 2건은 이번에 안 바뀌는 `pre-secretary-2026-10-17.md` 참조 파일이라 그대로 둠.
+   - ④ team-kit 반영: 68개 파일을 실제 파일에 임시 파일 + 이름 바꾸기. `hermes-plugin-store --check` 통과, `catalog.json` = `generate_catalog()`, `hermes-config-assemble --check` 차이 0, `hermes-skill-assemble --check` 47건 차이만(거절 0). 반영 직후 `bin/hermes-shelf --json`(운영 홈 읽기)로 쓰기 전 점검까지 했다.
+   - ⑤ 조립: `hermes-skill-assemble --write` 1회, 47개 기록·거절 0. 이후 `--check` 143개 차이 0. 47개 `SKILL.md` 모두 `name`·`description`이 같고 `metadata.hejo.easy`가 있다. 쓰기 전후 `skills/` 트리 변화는 이 47개뿐. 직원별 스킬 목록(이름): default 59·dark-jarvis 40·tiny-hippo 25·jang-chen 4·black-cow 56·raccoon-dude 57, 전후 같음.
+   - ⑥ 문: `install/hejo-release …/392c23f8c8cd-shelf/hejo`(후보 `392c23f` 트리와 파일 53개 sha256 일치, `GOOGLE_COMPAT_OK`) → 설치 전 임시 홈 탐침 통과 → `hejo-install --home <루트 홈>` 1회(`Already installed; gateway was not restarted.`, 링크 6개 새 릴리스로, `config.yaml` 수정 시각 불변).
+   - ⑦ 재시작: `hermes --profile default gateway restart` 1회, pid 19798 → 91192, 약 25초 뒤 연결 완료.
+4. **AT-SV-40~43(수준 4, 실서버 관측)**
+   - AT-SV-40: 위 ⑤.
+   - AT-SV-41: 연결 수 {hejo 6, slack 6, photon 1, discord 1} 전후 같음. 새 문 로그의 `gate`·`hejo`·`deadlines` 경고·오류 0, Traceback 0. 새 로그의 경고 4줄은 기존 재시작마다 나던 것(`gateway_restart notification was not delivered`, `security_audit`(SSH 비밀번호 인증), 텔레그램 비활성 안내)뿐이다.
+   - AT-SV-42: 운영 홈 `hermes-shelf --json` 종료 0(4.8초, 50,704바이트), 설치된 릴리스의 `gate.shelf.public_document`가 받아들임. 가이드북 101권(우리 선반 38 / Hermes 기본 56 / 직원이 만든 7), 칸 18, 도구 67, 기본 도구 묶음 12, 직원 6. **`easy:false`: 우리 선반 0, Hermes 기본 0, 칸·도구·기본 도구 묶음 0, 직원이 만든 7**(설계상 쉬운 설명 없는 항목). 직원별 도구: default 67·dark-jarvis 21·tiny-hippo 63·jang-chen 67·black-cow 17·raccoon-dude 29. 출력에 `/`로 시작하는 글 0.
+   - AT-SV-43: 설치된 릴리스 `gate`(`gate.server`가 릴리스 경로에서 불러짐 확인)로 0700 임시 홈 탐침 5개(`test_shelf.py` AT-SV-10 소켓·11·13·15): 설치 전·후 통과, 임시 홈 삭제. 실제 문 기록장 줄 1883·스레드 299가 탐침 전·후와 재시작 전·후 모두 같다.
+   - F3: `employee-google-workspace`는 지금 어느 직원에게도 설치되어 있지 않아 목록에 없다. 바꾸지 않았다.
+5. **허가 밖에서 일어난 일(내 작업 아님, 확인 요망)**
+   - Hermes의 `gateway restart`가 **launchd 서비스 정의를 갱신**했다(`↻ Updated gateway launchd service definition`). 운영 저장소의 `launchd/ai.hermes.gateway.plist`가 경로 표기만 바꾼 채(`/Volumes/ServerData/…/home-data/.hermes` → `/Users/…/.hermes`) 미커밋으로 남아 있다. 이 작업 커밋에 넣지 않았고 04:30 자동 기록이나 소유자 판단 몫이다.
+   - `hermes` 명령이 시작할 때 "preparing dependencies for this update … Installing Python dependencies"를 한 번 수행했다(Hermes 자체의 업데이트 마무리). 앞서 시험 중 `gateway.run`을 가져올 때도 같은 일이 한 번 있었다(보완 1 절 7번). 홈의 설정·직원·장부 파일은 아니지만 Hermes 런타임 환경에 대한 쓰기일 수 있다. 시험용으로는 `HERMES_DISABLE_LAZY_INSTALLS=1`을 줬다.
+6. **F2 후속(결정 요망)**: 보호 해시는 "지금 설치된 파일의 해시"라서 이번 `--write`로 47개 설치본이 바뀐 지금 장부의 해시 47개가 새 설치본과 어긋난다(5건은 이번에 먼저 맞췄고 나머지는 쓰기 전엔 맞았다). 다음에 이 원본을 바꾸는 작업은 같은 `--write` 거절을 만난다. 이번 허가는 F2 5건 정합까지였으므로 더 바꾸지 않았다. 새 설치본 해시로 47건을 맞출지(권고: 다음 원본 변경 때 같이) 계획 담당이 정해 달라. 장부 형식상 `--check`는 계속 깨끗하다.
+7. **운영 저장소 main**: `./sync`(토큰 경고 없음, 1685개 수집) → `./airport-check`(종료 0, 전 항목 PASS) → `git commit --only`로 이 작업 121개 경로(미러 `hermes/` 116 + `airport-check`·루트 시험 2개·`easy-review.md`·`ops-targets.md`)만 커밋: **`51acd54588149072a3ecf528d375014314dfa030`**. 후보 브랜치의 `airport-check`·루트 `tests/`·`easy-review.md`는 `git checkout 457f8d41 -- <경로>`로 가져왔다(운영 HEAD 변화와 겹침 0). 무관한 sync 변경은 `launchd/ai.hermes.gateway.plist` 1개뿐이며 커밋하지 않았다. push 안 함.
+8. **롤백 준비물(그대로 있음)**: 이전 문 릴리스 `/Users/Shared/hejo-releases/3fa3461fe95f-owner/hejo`(삭제 안 함), 백업 `.build/shelf/backup/`(운영 team-kit worktree, 추적 안 함), 적용·복원 스크립트 `.build/shelf/apply/apply.py`·`backup.py`. 원본·장부·조립 대상은 `apply.py restore`로 되돌릴 수 있고 문은 이전 릴리스 `hejo-install` + 재시작 1회다.
+9. **미검증·남은 일**: AT-SV-51(사장이 새 앱에서 창·카드 확인)은 앱 0.2.13(빌드 15) 릴리스·설치 뒤다. 앱 릴리스·설치·공개 push는 이번 허가 밖이라 하지 않았다. 실제 `shelf` 프레임을 앱 연결로 보낸 확인은 하지 않았다(앱 인증·실서버 메시지 금지 범위).
+10. **푸시 대상(승인 전, push 안 함)**: 운영 저장소 main `51acd54588149072a3ecf528d375014314dfa030`(원격 `origin`, 로컬 main이 원격보다 앞섬; 자동 기록 커밋 포함 여부는 푸시 확인 때 계획 담당이 본다). 공개 `hejo-shelf-public-20261128` `ab5e6fd173a35cf9563fcb7a5cf6c992cad8dea4`, 운영 문 줄 `hejo-shelf-ops-20261128` `392c23f8c8cdd57935717d67b05f5d0d1f49ccd9`(서버에는 이미 릴리스로 설치됨).
