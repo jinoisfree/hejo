@@ -10,3 +10,5 @@
 병렬 갈래: 없음(TASK-01 → TASK-02 선행 하나).
 
 TASK-01과 TASK-02는 같은 구현 담당이 이어서 한다. TASK-01을 끝내고 TASK-02로 넘어가기 전에 멈추지 않는다. 단, TASK-01 시험이 기준과 다르거나 사전 확인이 어긋나면 TASK-02를 하지 않고 `result`로 보고한다.
+
+| TASK-03 | 보완(verdict 1회차 V-1, 사장 허가 2026-11-29): 서버 `<직원 홈>/plugins/instagram-dm/tests/test_booking_request.py`에 운영 저장소 main `43f0ee2a`의 같은 파일 복사(sha256 같음, 재시작 없음) → 운영 저장소 `./sync` → `git status`에 그 파일 변경 없음 확인 | REQ-BA-02 | verdict 1회차 | 서버 + 운영 저장소 main | 대기 |
