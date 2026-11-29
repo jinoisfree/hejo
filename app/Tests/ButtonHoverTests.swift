@@ -68,7 +68,7 @@ struct BHSample {
     private var inside=[ObjectIdentifier:Bool]()
     private(set) var pointer:NSPoint?
     var savedFrames:URL?, frameLabel=""
-    private var frameCount=0
+    private var framesToSave=[NSBitmapImageRep]()
     var canvasHeight:CGFloat {canvas.bounds.height}
     static func descendants(_ root:NSView)->[NSView] {[root]+root.subviews.flatMap(descendants)}
     init(theme:NSAppearance.Name,circles:Bool,controller:ConversationController,key:ConversationKey,row:QuestionRow,enabled:Bool=true) {
@@ -88,7 +88,17 @@ struct BHSample {
         refreshTracking()
         scale=CGFloat(capture().width)/canvas.bounds.width
     }
-    deinit {MainActor.assumeIsolated{window.orderOut(nil)}}
+    deinit {
+        MainActor.assumeIsolated {
+            window.orderOut(nil)
+            if let savedFrames {
+                for (index, rep) in framesToSave.enumerated() {
+                    let name="\(frameLabel)-\(String(format:"%03d",index+1)).png"
+                    try? rep.representation(using:.png,properties:[:])?.write(to:savedFrames.appendingPathComponent(name))
+                }
+            }
+        }
+    }
     func refreshTracking() {
         controls.layoutSubtreeIfNeeded()
         for view in Self.descendants(controls) {view.updateTrackingAreas()}
@@ -131,38 +141,51 @@ struct BHSample {
         for tracking in enters {send(.mouseEntered,tracking,at:point)}
     }
     // MARK: sampling
-    func captureRep()->NSBitmapImageRep {
+    private func captureFrame()->(time:Double, image:NSBitmapImageRep) {
         let rep=canvas.bitmapImageRepForCachingDisplay(in:canvas.bounds)!
-        appearance.performAsCurrentDrawingAppearance {canvas.cacheDisplay(in:canvas.bounds,to:rep)}
-        return rep
-    }
-    func capture()->BHPixels {
-        let rep=captureRep()
-        if let savedFrames {
-            frameCount+=1
-            try? rep.representation(using:.png,properties:[:])?.write(to:savedFrames.appendingPathComponent("\(frameLabel)-\(String(format:"%03d",frameCount)).png"))
+        var time=0.0
+        appearance.performAsCurrentDrawingAppearance {
+            time=ProcessInfo.processInfo.systemUptime
+            canvas.cacheDisplay(in:canvas.bounds,to:rep)
         }
+        return (time,rep)
+    }
+    func captureRep()->NSBitmapImageRep {captureFrame().image}
+    private func pixels(_ rep:NSBitmapImageRep)->BHPixels {
+        // Save the actual bitmap after this rig has finished recording its transitions.
+        if savedFrames != nil {framesToSave.append(rep)}
         return BHPixels(rep,scale:CGFloat(rep.pixelsWide)/canvas.bounds.width)
     }
+    func capture()->BHPixels {pixels(captureRep())}
     /// Plain background of a button: inner left edge on the horizontal midline, away from text and icon.
     func background(_ pixels:BHPixels,_ i:Int)->[Double] {
         pixels.average(CGPoint(x:frame(i).minX+3.5,y:frame(i).midY),canvasHeight:canvasHeight)
     }
-    func sample(at time:Double)->BHSample {
-        let pixels=capture();return BHSample(time:time,pixels:pixels,background:buttons.indices.map{background(pixels,$0)})
-    }
     func settle(_ seconds:Double=0.5) async {await pause(seconds)}
-    /// Samples every 1/60 s (as the run loop allows); `actions` fire at their time then get sampled.
+    /// Capture on the same run loop as the button's animation timer. A late tick
+    /// produces one real frame with its render time. Due actions run before capture.
     func record(_ seconds:Double,from start:Double,actions:[(Double,()->Void)]=[]) async->[BHSample] {
-        var pending=actions.sorted{$0.0<$1.0},out=[BHSample]()
-        while true {
-            var now=ProcessInfo.processInfo.systemUptime-start
-            while let next=pending.first,now>=next.0 {next.1();pending.removeFirst();now=ProcessInfo.processInfo.systemUptime-start}
-            out.append(sample(at:now))
-            if now>=seconds && pending.isEmpty {break}
-            await pause(1.0/60)
+        await withCheckedContinuation { done in
+            var pending=actions.sorted{$0.0<$1.0},out=[BHSample]()
+            let takeFrame: @MainActor (Timer)->Void = { [self] timer in
+                while let next=pending.first,ProcessInfo.processInfo.systemUptime-start>=next.0 {
+                    pending.removeFirst()
+                    next.1()
+                }
+                let frame=captureFrame(),time=frame.time-start
+                let pixels=pixels(frame.image)
+                out.append(BHSample(time:time,pixels:pixels,background:buttons.indices.map{background(pixels,$0)}))
+                if time>=seconds && pending.isEmpty {
+                    timer.invalidate()
+                    done.resume(returning:out)
+                }
+            }
+            let timer=Timer(timeInterval:1.0/60,repeats:true) { timer in
+                MainActor.assumeIsolated {takeFrame(timer)}
+            }
+            timer.fire()
+            if timer.isValid {RunLoop.main.add(timer,forMode:.common)}
         }
-        return out
     }
     func tones()->[HejoButton.Tone] {buttons.map(\.tone)}
 }
@@ -369,8 +392,11 @@ private func bhFail(_ message:String)->TestFailure {TestFailure.assertion(messag
             try check(monotonic(samples.map{$0.background[0]},from:startApprove,to:finalApprove),"\(config.key): approve background not monotonic")
             // Around 0.05 s the color is between the two ends (every sample in 0.04...0.12 s, and at least one).
             let early=samples.filter{(0.04...0.12).contains($0.time)}
+            if env["HEJO_BH_TIMES"] != nil {
+                note("\(config.key) render times "+samples.map{String(format:"%.6f",$0.time)}.joined(separator:" "))
+                note("\(config.key) intermediate samples \(early.count)")
+            }
             try check(!early.isEmpty && early.allSatisfy{bhMaxChannel($0.background[1],startReject)>8 && bhMaxChannel($0.background[1],finalReject)>8},"\(config.key): samples around 0.05 s not intermediate (\(early.count) samples)")
-            if env["HEJO_BH_TIMES"] != nil {note("times "+samples.map{String(format:"%.3f",$0.time)}.joined(separator:" "));note("reject bg "+samples.map{String(format:"%.0f",$0.background[1][2])}.joined(separator:" "))}
             let on=settleWindow(samples,r,button:1,final:ref.pixels["reject"]!),off=settleWindow(samples,r,button:0,final:ref.pixels["reject"]!)
             note("\(config.key) on-settle \(text(on)) off-settle \(text(off))")
             try check(settles(on,within:0.10...0.20),"\(config.key): turn-on settled at \(text(on))")
