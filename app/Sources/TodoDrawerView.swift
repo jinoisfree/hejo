@@ -2,6 +2,11 @@ import AppKit
 
 @MainActor final class TodoDrawerView: NSView {
     private static let bandHeight:CGFloat=44, inset:CGFloat=6
+    /// Space between a question group's border and its content.
+    static let groupInset:CGFloat=4
+    /// Every vertical bar sits `AttentionRail.inset` inside its card's or group's border. Content inside a group starts
+    /// `groupInset` in, so the bars of the header and of the question lines move by the difference.
+    static var railShift:CGFloat {AttentionRail.inset-groupInset}
     weak var controller:ConversationController?
     struct Page {var revision:Int; var rows:[QuestionRow]; var next:String?; var failed=false}
     private struct RowState:Equatable {
@@ -212,7 +217,7 @@ import AppKit
                     let group=NSStackView();group.orientation = .vertical;group.spacing=2;group.alignment = .leading
                     group.wantsLayer=true;group.layer?.cornerRadius=10
                     questionGroups.append((group,card.id == selected))
-                    group.edgeInsets=NSEdgeInsets(top:1,left:4,bottom:6,right:4)
+                    group.edgeInsets=NSEdgeInsets(top:1,left:Self.groupInset,bottom:6,right:Self.groupInset)
                     add(group);group.addArrangedSubview(view)
                     view.widthAnchor.constraint(equalTo:group.widthAnchor,constant:-8).isActive=true
                     let section=questionSection(card,rows:rows);group.addArrangedSubview(section)
@@ -324,7 +329,7 @@ import AppKit
     private func questionSection(_ card:TodoDrawerModel.Card,rows:[QuestionRow])->NSStackView {
         let section=NSStackView();section.orientation = .vertical;section.alignment = .leading;section.spacing=4
         guard let controller,let key=card.key else{return section}
-        let progress=NSTextField(labelWithString:"━  \(card.asksWaiting ?? 0)개 남음");progress.font = .systemFont(ofSize:11);section.addArrangedSubview(progress)
+        let progress=DrawerProgressLine("━  \(card.asksWaiting ?? 0)개 남음");section.addArrangedSubview(progress)
         for var row in rows {
             row.answer=controller.currentAnswer(row.messageID,history:row.answer,revision:card.revision ?? 0)
             let shownResult=controller.lastClick[row.messageID]==row.answer?.answerID || batchSent.contains{$0.row.messageID==row.messageID} || card.asksPreview?.contains{$0.messageID==row.messageID}==true
@@ -415,6 +420,25 @@ import AppKit
     var footerText:String? {footer.isHidden ? nil:footer.arrangedSubviews.compactMap{($0 as? NSTextField)?.stringValue}.first}
 }
 
+/// "━ n개 남음": its text starts on the same vertical as the bars below it.
+private final class DrawerProgressLine:NSView {
+    private let label:NSTextField
+    init(_ text:String) {
+        label=NSTextField(labelWithString:text);label.font = .systemFont(ofSize:11)
+        super.init(frame:.zero)
+        addSubview(label)
+    }
+    required init?(coder:NSCoder){fatalError()}
+    override var intrinsicContentSize:NSSize {
+        let size=label.intrinsicContentSize
+        return NSSize(width:size.width+TodoDrawerView.railShift,height:size.height)
+    }
+    override func layout() {
+        super.layout()
+        label.frame=CGRect(x:TodoDrawerView.railShift,y:0,width:max(0,bounds.width-TodoDrawerView.railShift),height:bounds.height)
+    }
+}
+
 private final class DrawerQuestionLine:NSView {
     private let rail=NSView(), label:NSTextField, controls:QuestionControls
     override var isFlipped:Bool {true}
@@ -427,10 +451,11 @@ private final class DrawerQuestionLine:NSView {
     }
     override func layout() {
         super.layout()
-        rail.frame=CGRect(x:0,y:0,width:3,height:22)
+        rail.frame=CGRect(x:TodoDrawerView.railShift,y:0,width:AttentionRail.width,height:22)
         let size=controls.fittingSize
         controls.frame=CGRect(x:max(8,bounds.width-size.width),y:0,width:size.width,height:size.height)
-        label.frame=CGRect(x:7,y:2,width:max(0,controls.frame.minX-11),height:18)
+        let labelX=rail.frame.maxX+4
+        label.frame=CGRect(x:labelX,y:2,width:max(0,controls.frame.minX-4-labelX),height:18)
     }
     required init?(coder:NSCoder){fatalError()}
 }
@@ -538,7 +563,11 @@ final class TodoDrawerCardView: NSView {
             NSGraphicsContext.restoreGraphicsState()
         }
         if card.asksPreview==nil {SidebarTone.cardBorder(selected:selected,hovered:hovered).setStroke();box.lineWidth=1;box.stroke()}
-        if card.urgent {AttentionRail.color.setFill();NSBezierPath(roundedRect:AttentionRail.rect(in:bounds),xRadius:1.5,yRadius:1.5).fill()}
+        if card.urgent {
+            // In a question group the header sits `groupInset` inside the border, so its bar moves back by that much.
+            let railBounds=card.asksPreview==nil ? bounds:bounds.offsetBy(dx:-TodoDrawerView.groupInset,dy:0)
+            AttentionRail.color.setFill();NSBezierPath(roundedRect:AttentionRail.rect(in:railBounds),xRadius:1.5,yRadius:1.5).fill()
+        }
         let clip=CGPath(roundedRect:avatarRect,cornerWidth:7,cornerHeight:7,transform:nil)
         avatar.draw(in:avatarRect,name:card.name,clipPath:clip)
         func text(_ value:String,_ rect:CGRect,_ size:CGFloat,_ color:NSColor,_ weight:NSFont.Weight = .regular){

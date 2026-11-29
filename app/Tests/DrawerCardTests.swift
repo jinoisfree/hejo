@@ -4,6 +4,8 @@ import AppKit
 // Run: .build/app-tests --drawer-card <output directory>
 //   HEJO_DW_RECORD=<dir>        write the per-card reference PNGs (baseline recording)
 //   HEJO_DW_BASELINE_DIR=<dir>  compare the per-card pixels to recorded PNGs (AT-DW-08)
+//   HEJO_DW_RAIL_RECORD=<dir>   write the bar/header geometry of the drawer (AT-DW-14 reference, taken before REQ-DW-03)
+//   HEJO_DW_RAIL_BASELINE_DIR=<dir>  compare that geometry (AT-DW-14)
 //   HEJO_DW_NO_FAIL=1           print every verdict but never fail the run (baseline run on the unchanged code)
 // Real TodoDrawerView + real history-mode ConversationController; the selection source is the same
 // value ConversationView keeps (`drawerSelectedID`), set here the way `selectDrawerCard` sets it.
@@ -199,6 +201,27 @@ private func dwSame(_ a:[CGFloat]?,_ b:[CGFloat],tolerance:CGFloat=1.5/255)->Boo
     return zip(a,b).allSatisfy{abs($0-$1)<=tolerance}
 }
 
+private func dwAll(_ root:NSView,_ matches:(NSView)->Bool)->[NSView] {
+    (matches(root) ? [root]:[])+root.subviews.flatMap{dwAll($0,matches)}
+}
+
+/// The red attention bar of a card, found in the card's own bitmap on its middle row (left 14 pt only): left edge, width, height.
+private func dwDetectRail(_ rep:NSBitmapImageRep,_ view:NSView)->(x:CGFloat,width:CGFloat,height:CGFloat)? {
+    let scale=CGFloat(rep.pixelsWide)/view.bounds.width,px=BHPixels(rep,scale:scale)
+    func isRail(_ x:Int,_ y:Int)->Bool {
+        guard x>=0,x<px.width,y>=0,y<px.height else {return false}
+        let i=(y*px.width+x)*4
+        return px.data[i+3]>200 && abs(Int(px.data[i])-224)+abs(Int(px.data[i+1])-30)+abs(Int(px.data[i+2])-90)<=24
+    }
+    let mid=Int(view.bounds.height/2*scale)
+    guard let first=(0..<Int(14*scale)).first(where:{isRail($0,mid)}) else {return nil}
+    var width=0;while isRail(first+width,mid) {width+=1}
+    let column=first+width/2
+    var top=mid;while isRail(column,top-1) {top-=1}
+    var bottom=mid;while isRail(column,bottom+1) {bottom+=1}
+    return (CGFloat(first)/scale,CGFloat(width)/scale,CGFloat(bottom-top+1)/scale)
+}
+
 private func dwWritePNG(_ rep:NSBitmapImageRep,_ url:URL) {
     try? FileManager.default.createDirectory(at:url.deletingLastPathComponent(),withIntermediateDirectories:true)
     try? rep.representation(using:.png,properties:[:])?.write(to:url)
@@ -383,11 +406,18 @@ private func dwNote(_ message:String) {print("  \(message)");fflush(stdout)}
                     if state == "hover" && view !== view0 {r.hover(view)}
                     let rep=r.captureRep(view),file="\(name)-\(kind)-\(state).png"
                     if let recordDirectory {dwWritePNG(rep,recordDirectory.appendingPathComponent(file))}
+                    if kind == "question-head" {
+                        guard let bar=dwDetectRail(rep,view) else {throw TestFailure.assertion("AT-DW-08 \(file): no attention bar")}
+                        try check(abs(bar.width-3)<=0.5 && abs(bar.height-(view.bounds.height-20))<=1.5,"AT-DW-08 \(file): bar \(bar.width)x\(bar.height) expected 3x\(view.bounds.height-20)")
+                    }
                     if let baselineDirectory {
                         let data=try Data(contentsOf:baselineDirectory.appendingPathComponent(file))
                         guard let old=NSBitmapImageRep(data:data) else {throw TestFailure.assertion("AT-DW-08 unreadable baseline \(file)")}
                         let scale=CGFloat(rep.pixelsWide)/view.bounds.width
-                        let difference=BHPixels(rep,scale:scale).maxDifference(BHPixels(old,scale:scale),canvasHeight:view.bounds.height)
+                        // The bars move with REQ-DW-03, so a question head is compared right of the bar column (x >= 12);
+                        // the bar itself is checked below for color, width and height.
+                        let region:CGRect?=kind == "question-head" ? CGRect(x:12,y:0,width:view.bounds.width-12,height:view.bounds.height):nil
+                        let difference=BHPixels(rep,scale:scale).maxDifference(BHPixels(old,scale:scale),in:region,canvasHeight:view.bounds.height)
                         try check(difference<=2,"AT-DW-08 \(file) differs from the recorded pixels by \(difference)/255")
                         compared+=1
                     }
@@ -419,6 +449,96 @@ private func dwNote(_ message:String) {print("  \(message)");fflush(stdout)}
         try check(selectedIDs()==[deadline.card.id] || selectedIDs()==[r.cards.first{$0.card.asksPreview==nil}!.card.id],"AT-DW-10 deadline card selected: \(selectedIDs())")
         r.selectedID=nil;r.show()
         try check(selectedIDs().isEmpty,"AT-DW-10 nothing selected: \(selectedIDs())")
+    }
+
+    // AT-DW-12/13/14: every vertical bar starts 6 pt inside its card's or group's border (x = 12 in drawer coordinates).
+    struct Measure {var name:String,x:CGFloat,width:CGFloat?,expect:CGFloat}
+    @MainActor func measure(_ r:DWRig)->[Measure] {
+        var out=[Measure]()
+        for card in r.cards where card.card.urgent {
+            let local=dwDetectRail(r.captureRep(card),card)
+            out.append(Measure(name:"bar of \(card.card.id)",x:local.map{r.rect(card).minX+$0.x} ?? -1,width:local?.width,expect:12))
+        }
+        let lines=dwAll(r.drawer){String(describing:type(of:$0)).hasSuffix("DrawerQuestionLine")}
+        for (i,line) in lines.enumerated() {
+            let rail=line.subviews[0],label=line.subviews[1]
+            out.append(Measure(name:"question line \(i) bar",x:r.rect(rail).minX,width:r.rect(rail).width,expect:12))
+            out.append(Measure(name:"question line \(i) text",x:r.rect(label).minX,width:nil,expect:19))
+        }
+        for (i,progress) in dwAll(r.drawer,{($0 as? NSTextField)?.stringValue.hasPrefix("━") == true}).enumerated() {
+            out.append(Measure(name:"remaining count \(i)",x:r.rect(progress).minX,width:nil,expect:12))
+        }
+        return out
+    }
+    @MainActor func verifyBars(_ r:DWRig,_ label:String) throws {
+        let values=measure(r)
+        try check(values.filter{$0.name.hasPrefix("bar of")}.count==3 && values.filter{$0.name.hasSuffix(" bar")}.count==3
+                  && values.filter{$0.name.hasPrefix("remaining")}.count==2,"\(label): fixture shape \(values.map(\.name))")
+        for m in values {
+            try check(abs(m.x-m.expect)<=0.5 && (m.width.map{abs($0-3)<=0.5} ?? true),"\(label): \(m.name) starts at x=\(m.x) width \(String(describing:m.width)), expected x=\(m.expect) width 3")
+        }
+        // Bitmap: the pixel column just left of each bar differs from the one just inside it.
+        let px=r.capture(),canvas=r.drawer.bounds.height
+        for m in values where m.width != nil {
+            let item:CGRect
+            if m.name.hasPrefix("bar of") {item=r.rect(r.cards.first{"bar of \($0.card.id)" == m.name}!)}
+            else {item=r.rect(dwAll(r.drawer){String(describing:type(of:$0)).hasSuffix("DrawerQuestionLine")}[Int(m.name.split(separator:" ")[2])!])}
+            let y=item.midY,left=px.average(CGPoint(x:m.x-1,y:y),canvasHeight:canvas),right=px.average(CGPoint(x:m.x+1.5,y:y),canvasHeight:canvas)
+            try check(bhMaxChannel(left,right)>=20,"\(label): \(m.name) bitmap edge at x=\(m.x): left \(left) right \(right)")
+        }
+    }
+    var railValues=[String:[CGFloat]]()
+    await dwTest("AT-DW-12") {
+        for theme in themes {
+            let r=try rig(theme);defer{r.close()}
+            r.scrollTop()
+            try verifyBars(r,"AT-DW-12 \(themeName(theme))")
+            railValues[themeName(theme)]=measure(r).map(\.x)
+        }
+    }
+    await dwTest("AT-DW-13") {
+        for theme in themes {
+            let r=try rig(theme);defer{r.close()}
+            r.scrollTop()
+            let before=measure(r).map(\.x)
+            r.click(r.questionCards[0]);r.scrollTop()
+            try check(r.groups.contains{$0.layer?.borderWidth==2},"AT-DW-13 \(themeName(theme)): first group selected")
+            try verifyBars(r,"AT-DW-13 \(themeName(theme)) selected")
+            try check(measure(r).map(\.x)==before,"AT-DW-13 \(themeName(theme)): bars did not move with the 2 pt border")
+        }
+    }
+    // AT-DW-14 header photo/status/time frames, group frames, row buttons, deadline card unchanged against the pre-REQ-DW-03 record.
+    await dwTest("AT-DW-14") {
+        for theme in themes {
+            let r=try rig(theme);defer{r.close()}
+            r.scrollTop()
+            var geometry=[String:[CGFloat]]()
+            func box(_ rect:CGRect)->[CGFloat] {[rect.minX,rect.minY,rect.width,rect.height]}
+            for (i,card) in r.questionCards.enumerated() {
+                geometry["group \(i)"]=box(r.rect(card.superview!))
+                geometry["head \(i) photo"]=box(card.convert(card.avatarRect,to:r.drawer))
+                geometry["head \(i) status"]=box(card.convert(card.statusTextRect,to:r.drawer))
+                geometry["head \(i) card"]=box(r.rect(card))
+                if let trailing=card.trailingTextRect {geometry["head \(i) time"]=box(card.convert(trailing,to:r.drawer))}
+            }
+            geometry["deadline card"]=box(r.rect(r.cards.first{$0.card.asksPreview==nil}!))
+            for (i,line) in dwAll(r.drawer,{String(describing:type(of:$0)).hasSuffix("DrawerQuestionLine")}).enumerated() {
+                geometry["row \(i) buttons"]=box(r.rect(line.subviews[2]));geometry["row \(i)"]=box(r.rect(line))
+            }
+            let file="geometry-\(themeName(theme)).json"
+            if let railRecord=env["HEJO_DW_RAIL_RECORD"].map({URL(fileURLWithPath:$0)}) {
+                try FileManager.default.createDirectory(at:railRecord,withIntermediateDirectories:true)
+                try JSONSerialization.data(withJSONObject:geometry.mapValues{$0.map{Double($0)}},options:[.sortedKeys,.prettyPrinted]).write(to:railRecord.appendingPathComponent(file))
+                dwWritePNG(r.drawerRep(),railRecord.appendingPathComponent("\(themeName(theme))-drawer.png"))
+            }
+            if let railBaseline=env["HEJO_DW_RAIL_BASELINE_DIR"].map({URL(fileURLWithPath:$0)}) {
+                let old=try JSONSerialization.jsonObject(with:Data(contentsOf:railBaseline.appendingPathComponent(file))) as! [String:[Double]]
+                try check(Set(old.keys)==Set(geometry.keys),"AT-DW-14 \(themeName(theme)): same set of frames (\(Set(old.keys).symmetricDifference(Set(geometry.keys))))")
+                for (name,values) in geometry {
+                    try check(zip(old[name]!,values).allSatisfy{abs($0-Double($1))<=0.5},"AT-DW-14 \(themeName(theme)): \(name) is \(values), recorded \(old[name]!)")
+                }
+            } else {dwNote("AT-DW-14 \(themeName(theme)) geometry comparison skipped (no HEJO_DW_RAIL_BASELINE_DIR)")}
+        }
     }
 
     let failures=dwResults.filter{$0.1 != nil}
