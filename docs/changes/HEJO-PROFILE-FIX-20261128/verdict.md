@@ -70,3 +70,16 @@
 6. 미검증(비차단): 디스코드 사장 글 표기의 실물 관측(자동 시험 AT-OP-10 통과, 다음 사장 글부터 적용). 0.2.12 게시 뒤 실제 자르기 사용감.
 7. 현재 명세 반영: `docs/spec/current/hejo-owner-profile.md`(사진 자르기 창, 문 갱신 안내, 운영 문 적용 사실), spec 상태 "적용", tasks 갱신.
 8. 남은 사장 일: 푸시 승인(github main `8d623e3`→`a5315c4`), `hejo-ship publish`. 공개판 작업 문서·현재 명세 커밋은 publish 뒤 별도로 한다(0.2.11 선례).
+
+### 6회차 (2026-11-29) — 공개 후보 통합과 0.2.13 릴리스 준비(사용자 지시 "최신버전으로 다 맞추고 너가 직접 진행")
+
+- 통합 브랜치 `hejo-integrate-public-20261129`(시작 `github/main` `8d623e3`)에 공개 후보 네 줄을 합쳤다. SHELF-VIEW `ab5e6fd`(PROFILE-FIX `8efaf34`를 이미 포함, 0.2.13/15), ARCH-FIT `a55c719`, BUTTON-HOVER `789fc0c`을 차례로 `--no-ff` 병합했고 충돌은 0건이다. 0.2.12(`a5315c4`)는 게시하지 않고 0.2.13으로 대체한다.
+- 통합본 시험(`.build/integrate/`):
+  - pytest 873 통과, 1 실패(기준과 같은 `test_at_htr_02_tracked_sources`).
+  - `gateway_delivery`, `app/scripts/test.sh`(AT-PF·AT-BH·AT-SV 포함), `result_done_fixture`, `scan_private` 모두 종료 0.
+  - 처음 앱 실행은 환경 문제 둘로 멈췄다. ARCH-FIT이 서명 기본 이름을 중립화한 것(운영자 인증서는 `HEJO_SIGNING_IDENTITY`로 넘김, ARCH-FIT spec AC-01·03의 의도된 동작)과, 새 worktree에 Sparkle이 아직 받아지지 않은 것이다. 둘을 갖춘 뒤 다시 실행해 통과했다.
+- 릴리스 커밋 `f85f2056cbfd05a9d964cb71bcac4a73810e9436`: 부모 `8d623e3`·`53cd4db`, 트리 = 통합본 트리 `f79c9b3`. `refs/heads/public`은 `a5315c4`에서 `f85f205`로 옮겼다.
+  - 깨끗한 빌드: dirty false, codesign 통과, 0.2.13/15.
+  - `hejo-ship prepare` 종료 0: `hejo-0.2.13-arm64.zip` 7055835 B, sha256 `fc4ff599…`.
+- 푸시 대상은 `github/main` `8d623e3`→`f85f205`(빨리 감기)로 바뀌었다. 네 작업의 공개 결과가 모두 들어 있다.
+- 남은 순서: 푸시 승인 → 사장 `hejo-ship publish` → 앱 업데이트 → 각 작업의 실물 확인(SHELF-VIEW AT-SV-51 등)과 공개 문서 반영.
