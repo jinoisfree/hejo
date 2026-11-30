@@ -142,7 +142,7 @@ import AppKit
     let memoResult=try resultButton(memo)
     try check(memoResult.tone == .blue && memoResult.title=="메모","AT-HB-33 blue memo")
     memoResult.performClick(nil);try await waitAt{controller.currentAnswer(memo.messageID,history:nil,revision:0)==nil}
-    try check(controller.notice=="취소했어요 · 직원이 이미 처리했다면 되돌려지지 않아요","AT-HB-33")
+    try check(controller.notice=="취소했어요 · 에이전트가 이미 처리했다면 되돌려지지 않아요","AT-HB-33")
     await click(2,text:"내용");try await waitAt{answer()?.role=="comment"}
     let observed=try await commands()
     try check(observed.last?["text"] as? String=="내용" && observed.last?["button_id"] as? String==row.buttons[2].id,"AT-HB-32 inline opinion")

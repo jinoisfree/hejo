@@ -45,8 +45,10 @@ struct Room: Identifiable, Equatable, Codable {
     var picture:String? = nil
     var description:String? = nil
     var archived:Bool? = nil
+    var revision: Int? = nil
+    var isEmptyArchive: Bool { archived == true && members.isEmpty }
     init(id:String,title:String,members:[String],lead:String,picture:String?=nil,description:String="",archived:Bool=false){self.id=id;kind = .group;self.title=title;self.members=members;self.lead=lead;self.picture=picture;self.description=description;self.archived=archived}
-    init(from decoder:Decoder)throws {let c=try decoder.container(keyedBy:CodingKeys.self);id=try c.decode(String.self,forKey:.id);kind = try c.decodeIfPresent(Kind.self,forKey:.kind) ?? .group;title=try c.decode(String.self,forKey:.title);members=try c.decode([String].self,forKey:.members);lead=try c.decodeIfPresent(String.self,forKey:.lead);picture=try c.decodeIfPresent(String.self,forKey:.picture);description=try c.decodeIfPresent(String.self,forKey:.description);archived=try c.decodeIfPresent(Bool.self,forKey:.archived)}
+    init(from decoder:Decoder)throws {let c=try decoder.container(keyedBy:CodingKeys.self);id=try c.decode(String.self,forKey:.id);kind = try c.decodeIfPresent(Kind.self,forKey:.kind) ?? .group;title=try c.decode(String.self,forKey:.title);members=try c.decode([String].self,forKey:.members);lead=try c.decodeIfPresent(String.self,forKey:.lead);picture=try c.decodeIfPresent(String.self,forKey:.picture);description=try c.decodeIfPresent(String.self,forKey:.description);archived=try c.decodeIfPresent(Bool.self,forKey:.archived);revision=try c.decodeIfPresent(Int.self,forKey:.revision)}
     init(employee: Employee) { id=employee.id; kind = .direct; title=employee.name; members=[employee.id] }
 }
 struct ConversationKey: Hashable, Codable {
@@ -810,7 +812,7 @@ struct ConversationThread: Identifiable {
             case "room":
                 if let data=frame["room"] as? [String:Any],let id=data["id"] as? String {
                     if data["deleted"] as? Bool == true {removeRoom(id)} else {
-                        let room=try decode(data,as:Room.self);let previous=groups[id];groups[id]=room
+                        var room=try decode(data,as:Room.self);room.revision=seq;let previous=groups[id];groups[id]=room
                         if !loadingRecords,previous==nil,memberState.value("zone:"+id)==nil {move(id,to:sidebar.sections[0].id)}
                     }
                 }

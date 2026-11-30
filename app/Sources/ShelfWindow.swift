@@ -211,7 +211,7 @@ final class ShelfColumn: NSScrollView {
         let known = model.employeeIDs
         choices = [nil] + known.map { Optional($0) }
         employeeChoice.removeAllItems()
-        employeeChoice.addItems(withTitles: ["모든 직원"] + known.map(people.name))
+        employeeChoice.addItems(withTitles: ["모든 에이전트"] + known.map(people.name))
         if let employee, !known.contains(employee) { self.employee = nil }
         employeeChoice.selectItem(at: choices.firstIndex(where: { $0 == self.employee }) ?? 0)
         refreshButton.isEnabled = !model.loading

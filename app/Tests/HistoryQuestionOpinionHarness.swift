@@ -138,8 +138,8 @@ import AppKit
             try await wait("saved opinion still has an unconfirmed delivery") {
                 let labels=controls(fixture.first).map{descendants($0,NSTextField.self)} ?? []
                 return controller.replyRequests.isEmpty
-                    && labels.contains{$0.stringValue=="직원에게 갔는지 확인 못 했어요"}
-                    && controller.notice.contains("확인하지 못했어요")
+                    && labels.contains{$0.stringValue=="에이전트에게 갔는지 확인 못 했어요"}
+                    && controller.notice=="의견은 저장됐어요. 에이전트에게 갔는지 확인하지 못했어요."
             }
             try check(controller.commentDrafts[fixture.first]==opinion,"unconfirmed result cleared the draft")
             let stats=try await control("count")

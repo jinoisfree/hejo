@@ -13,7 +13,7 @@ enum BubbleReply {
     static let interruptedSubtitle="끼어들었어요 · 다시 생각하는 중"
     static let accessibilityName="말풍선 답하기",sendName="보내기"
     static func placeholder(_ target:BubbleReplyTarget)->String {
-        let name=target.speaker.isEmpty ? "직원":target.speaker
+        let name=target.speaker.isEmpty ? "에이전트":target.speaker
         return target.working ? (target.queued ? "답이 끝나면 이어서 읽어요":name+"에게 끼어들기…"):name+"에게 답하기…"
     }
     struct Surroundings {

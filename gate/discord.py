@@ -495,7 +495,7 @@ class Discord:
             if mid != 'x' and ack.get('type') == 'error':
                 card = self.adapter.journal.history.resolve(mid) or {}
                 if (card.get('answer') or {}).get('delivery') == 'unknown':
-                    text = '답은 기록됐지만 직원에게 갔는지 확인하지 못했어요. hejo에서 다시 보내기를 눌러 주세요.'
+                    text = '답은 기록됐지만 에이전트에게 갔는지 확인하지 못했어요. hejo에서 다시 보내기를 눌러 주세요.'
             await interaction.followup.send(text, ephemeral=True)
 
     async def _receive_message(self, message):

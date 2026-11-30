@@ -262,7 +262,7 @@ class HejoButton: NSButton {
 }
 
 @MainActor final class QuestionControls: NSStackView {
-    static let resendPrompt="이미 갔다면 직원이 같은 답을 두 번 받을 수 있어요. 다시 보낼까요?"
+    static let resendPrompt="이미 갔다면 에이전트가 같은 답을 두 번 받을 수 있어요. 다시 보낼까요?"
     let line=NSStackView()
     private let controller:ConversationController, row:QuestionRow, key:ConversationKey
     private let choose:(MessageButton,String?)->Void
@@ -294,7 +294,7 @@ class HejoButton: NSButton {
             if answer.undoUntil != nil {let end=controller.undoEnd(answer),duration=controller.undoDuration(answer);button.remaining={ [weak controller] in end.timeIntervalSince(controller?.clock() ?? Date())/duration }}
             line.addArrangedSubview(button)
             if answer.delivery=="unknown" {
-                addArrangedSubview(NSTextField(labelWithString:"직원에게 갔는지 확인 못 했어요"))
+                addArrangedSubview(NSTextField(labelWithString:"에이전트에게 갔는지 확인 못 했어요"))
                 let resend=HejoButton(frame:.zero)
                 resend.configure("다시 보내기") { [weak self] in self?.confirmResend(answer) }
                 addArrangedSubview(resend)

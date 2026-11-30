@@ -72,7 +72,7 @@ final class IslandModel {
         let action: Action?
         switch input.status {
         case .revoked, .wrongCode, .storageError: action = .reconnect
-        case .tooLarge, .updateRequired: action = nil
+        case .tooLarge, .updateRequired, .appUpdateRequired: action = nil
         default: return nil
         }
         return Activity(kind: .problem, text: input.status.text, action: action, tone: .red)
@@ -98,7 +98,7 @@ final class IslandModel {
             case .connected, .tooLarge:
                 if wasDisconnected && next.status == .connected { restoredUntil=date.addingTimeInterval(2) }
                 wasDisconnected=false; retryAt=nil
-            case .updateRequired: wasDisconnected=false; retryAt=nil; restoredUntil=nil
+            case .updateRequired, .appUpdateRequired: wasDisconnected=false; retryAt=nil; restoredUntil=nil
             default: wasDisconnected=false; retryAt=nil
             }
         }

@@ -2,7 +2,7 @@ import Foundation
 
 enum GateFailure: Error { case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected }
 enum ConnectionStatus: Equatable {
-    case disconnected(Int), connecting, connected, wrongCode, revoked, tooLarge, storageError, updateRequired
+    case disconnected(Int), connecting, connected, wrongCode, revoked, tooLarge, storageError, updateRequired, appUpdateRequired
     var text: String {
         switch self {
         case .disconnected(let n): return "서버와 연결이 끊겼어요 · \(n)초 뒤 다시 연결"
@@ -13,6 +13,7 @@ enum ConnectionStatus: Equatable {
         case .tooLarge: return "너무 큼 · 보낼 내용을 줄여 주세요"
         case .updateRequired: return "문을 업데이트해야 대화 기록을 열 수 있어요"
         case .storageError: return "연결 정보를 저장하지 못했어요 · 다시 시도해 주세요"
+        case .appUpdateRequired: return "hejo의 새 버전이 필요해요 · 메뉴에서 ‘업데이트 확인’을 선택해 주세요"
         }
     }
 }
@@ -22,7 +23,15 @@ struct ReconnectDelay {
     mutating func reset() { attempt = 0 }
 }
 @MainActor final class GateClient {
-    static let features = ["rooms", "discord", "question_opinion"]
+    static let roomMembership = "room_membership"
+    static let agentManagementFeature = "agent_management"
+    static let cleanupFeature = "agent_cleanup"
+    static let cleanupPagesFeature = "agent_cleanup_pages"
+    static let features = ["rooms", "discord", "question_opinion", roomMembership, agentManagementFeature, cleanupFeature, cleanupPagesFeature]
+    lazy var agentManagement = AgentManagementClient { [weak self] frame in
+        guard let self else { throw GateFailure.notConnected }
+        try await self.send(frame)
+    }
     lazy var history = HistoryHTTP(client: self)
     private(set) var historySession: String?
     private(set) var historyThrough = 0
@@ -50,7 +59,26 @@ struct ReconnectDelay {
     /// The server's known journal head belongs to this connection, never the cache.
     private var knownHead: Int?
     var hasPendingHistory: Bool { knownHead.map { $0 > store.settings.applied } ?? false }
+    private final class CleanupTransfer {
+        let welcome: [String: Any]
+        let generation: Int
+        var profiles: Set<String>
+        var messages: Set<String>
+        var nextPage = 0
+
+        init(welcome: [String: Any], generation: Int, profiles: Set<String>, messages: Set<String>) {
+            self.welcome = welcome
+            self.generation = generation
+            self.profiles = profiles
+            self.messages = messages
+        }
+    }
+    private var cleanupTransfer: CleanupTransfer?
+    private(set) var cacheCleanupRevision = 0
     private(set) var replayComplete = false
+    private(set) var canEditRoomMembers = false
+    private(set) var supportsAgentManagement = false
+    private(set) var deviceID: String?
     private(set) var connectionEpoch = 0
     private(set) var historyDeferSupported = false
     private(set) var questionOpinionSupported = false
@@ -59,6 +87,7 @@ struct ReconnectDelay {
     var isConnected: Bool { welcomed && socket?.state == .running }
     var onStatus: ((ConnectionStatus) -> Void)?
     var onFrame: (([String: Any]) -> Void)?
+    var onCleanup: ((Set<String>) -> Void)?
     var onRetry: ((Int) -> Void)?
     init(store: LocalStore, credentials: GateCredentialStore = GateKeychain()) { self.store = store; self.credentials = credentials }
     static func endpoint(_ address: String) throws -> URL {
@@ -120,7 +149,9 @@ struct ReconnectDelay {
         knownHead = nil
         discord.reset(); historySession = nil; historyThrough = 0; liveSequence = 0
         historyDeferSupported = false; questionOpinionSupported = false
-        backoff.reset(); welcomed = false; syncing = false; replayComplete = false
+        backoff.reset(); welcomed = false; syncing = false; replayComplete = false; canEditRoomMembers = false
+        cleanupTransfer = nil
+        supportsAgentManagement = false; deviceID = nil; agentManagement.disconnected()
     }
     private func connectLoop(run: Int) async {
         if pairCode == nil && signInFields == nil {
@@ -134,7 +165,9 @@ struct ReconnectDelay {
             knownHead = nil
             historySession = nil
             historyDeferSupported = false; questionOpinionSupported = false
-            status = .connecting; welcomed = false; syncing = false; replayComplete = false
+            status = .connecting; welcomed = false; syncing = false; replayComplete = false; canEditRoomMembers = false
+            cleanupTransfer = nil
+            supportsAgentManagement = false; deviceID = nil
             do {
                 let deferSupported = store.historyMode ? try await history.preflight(address: store.settings.address) : false
                 guard run == generation, !Task.isCancelled else { return }
@@ -142,18 +175,22 @@ struct ReconnectDelay {
                 let url = try Self.endpoint(store.settings.address)
                 var request = URLRequest(url: url); request.timeoutInterval = 5
                 let ws = URLSession.shared.webSocketTask(with: request); socket = ws; ws.maximumMessageSize = Self.maxFrameBytes; ws.resume()
-                let deadline = Task { [weak self, weak ws] in
-                    do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
-                    guard let self, let ws, self.generation == run, self.socket === ws, !self.welcomed else { return }
-                    ws.cancel(with: .goingAway, reason: nil)
-                }
-                defer { deadline.cancel() }
                 var hello: [String: Any] = ["v": 1, "type": "hello", "device_name": store.settings.deviceName, "app_version": AppIdentity.version, "since": store.settings.applied, "features":Self.features + (store.historyMode ? ["history-v1"] : [])
                     + (deferSupported ? ["history-defer-v1"] : [])]
+                if let cleanup = store.settings.cleanupGeneration { hello["cleanup_generation"] = cleanup }
                 if let pairCode { hello["pair_code"] = pairCode } else if let signInFields { hello.merge(signInFields) { $1 } } else { hello["token"] = token! }
                 try await ws.send(.string(Self.encoded(hello)))
                 while !Task.isCancelled && run == generation {
-                    let message = try await ws.receive()
+                    let deadline = welcomed ? nil : Task { [weak self, weak ws] in
+                        do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { return }
+                        guard let self, let ws, self.generation == run, self.socket === ws, !self.welcomed else { return }
+                        ws.cancel(with: .goingAway, reason: nil)
+                    }
+                    let message: URLSessionWebSocketTask.Message
+                    do {
+                        defer { deadline?.cancel() }
+                        message = try await ws.receive()
+                    }
                     guard run == generation else { return }
                     let data: Data
                     switch message { case .string(let s): data = Data(s.utf8); case .data(let d): data = d; @unknown default: throw GateFailure.protocolError }
@@ -163,7 +200,7 @@ struct ReconnectDelay {
             } catch {
                 guard run == generation, !Task.isCancelled else { return }
                 knownHead = nil
-                welcomed = false; questionOpinionSupported = false; historySession = nil; discord.reset()
+                welcomed = false; questionOpinionSupported = false; historySession = nil; discord.reset(); agentManagement.disconnected(); cleanupTransfer = nil
                 if error as? HistoryFailure == .updateRequired { status = .updateRequired; return }
                 if socket?.closeCode.rawValue == 1009 { status = .tooLarge }
                 if error is GateFailure { // Durable storage/protocol failures must not spin on reconnect.
@@ -180,6 +217,16 @@ struct ReconnectDelay {
     }
     @discardableResult func receive(_ frame: [String: Any], run: Int? = nil) async throws -> Bool {
         guard frame["v"] as? Int == 1, let type = frame["type"] as? String else { throw GateFailure.protocolError }
+        if type == "error", frame["code"] as? String == "update_required", frame["ref"] is NSNull {
+            welcomed = false; replayComplete = false; canEditRoomMembers = false
+            supportsAgentManagement = false; deviceID = nil; agentManagement.disconnected()
+            status = .appUpdateRequired
+            return false
+        }
+        if type == "cleanup_page" {
+            return try await receiveCleanupPage(frame, run: run)
+        }
+        guard cleanupTransfer == nil else { throw GateFailure.protocolError }
         if !welcomed {
             guard type == "welcome" || type == "pair_rejected" || type == "auth_rejected" else { throw GateFailure.protocolError }
         }
@@ -195,6 +242,33 @@ struct ReconnectDelay {
         }
         switch type {
         case "welcome":
+            let cleanup = frame["cleanup_generation"] as? Int ?? 0
+            let current = store.settings.cleanupGeneration ?? 0
+            guard cleanup >= current else {
+                status = .updateRequired
+                return false
+            }
+            if cleanup != current {
+                if frame["cleanup_paged"] as? Bool == true {
+                    guard await acceptWelcomeCredential(frame, run: run) else { return false }
+                    var welcome = frame
+                    welcome.removeValue(forKey: "token")
+                    welcome.removeValue(forKey: "cleanup_paged")
+                    try prepareCleanup(profiles: [])
+                    cleanupTransfer = CleanupTransfer(welcome: welcome, generation: cleanup,
+                                                      profiles: store.settings.cleanupProfiles ?? [],
+                                                      messages: store.settings.cleanupMessages ?? [])
+                    return true
+                }
+                guard let profiles = frame["purged_profiles"] as? [String],
+                      let messages = frame["purged_messages"] as? [String] else { throw GateFailure.protocolError }
+                try prepareCleanup(profiles: Set(profiles))
+                do {
+                    try store.finishCleanup(generation: cleanup, profiles: Set(profiles), messages: Set(messages))
+                }
+                catch { throw GateFailure.storage }
+            }
+            guard await acceptWelcomeCredential(frame, run: run) else { return false }
             if store.historyMode {
                 guard let info = frame["history"] as? [String:Any], HistoryHTTP.integer(info["version"]) == 1,
                       let session = info["session"] as? String, !session.isEmpty,
@@ -202,14 +276,10 @@ struct ReconnectDelay {
                 historySession = session; historyThrough = through; liveSequence = through
             }
             knownHead = store.historyMode ? nil : Self.headSequence(frame["head_seq"])
-            if let issued = frame["token"] as? String {
-                let keychain = credentials, account = store.settings.credentialAccount
-                let saved = await Task.detached { keychain.save(issued, account: account) }.value
-                if let run, run != generation { return false }
-                guard saved else { status = .storageError; return false }
-                token = issued; pairCode = nil; signInFields = nil
-            }
             questionOpinionSupported = frame["question_opinion"] as? Bool == true
+            canEditRoomMembers = (frame["features"] as? [String])?.contains(Self.roomMembership) == true
+            supportsAgentManagement = (frame["features"] as? [String])?.contains(Self.agentManagementFeature) == true
+            deviceID = frame["device_id"] as? String
             welcomed = true; connectionEpoch += 1; replayComplete = store.historyMode; backoff.reset(); status = .connected
         case "pair_rejected": knownHead = nil; pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":
@@ -231,10 +301,17 @@ struct ReconnectDelay {
             if let head = Self.headSequence(frame["head_seq"]) { knownHead = max(knownHead ?? head, head) }
             syncing = false; replayComplete = !more && through <= store.settings.applied
             if more || through > store.settings.applied { syncing = true; try await sync() }
+            if replayComplete {
+                do { try store.checkpointReplay() } catch { throw GateFailure.storage }
+                if let cleanup = store.settings.cleanupGeneration, socket != nil {
+                    try await send(["v": 1, "type": "cleanup_ack", "generation": cleanup])
+                }
+            }
 #else
         case "message", "edit", "delete", "state", "sync_done": throw GateFailure.protocolError
 #endif
         case "ping": try await send(["v": 1, "type": "pong"])
+        case "agent_manage_result": agentManagement.receive(frame); return true
         case "error": if frame["code"] as? String == "too_large" { status = .tooLarge }
         default:
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
@@ -249,10 +326,50 @@ struct ReconnectDelay {
 #endif
         }
         if type == "welcome" {
+            if store.historyMode, let cleanup = store.settings.cleanupGeneration, socket != nil {
+                try await send(["v": 1, "type": "cleanup_ack", "generation": cleanup])
+            }
             discord.reset()
             if socket != nil { Task { await discord.query() } }
         } else if discord.receive(frame) { return true }
         onFrame?(frame); return true
+    }
+
+    private func prepareCleanup(profiles: Set<String>) throws {
+        cacheCleanupRevision += 1
+        fileAccessRevision += 1
+        defer { onCleanup?(profiles) }
+        do { try store.beginCleanup() } catch { throw GateFailure.storage }
+    }
+
+    private func acceptWelcomeCredential(_ frame: [String: Any], run: Int?) async -> Bool {
+        guard let issued = frame["token"] as? String else { return true }
+        let keychain = credentials, account = store.settings.credentialAccount
+        let saved = await Task.detached { keychain.save(issued, account: account) }.value
+        if let run, run != generation { return false }
+        guard saved else { status = .storageError; return false }
+        token = issued; pairCode = nil; signInFields = nil
+        return true
+    }
+
+    private func receiveCleanupPage(_ frame: [String: Any], run: Int?) async throws -> Bool {
+        guard let transfer = cleanupTransfer, frame["generation"] as? Int == transfer.generation,
+              frame["page"] as? Int == transfer.nextPage, let last = frame["last"] as? Bool,
+              let profiles = frame["purged_profiles"] as? [String], let messages = frame["purged_messages"] as? [String]
+        else { throw GateFailure.protocolError }
+        if !last {
+            guard !profiles.isEmpty || !messages.isEmpty else { throw GateFailure.protocolError }
+            transfer.profiles.formUnion(profiles)
+            transfer.messages.formUnion(messages)
+            transfer.nextPage += 1
+            return true
+        }
+        guard transfer.nextPage > 0, profiles.isEmpty, messages.isEmpty else { throw GateFailure.protocolError }
+        do { try store.finishCleanup(generation: transfer.generation, profiles: transfer.profiles, messages: transfer.messages) }
+        catch { throw GateFailure.storage }
+        cleanupTransfer = nil
+        onCleanup?(transfer.profiles)
+        return try await receive(transfer.welcome, run: run)
     }
     func authorizedRequest(components: [String], query: [URLQueryItem] = []) throws -> URLRequest {
         guard let token else { throw GateFailure.notConnected }

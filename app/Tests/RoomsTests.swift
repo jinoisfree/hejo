@@ -25,11 +25,11 @@ import AppKit
     var choice=0;let candidates=view.editor.editor.completions(forPartialWordRange:NSRange(location:0,length:3),indexOfSelectedItem:&choice)
     try check(candidates==["@직원 A","@직원 B"],"AT71 native mention suggestions")
     let group=try homeRequire(model.groups[room],"AT70 group exists"),menu=view.groupMenu(group)
-    try check(menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["고정 방으로 지정","맨 위에 고정","2번째 자리에 고정","3번째 자리에 고정","4번째 자리에 고정","5번째 자리에 고정","알림 끄기","이름 바꾸기…","사진 바꾸기…","직원 추가…","대표 직원 바꾸기","목록에서 빼기","보관…","삭제…"],"AT70 group menu AC03 order")
+    try check(menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["고정 방으로 지정","맨 위에 고정","2번째 자리에 고정","3번째 자리에 고정","4번째 자리에 고정","5번째 자리에 고정","알림 끄기","이름 바꾸기…","사진 바꾸기…","에이전트 추가…","대표 에이전트 바꾸기","목록에서 빼기","보관…","삭제…"],"AT70 group menu AC03 order")
     let (alert,picks,_,_)=RoomDialogs.dialog(people:model.employees,room:group)
-    try check(alert.messageText=="#시험 방에 직원 추가" && picks.boxes.map{$0.1.isEnabled}==[false,false,true],"AT70 invite existing members dimmed")
+    try check(alert.messageText=="#시험 방에 에이전트 추가" && picks.boxes.map{$0.1.isEnabled}==[false,false,true],"AT70 invite existing members dimmed")
     try check(view.memberMenu("alpha")?.items.first?.isEnabled==false,"AT70 cannot remove below two members")
-    try check(RoomDialogs.deletion(group).informativeText.contains("직원이 이미 받은 내용은 직원 기억에 남을 수 있어요"),"AT70 irreversible delete warning")
+    try check(RoomDialogs.deletion(group).informativeText.contains("에이전트가 이미 받은 내용은 기억에 남을 수 있어요"),"AT70 irreversible delete warning")
     view.changeHomeChannel(nil);controller.setText("direct draft")
     view.changeHomeChannel(room);try check(controller.draft.text.isEmpty,"AT80 channel draft starts separate")
     controller.setText("channel draft");view.changeHomeChannel(nil)
@@ -65,10 +65,38 @@ import AppKit
     try check(store.records.compactMap{$0["seq"] as? Int}==Array(1...8),"AT70 cache seq no gaps")
     try check(store.records[0]["room"] as? [String:Bool]==nil && (store.records[0]["room"] as? [String:Any])?["deleted"] as? Bool==true,"AT70 cached room tombstone")
     let recovered=try ConversationModel(store:LocalStore(directory:directory));try check(recovered.messages.isEmpty && recovered.groups.isEmpty && recovered.applied==8,"AT70 restart cache remains deleted")
+    try stagedRoomReaderTests()
     print("AT-HF-70/71/80 ROOMS PASS")
 }
 
+@MainActor private func stagedRoomReaderTests() throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = try LocalStore(directory: directory)
+    let roomID = "11111111-1111-4111-8111-111111111111"
+    let threadID = "22222222-2222-4222-8222-222222222222"
+    let room: [String: Any] = ["id": roomID, "title": "시험 방", "description": "",
+                              "members": ["alpha"], "lead": "alpha", "archived": false]
+    try store.append(["v": 1, "type": "room", "seq": 1, "room": room])
+    try store.append(["v": 1, "type": "message", "seq": 2, "msg_id": "fixture-reply",
+                      "employee": "alpha", "room": roomID, "thread": threadID, "role": "employee",
+                      "text": "시험 답장", "files": [], "buttons": [], "ts": "2026-01-01T00:00:00Z"])
+    let model = try ConversationModel(store: store)
+    try check(model.groups[roomID]?.members == ["alpha"] && model.groups[roomID]?.lead == "alpha",
+              "Single-member room is available after replay")
+
+    let archived = room.merging(["members": [String](), "lead": NSNull(), "archived": true]) { _, new in new }
+    try store.append(["v": 1, "type": "room", "seq": 3, "room": archived])
+    let recovered = try ConversationModel(store: LocalStore(directory: directory))
+    let key = ConversationKey(employee: roomID, thread: threadID)
+    try check(recovered.groups[roomID]?.members == [] && recovered.groups[roomID]?.lead == nil
+              && recovered.groups[roomID]?.archived == true && recovered.applied == 3
+              && recovered.timeline(key).map(\.id) == ["fixture-reply"],
+              "Empty archived room keeps its identity and conversation after replay")
+}
+
 @MainActor func roomsNetwork(_ args:[String]) async throws {
+    if args.contains("--membership") { try await roomMembershipNetwork(args); return }
     let store=try LocalStore(directory:URL(fileURLWithPath:args[2])),client=GateClient(store:store,credentials:MemoryCredentials()),controller=try testConversation(client:client),model=controller.model,view=ConversationView(controller:controller)
     try client.pair(address:args[3],code:args[4],device:"fake room app");try await waitFor{controller.canSend}
     await controller.roomCommand("room_save",title:"함께",members:["alpha","beta"],lead:"beta");try await waitFor{model.groups.count==1}
@@ -102,4 +130,74 @@ import AppKit
     await controller.roomCommand("room_delete",room:model.groups[room]);try await waitFor{model.groups.isEmpty && model.messages.isEmpty}
     try check(!String(contentsOf:store.cacheURL).contains("@first single"),"AT70 live cache redaction")
     client.stop();print("ROOMS_APP_NETWORK_PASS")
+}
+
+@MainActor private func roomMembershipNetwork(_ args: [String]) async throws {
+    let store = try LocalStore(directory: URL(fileURLWithPath: args[2]))
+    let client = GateClient(store: store, credentials: MemoryCredentials())
+    let controller = try testConversation(client: client)
+    let model = controller.model
+    let view = ConversationView(controller: controller)
+    let originalPresent = RoomDialogs.present
+    defer { RoomDialogs.present = originalPresent; client.stop() }
+    try client.pair(address: args[3], code: args[4], device: "fixture room app")
+    try await waitFor { controller.canSend && client.canEditRoomMembers }
+
+    func children(_ root: NSView) -> [NSView] { [root] + root.subviews.flatMap(children) }
+    func checkboxes(_ alert: NSAlert) -> [NSButton] {
+        alert.accessoryView.map(children)?.compactMap { $0 as? RoomDialogs.Picks }.first?.boxes.map(\.1) ?? []
+    }
+    RoomDialogs.present = { alert in
+        guard alert.messageText == "새 방 만들기", let content = alert.accessoryView else { return .alertSecondButtonReturn }
+        children(content).compactMap { $0 as? NSTextField }.first(where: { $0.placeholderString != nil })?.stringValue = "시험 방"
+        checkboxes(alert).first?.state = .on
+        return .alertFirstButtonReturn
+    }
+    view.createRoom()
+    try await waitFor { model.groups.count == 1 }
+    let created = try homeRequire(model.groups.values.first, "AppKit dialog creates one room")
+    try check(created.members == ["alpha"] && created.lead == "alpha", "single AppKit selection becomes representative")
+    let id = created.id
+    let key = ConversationKey(employee: id, thread: UUID().uuidString.lowercased())
+
+    func post(_ text: String, expect reply: String) async throws {
+        model.select(key)
+        controller.setText(text, for: key)
+        let count = model.timeline(key).count
+        await controller.sendCurrent(for: key)
+        try await waitFor { model.timeline(key).count == count + 2 }
+        try check(model.timeline(key).last?.text == reply, "room receives the selected reply")
+    }
+    func edit(_ selections: Set<Int>) throws {
+        guard let room = model.groups[id] else { throw GateFailure.protocolError }
+        let item = try homeRequire(view.groupMenu(room).items.first { $0.title == "구성원 편집…" } as? RoomActionItem,
+                                   "negotiated AppKit membership menu")
+        RoomDialogs.present = { alert in
+            guard alert.messageText == "구성원 편집" else { return .alertSecondButtonReturn }
+            for (index, button) in checkboxes(alert).enumerated() { button.state = selections.contains(index) ? .on : .off }
+            return .alertFirstButtonReturn
+        }
+        item.trigger()
+    }
+    try await post("first", expect: "답 alpha")
+    try edit([0, 1])
+    try await waitFor { model.groups[id]?.members == ["alpha", "beta"] }
+    try await post("@second joined", expect: "답 beta")
+    try edit([1])
+    try await waitFor { model.groups[id]?.members == ["beta"] && model.groups[id]?.lead == "beta" }
+    try await post("@first removed", expect: "답 beta")
+    try edit([])
+    try await waitFor { model.groups[id]?.isEmptyArchive == true }
+    let seq = store.settings.applied
+    client.resume()
+    try await waitFor { controller.canSend && client.connectionEpoch >= 2 }
+    try check(model.groups[id]?.isEmptyArchive == true && store.settings.applied == seq &&
+              model.timeline(key).count == 6, "reconnect preserves archived room and its thread")
+    let archived = try homeRequire(view.addMenu().items.first { $0.title.hasPrefix("보관된 방") }?.submenu?.items.first?.submenu,
+                                  "archived room has a read-only menu")
+    let show = try homeRequire(archived.items.first { $0.title == "대화 보기" } as? RoomActionItem,
+                               "archived room offers conversation access")
+    show.trigger()
+    try check(model.selected?.employee == id && !view.editor.editor.isEditable, "archived conversation opens read-only")
+    print("ROOM_MEMBERSHIP_APP_PASS")
 }

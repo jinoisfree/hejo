@@ -83,12 +83,13 @@ struct HubClient {
         }
         return (try JSONDecoder().decode(StateDocument.self, from: data), http.value(forHTTPHeaderField: "X-Hejo-State-Wait") == "1")
     }
-    func patch(state: [String: StateEntry], token: String, deferEnabled: Bool = false) async throws -> StateDocument {
+    func patch(state: [String: StateEntry], token: String, deferEnabled: Bool = false, cleanup: Int? = nil) async throws -> StateDocument {
         if state.keys.contains(where:{ $0.hasPrefix("defer:") }) {
             guard deferEnabled, try await supportsDefer(token: token) else { throw Failure.rejected("defer_unsupported") }
         }
         let items = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
-        let request = stateRequest("PATCH", "/v1/me/state", body: ["items": items], token: token, deferEnabled: deferEnabled)
+        var request = stateRequest("PATCH", "/v1/me/state", body: ["items": items], token: token, deferEnabled: deferEnabled)
+        if let cleanup { request.setValue(String(cleanup), forHTTPHeaderField: "X-Hejo-Cleanup") }
         return try JSONDecoder().decode(StateDocument.self, from: JSONSerialization.data(withJSONObject: await send(request)))
     }
 }

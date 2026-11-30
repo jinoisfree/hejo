@@ -14,9 +14,14 @@ struct LocalSettings: Codable, Equatable {
     var deviceName = "이 Mac"
     var credentialAccount = UUID().uuidString.lowercased()
     var applied = 0
+    var cleanupGeneration: Int?
+    var cleanupProfiles: Set<String>?
+    var cleanupMessages: Set<String>?
     var readSeq: [String: Int]? = [:] // Read only until the first member-state migration.
     var memberStates: [String: StateDocument]?
     var pendingState: [String: [String: StateEntry]]?
+    /// A pending operation for an authenticated device. The server owns the outcome and all agent data.
+    var pendingAgentChanges: [String: AgentChange]?
     var stateJoined: [String: Bool]?
     var stateAccount: String?
     var stateDevice: String?
@@ -124,6 +129,7 @@ final class LocalStore {
             records = []
 #endif
             settings.applied = 0; settings.stateAccount = nil
+            settings.cleanupGeneration = nil; settings.cleanupProfiles = nil; settings.cleanupMessages = nil
             settings.credentialAccount = UUID().uuidString.lowercased()
         }
         settings.address = address; settings.deviceName = device; try save()
@@ -136,14 +142,89 @@ final class LocalStore {
             let next = records + [frame]
             let redacted = Self.redacting(next, point: frame)
             try rewrite(redacted)
-            settings.applied = seq; try save(); return
+            settings.applied = seq; return
         }
         var data = try JSONSerialization.data(withJSONObject: frame, options: .sortedKeys); data.append(10)
         if !FileManager.default.fileExists(atPath: cacheURL.path) { try Data().write(to: cacheURL) }
         let file = try FileHandle(forWritingTo: cacheURL); defer { try? file.close() }
         try file.seekToEnd(); try file.write(contentsOf: data); try file.synchronize()
-        records.append(frame); settings.applied = seq; try save()
+        // On reopen the cursor is recovered from the durable frames, so a replay page
+        // need not rewrite settings and all its retirement IDs for each row.
+        records.append(frame); settings.applied = seq
     }
+
+    func checkpointReplay() throws { try save() }
+#endif
+
+    static func cleanState(_ entries: [String: StateEntry], profiles: Set<String>, messages: Set<String>) -> [String: StateEntry] {
+        var result = entries.filter { key, _ in
+            let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { return true }
+            let kind = parts[0], target = parts[1]
+            if ["read", "pin", "zone", "hide", "mute", "title"].contains(kind) { return !profiles.contains(target) }
+            if ["thread", "bell"].contains(kind) {
+                return !profiles.contains(String(target.split(separator: "/", maxSplits: 1).first ?? ""))
+            }
+            if ["confirm", "check", "defer", "remind"].contains(kind) {
+                return !messages.contains(String(target.split(separator: ":", maxSplits: 1).first ?? ""))
+            }
+            return true
+        }
+        if var entry = result["layout:home"], let value = entry.v,
+           var home = try? JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any] {
+            let before = home as NSDictionary
+            if let members = home["members"] as? [String] { home["members"] = members.filter { !profiles.contains($0) } }
+            if let recipient = home["recipient"] as? String, profiles.contains(recipient) { home.removeValue(forKey: "recipient") }
+            if before != home as NSDictionary, let data = try? JSONSerialization.data(withJSONObject: home) {
+                entry.v = String(decoding: data, as: UTF8.self)
+                result["layout:home"] = entry
+            }
+        }
+        return result
+    }
+
+    func beginCleanup() throws {
+        let prefix = settings.address + "\n"
+        let accounts = Set([historyIdentity, prefix + settings.credentialAccount]
+                           + (settings.memberStates?.keys.map { prefix + $0 } ?? []))
+        for account in accounts { try HistoryCache.removeAccount(directory: directory, account: account) }
+        for name in ["cache/history-files", "cache/files", "cache/frames.jsonl"] {
+            let cached = directory.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: cached.path) { try FileManager.default.removeItem(at: cached) }
+        }
+        for (folder, marker) in [(directory, ".settings-"), (cacheURL.deletingLastPathComponent(), ".frames-")] {
+            for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+                where file.lastPathComponent.hasPrefix(marker) {
+                try FileManager.default.removeItem(at: file)
+            }
+        }
+#if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
+        records = []
+#endif
+        try update { $0.applied = 0 }
+    }
+
+    func finishCleanup(generation: Int, profiles: Set<String>, messages: Set<String>) throws {
+        let account = settings.stateAccount ?? ""
+        try update {
+            $0.cleanupGeneration = generation
+            $0.cleanupProfiles = profiles
+            $0.cleanupMessages = messages
+            $0.readSeq = $0.readSeq?.filter { key, _ in
+                !profiles.contains(String(key.split(separator: ":", maxSplits: 1).first ?? ""))
+            }
+            $0.pinnedEmployees = $0.pinnedEmployees?.filter { !profiles.contains($0) }
+            $0.hiddenEmployees = $0.hiddenEmployees?.filter { !profiles.contains($0) }
+            $0.mutedEmployees = $0.mutedEmployees?.filter { !profiles.contains($0) }
+            if let document = $0.memberStates?[account] {
+                $0.memberStates?[account]?.items = Self.cleanState(document.items, profiles: profiles, messages: messages)
+            }
+            if let pending = $0.pendingState?[account] {
+                $0.pendingState?[account] = Self.cleanState(pending, profiles: profiles, messages: messages)
+            }
+        }
+    }
+#if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
     private static func redacting(_ rows: [[String: Any]], point: [String: Any]) -> [[String: Any]] {
         let whole=point["type"] as? String == "room_deleted"
         guard let room = (whole ? point["id"]:point["room"]) as? String else {return rows}

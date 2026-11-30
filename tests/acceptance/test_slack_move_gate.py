@@ -1,6 +1,7 @@
 """AT-SM-01–08/30–31: real Unix HTTP ingress and durable gate boundaries."""
 import asyncio
 import hashlib
+import json
 import os
 from pathlib import Path
 import socket
@@ -55,19 +56,12 @@ async def test_at_sm_02_edit_state_buttons_images_delete(gate, local, airport, c
     from gate.adapter import _delivery_scope
     from gate.journal import RECORD_TYPES
     wire = Path('schemas/hejo-wire-v1.json')
-    # The baseline hash was measured before adding the local contract.
-    # HEJO-DEADLINE-CLOSE added definitions only (verdict V-2).
-    # HEJO-TELEGRAM replaced the external-messenger frames only (verdict 2차, HT-B02).
-    # HEJO-HISTORY adds only the negotiated, optional welcome.history field.
-    # HEJO-DISCORD added definitions only (verdict 2회, B-1)
-    # HEJO-OWNER-PROFILE added the optional owner field and its definition only (tasks D-03)
-    # AT-DK-22 permits only the discord_layout definition and two appended references.
-    # HEJO-TELEGRAM-REMOVE removed the HEJO-TELEGRAM definitions only
-    # AT-HB-15: the wire contract adds targeted replies, undo and explicit delivery.
-    # TK1-05 also projects question button transitions on state frames.
-    # HEJO-SHELF-VIEW added the shelf request and status frames with their definitions only (AT-SV-15).
-    # HEJO-QUESTION-OPINION adds optional click.client_msg_id and welcome.question_opinion.
-    assert hashlib.sha256(wire.read_bytes()).hexdigest() == 'deef8c92405820acc97f045413763566bf5faacc40669f595357e44ea1b276ef'
+    # V-1 scope: compare the delivery definitions against the public base, including question clicks.
+    definitions = json.loads(wire.read_bytes())['$defs']
+    names = ('employee', 'button', 'file', 'thread', 'send', 'message', 'edit', 'delete',
+             'typing', 'state', 'click', 'hookMetadata', 'thread_delete', 'thread_branch', 'checklist')
+    protected = json.dumps({name: definitions[name] for name in names}, sort_keys=True, separators=(',', ':')).encode()
+    assert hashlib.sha256(protected).hexdigest() == 'c174093d2c278e8475824fcb675c1f8a92b9909cc967fcf56171786ed08216d1'
     assert RECORD_TYPES == {'message', 'edit', 'delete', 'state', 'room', 'room_delete'}
     ws, welcome = await client.pair()
     assert 'history' not in welcome

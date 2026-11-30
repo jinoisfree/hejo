@@ -67,6 +67,157 @@ async def test_at70_room_lifecycle_broadcast_compatibility_and_seq(gate, client)
 
 
 @pytest.mark.asyncio
+async def test_staged_room_reader_replays_empty_archive_and_refuses_reopen(gate, client):
+    room = {"id": str(uuid.uuid4()), "title": "Fixture", "description": "",
+            "members": ["alpha"], "lead": "alpha", "archived": False, "picture": None}
+    await gate.journal.append(command("room", room=room))
+    archived = {**room, "members": [], "lead": None, "archived": True}
+    await gate.journal.append(command("room", room=archived))
+    await gate.disconnect()
+    assert await gate.connect()
+
+    ws, welcome = await client.pair(features=["rooms", "room_membership"], since=0)
+    assert welcome["rooms"] == [dict(archived, revision=2)]
+    assert welcome["features"] == []
+    replay = (await client.until(ws, "sync_done"))[:-1]
+    assert [(frame["seq"], frame["room"]) for frame in replay] == [(1, room), (2, archived)]
+    await ws.send_json(command("room_archive", id=room["id"], archived=False))
+    assert (await client.read(ws))["code"] == "invalid_room"
+    assert gate.journal.head == 2
+    assert gate.journal.rooms[room["id"]] == archived
+
+
+@pytest.mark.asyncio
+async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_path, monkeypatch):
+    from gate.server import Connection
+
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    features = ["rooms", "room_membership"]
+    ws, welcome = await client.pair(features=features)
+    assert welcome["features"] == []
+    one = command("room_save", title="Fixture", members=["alpha"], lead="alpha")
+    await ws.send_json(one)
+    assert (await client.read(ws))["code"] == "invalid_room"
+    assert gate.journal.head == 0
+    await ws.close()
+
+    gate.config.extra["room_membership_writes"] = True
+    await gate.disconnect()
+    assert await gate.connect()
+    token = welcome["token"]
+    ws, enabled = await client.open(token=token, features=features)
+    assert enabled["features"] == ["room_membership"]
+    other, second_device = await client.pair(features=features)
+    assert second_device["device_id"] != enabled["device_id"]
+    legacy, _ = await client.open(token=token, features=["rooms"])
+    await legacy.send_json(one)
+    assert (await client.read(legacy))["code"] == "update_required"
+    await ws.send_json({**one, "members": [], "lead": None})
+    assert (await client.read(ws))["code"] == "invalid_room"
+
+    waiting, release = asyncio.Event(), asyncio.Event()
+    send = Connection.send
+
+    async def pause_legacy_welcome(conn, frame):
+        if frame["type"] == "welcome" and conn.features == {"rooms"}:
+            waiting.set()
+            await release.wait()
+        await send(conn, frame)
+
+    with monkeypatch.context() as during_welcome:
+        during_welcome.setattr(Connection, "send", pause_legacy_welcome)
+        connecting = asyncio.create_task(client.open(token=token, features=["rooms"]))
+        try:
+            await asyncio.wait_for(waiting.wait(), 5)
+            await ws.send_json(one)
+            upgrade = command("error", code="update_required", ref=None)
+            assert await client.read(legacy) == upgrade
+            pending_legacy, first = await asyncio.wait_for(connecting, 5)
+            assert first == upgrade
+            assert (await legacy.receive(timeout=5)).type.name == "CLOSE"
+            assert (await pending_legacy.receive(timeout=5)).type.name == "CLOSE"
+        finally:
+            release.set()
+            if not connecting.done():
+                connecting.cancel()
+                await asyncio.gather(connecting, return_exceptions=True)
+    created = await client.read(ws)
+    assert await client.read(other) == created
+    room = created['room']['id']
+    thread = str(uuid.uuid4())
+    await client.send(ws, thread=thread, room=room)
+    await client.read(ws)
+    await client.read(other)
+    await wait_for_turns(runner, 1)
+    assert runner.events[-1].source.profile == "alpha"
+
+    file = tmp_path / "example.txt"
+    file.write_bytes(b"fixture attachment")
+    reply = await gate.send_document("room:" + room, str(file), metadata={"hermes_profile": "alpha", "thread_id": thread})
+    assert reply.success
+    shared = (await client.until(ws, "message"))[-1]
+    assert shared == (await client.until(other, "message"))[-1]
+    edit = {**one, "id": room, "expected_revision": created["seq"], "members": ["alpha", "beta"]}
+    await ws.send_json(edit)
+    joined = (await client.until(ws, "room"))[-1]
+    assert joined["room"]["members"] == ["alpha", "beta"]
+    assert (await client.until(other, "room"))[-1] == joined
+    await other.send_json({**edit, "title": "Stale edit"})
+    rejected = await client.until(other, "error")
+    assert [frame["code"] for frame in rejected if frame["type"] == "error"] == ["room_conflict"]
+    assert all("seq" not in frame for frame in rejected)
+
+    await client.send(ws, thread=thread, room=room, text="@beta hello")
+    await client.until(ws, "message")
+    await client.until(other, "message")
+    await wait_for_turns(runner, 2)
+    assert runner.events[-1].source.profile == "beta"
+    await ws.send_json({**edit, "expected_revision": joined["seq"], "members": ["beta"]})
+    reduced = (await client.until(ws, "room"))[-1]
+    assert (await client.until(other, "room"))[-1] == reduced
+    assert reduced["room"]["lead"] == "beta" and not reduced["room"]["archived"]
+    await client.send(ws, room=room, thread=thread, employee="beta", text="@alpha excluded")
+    await client.until(ws, "message")
+    await client.until(other, "message")
+    await wait_for_turns(runner, 3)
+    assert [event.source.profile for event in runner.events] == ["alpha", "beta", "beta"]
+
+    await ws.send_json({**edit, "expected_revision": reduced["seq"], "members": [], "lead": None})
+    archived = (await client.until(ws, "room"))[-1]
+    assert (await client.until(other, "room"))[-1] == archived
+    assert archived["room"]["members"] == [] and archived["room"]["lead"] is None and archived["room"]["archived"]
+    await client.send(ws, room=room, thread=thread, employee="beta")
+    assert (await client.read(ws))["code"] == "room_read_only"
+    assert not (await gate.edit_message("room:" + room, reply.message_id, "late", finalize=True)).success
+    assert gate.journal.head == archived["seq"]
+    page = gate.journal.page(0)
+    await ws.close()
+    await other.close()
+    gate.config.extra["room_membership_writes"] = False
+    await gate.disconnect()
+    assert await gate.connect()
+
+    refused, rejection = await client.open(token=token, features=["rooms"], since=0)
+    assert rejection["code"] == "update_required"
+    assert (await refused.receive(timeout=5)).type.name == "CLOSE"
+    replay, restored = await client.open(token=token, features=features, since=0)
+    assert restored["features"] == []
+    assert restored["rooms"] == [dict(archived["room"], revision=archived["seq"])]
+    assert (await client.until(replay, "sync_done"))[:-1] == page
+    assert next(frame for frame in page if frame.get("msg_id") == reply.message_id and frame["type"] == "message") == shared
+    from aiohttp import ClientSession
+    file_id = shared["files"][0]["file_id"]
+    async with ClientSession(trust_env=False) as session:
+        async with session.get(f"http://127.0.0.1:{gate.server.port}/v1/files/alpha/{file_id}",
+                               headers={"Authorization": f"Bearer {token}"}) as downloaded:
+            assert downloaded.status == 200
+            assert await downloaded.read() == b"fixture attachment"
+    await replay.send_json({**edit, "expected_revision": archived["seq"]})
+    assert (await client.read(replay))["code"] == "room_writes_disabled"
+    assert gate.journal.head == archived["seq"]
+
+
+@pytest.mark.asyncio
 async def test_at70_delete_failure_cleanup_restart_and_late_output(gate,client,tmp_path,caplog):
     ws,welcome=await client.pair(features=['rooms']);room=await create(client,ws);thread=str(uuid.uuid4())
     path=tmp_path/'fake.txt';path.write_text('fake bytes')

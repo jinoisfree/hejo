@@ -128,6 +128,18 @@
     },
     {
       "$ref": "#/$defs/click_ack"
+    },
+    {
+      "$ref": "#/$defs/agent_manage"
+    },
+    {
+      "$ref": "#/$defs/agent_manage_result"
+    },
+    {
+      "$ref": "#/$defs/cleanup_page"
+    },
+    {
+      "$ref": "#/$defs/cleanup_ack"
     }
   ],
   "$defs": {
@@ -329,6 +341,11 @@
             "type": "string"
           },
           "uniqueItems": true
+        },
+        "cleanup_generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -402,15 +419,24 @@
       "type": "object",
       "properties": {
         "name": {
-          "type": ["string", "null"],
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1,
           "maxLength": 20
         },
         "avatar": {
-          "type": ["string", "null"]
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "required": ["name", "avatar"],
+      "required": [
+        "name",
+        "avatar"
+      ],
       "additionalProperties": false
     },
     "welcome": {
@@ -482,6 +508,33 @@
             "through"
           ],
           "additionalProperties": false
+        },
+        "purged_messages": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "purged_profiles": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          }
+        },
+        "features": {
+          "$ref": "#/$defs/hello/properties/features"
+        },
+        "cleanup_paged": {
+          "const": true
+        },
+        "cleanup_generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -1222,6 +1275,12 @@
         },
         {
           "$ref": "#/$defs/redeliver"
+        },
+        {
+          "$ref": "#/$defs/agent_manage"
+        },
+        {
+          "$ref": "#/$defs/cleanup_ack"
         }
       ]
     },
@@ -1295,6 +1354,12 @@
         },
         {
           "$ref": "#/$defs/click_ack"
+        },
+        {
+          "$ref": "#/$defs/agent_manage_result"
+        },
+        {
+          "$ref": "#/$defs/cleanup_page"
         }
       ]
     },
@@ -1451,11 +1516,13 @@
                 "type": "string",
                 "minLength": 1
               },
-              "minItems": 2,
               "uniqueItems": true
             },
             "lead": {
-              "type": "string",
+              "type": [
+                "string",
+                "null"
+              ],
               "minLength": 1
             },
             "picture": {
@@ -1466,6 +1533,10 @@
             },
             "archived": {
               "type": "boolean"
+            },
+            "revision": {
+              "type": "integer",
+              "minimum": 1
             }
           },
           "required": [
@@ -1477,6 +1548,30 @@
             "picture",
             "archived"
           ],
+          "if": {
+            "properties": {
+              "members": {
+                "maxItems": 0
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "lead": {
+                "type": "null"
+              },
+              "archived": {
+                "const": true
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "lead": {
+                "type": "string"
+              }
+            }
+          },
           "additionalProperties": false
         },
         {
@@ -1522,12 +1617,18 @@
             "type": "string",
             "minLength": 1
           },
-          "minItems": 2,
           "uniqueItems": true
         },
         "lead": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "minLength": 1
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
@@ -1553,6 +1654,10 @@
         },
         "archived": {
           "type": "boolean"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
@@ -1574,6 +1679,10 @@
         },
         "id": {
           "$ref": "#/$defs/thread"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [
@@ -2767,6 +2876,379 @@
         "answer_id",
         "undo_seconds",
         "undo_until"
+      ],
+      "additionalProperties": false
+    },
+    "agent_brain": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "effort"
+      ],
+      "additionalProperties": false
+    },
+    "agent_management_document": {
+      "type": "object",
+      "properties": {
+        "can_create": {
+          "type": "boolean"
+        },
+        "agents": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "brain": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/agent_brain"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "brain"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 500,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/agent_brain"
+          }
+        },
+        "can_delete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "can_create",
+        "agents",
+        "models"
+      ],
+      "additionalProperties": false
+    },
+    "agent_manage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "type": {
+              "const": "agent_manage"
+            },
+            "id": {
+              "$ref": "#/$defs/thread"
+            },
+            "action": {
+              "const": "inspect"
+            }
+          },
+          "required": [
+            "v",
+            "type",
+            "id",
+            "action"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "type": {
+              "const": "agent_manage"
+            },
+            "id": {
+              "$ref": "#/$defs/thread"
+            },
+            "action": {
+              "const": "create"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "brain": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/agent_brain"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "v",
+            "type",
+            "id",
+            "action",
+            "name",
+            "brain"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "type": {
+              "const": "agent_manage"
+            },
+            "id": {
+              "$ref": "#/$defs/thread"
+            },
+            "action": {
+              "const": "edit"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "brain": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/agent_brain"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "v",
+            "type",
+            "id",
+            "action",
+            "profile",
+            "revision",
+            "name",
+            "brain"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 1
+            },
+            "type": {
+              "const": "agent_manage"
+            },
+            "id": {
+              "$ref": "#/$defs/thread"
+            },
+            "action": {
+              "const": "delete"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "revision": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "mode": {
+              "enum": [
+                "preserve",
+                "permanent"
+              ]
+            }
+          },
+          "required": [
+            "v",
+            "type",
+            "id",
+            "action",
+            "profile",
+            "revision",
+            "mode"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "properties": {
+        "type": {
+          "const": "agent_manage"
+        }
+      }
+    },
+    "agent_manage_result": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent_manage_result"
+        },
+        "ref": {
+          "$ref": "#/$defs/thread"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "saved",
+            "unsupported",
+            "pending",
+            "conflict",
+            "invalid_brain",
+            "invalid_name",
+            "request_conflict",
+            "failed",
+            "unauthorized",
+            "protected_profile",
+            "removed"
+          ]
+        },
+        "profile": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "document": {
+          "$ref": "#/$defs/agent_management_document"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ref",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "cleanup_page": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "cleanup_page"
+        },
+        "generation": {
+          "$ref": "#/$defs/welcome/properties/cleanup_generation"
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "purged_profiles": {
+          "$ref": "#/$defs/welcome/properties/purged_profiles",
+          "maxItems": 1
+        },
+        "purged_messages": {
+          "$ref": "#/$defs/welcome/properties/purged_messages",
+          "maxItems": 128
+        },
+        "last": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "generation",
+        "page",
+        "purged_profiles",
+        "purged_messages",
+        "last"
+      ],
+      "additionalProperties": false
+    },
+    "cleanup_ack": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "cleanup_ack"
+        },
+        "generation": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "generation"
       ],
       "additionalProperties": false
     }

@@ -21,6 +21,36 @@ READ_PREFIXES = ("read:", "thread:")
 CAPS = {"thread:": 3000, "bell:": 1000, "remind:": 1000, "confirm:": 2000, "check:": 2000}
 # `bell:` is a read position; `remind:` is a due time in unix seconds. Both are bounded decimal strings (or null).
 DECIMAL_PREFIXES = ("bell:", "remind:")
+PROFILE_KEYS = {"read", "pin", "zone", "hide", "mute", "title"}
+THREAD_KEYS = {"thread", "bell"}
+MESSAGE_KEYS = {"confirm", "check", "defer", "remind"}
+
+
+def purge_entries(items, cleanup):
+    profiles, messages = set(cleanup["profiles"]), set(cleanup["messages"])
+    result = {}
+    for key, entry in items.items():
+        kind, _, identifier = key.partition(":")
+        if ((kind in PROFILE_KEYS and identifier in profiles)
+                or (kind in THREAD_KEYS and identifier.split("/", 1)[0] in profiles)
+                or (kind in MESSAGE_KEYS and identifier.split(":", 1)[0] in messages)):
+            continue
+        if key == "layout:home" and entry["v"] is not None:
+            try:
+                layout = json.loads(entry["v"])
+                if isinstance(layout, dict):
+                    before = layout.copy()
+                    if isinstance(layout.get("members"), list):
+                        layout["members"] = [member for member in layout["members"]
+                                             if not isinstance(member, str) or member not in profiles]
+                    if isinstance(layout.get("recipient"), str) and layout["recipient"] in profiles:
+                        layout.pop("recipient")
+                    if layout != before:
+                        entry = {**entry, "v": encoded(layout).decode()}
+            except (TypeError, ValueError):
+                pass
+        result[key] = entry
+    return result
 
 
 def encoded(value):
@@ -102,16 +132,28 @@ class MemberStateStore:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, path)
+            fd = os.open(self.directory, os.O_RDONLY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)
 
-    def patch(self, member, items, *, defer=False):
+    def patch(self, member, items, *, defer=False, generation=0, device=None):
         validate(items, defer=defer)
         ceiling = time.time() + 300
         items = {key: {**entry, "at": min(entry["at"], ceiling)} for key, entry in items.items()}
         with self.locked(member) as path:
             doc = self.read(path)
+            if "pending_cleanup" in doc:
+                raise Rejected("cleanup_required")
+            cleanup = doc.get("cleanup")
+            if cleanup:
+                if generation != cleanup["generation"] or device not in cleanup["devices"]:
+                    raise Rejected("cleanup_required")
+                items = purge_entries(items, cleanup)
             merged = {key: {**entry, "at": min(entry["at"], ceiling)} for key, entry in doc["items"].items()}
             for key, entry in items.items():
                 if wins(key, entry, merged.get(key)):
@@ -135,5 +177,40 @@ class MemberStateStore:
             data = encoded(result)
             if len(data) > MAX_BYTES:
                 raise Rejected("defer_full" if adding_defer else "bad_state")
-            self.write(path, data)
+            self.write(path, encoded({**doc, **result}))
             return result
+
+    def purge(self, member, generation, profile, messages, *, page=0, last=True):
+        with self.locked(member) as path:
+            doc = self.read(path)
+            previous = doc.get("cleanup", {"generation": 0, "profiles": [], "messages": []})
+            if generation == previous["generation"] and profile in previous["profiles"]:
+                return True
+            if generation != previous["generation"] + 1:
+                raise Rejected("cleanup_required")
+            pending = doc.get("pending_cleanup", {"profile": profile, "next": 0, "messages": []})
+            if pending["profile"] != profile or page > pending["next"]:
+                raise Rejected("cleanup_required")
+            if page < pending["next"]:
+                return False
+            if not last:
+                pending["next"] += 1
+                pending["messages"].extend(messages)
+                self.write(path, encoded({**doc, "pending_cleanup": pending}))
+                return False
+            doc.pop("pending_cleanup", None)
+            cleanup = {"generation": generation, "profiles": sorted(set(previous["profiles"]) | {profile}),
+                       "messages": sorted(set(previous["messages"]).union(pending["messages"], messages)), "devices": []}
+            self.write(path, encoded({**doc, "rev": doc["rev"] + 1, "items": purge_entries(doc["items"], cleanup),
+                                      "cleanup": cleanup}))
+            return True
+
+    def acknowledge(self, member, generation, device):
+        with self.locked(member) as path:
+            doc = self.read(path)
+            cleanup = doc.get("cleanup")
+            if "pending_cleanup" in doc or not cleanup or cleanup["generation"] != generation:
+                raise Rejected("cleanup_required")
+            if device not in cleanup["devices"]:
+                cleanup["devices"].append(device)
+                self.write(path, encoded(doc))

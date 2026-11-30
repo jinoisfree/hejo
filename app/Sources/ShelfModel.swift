@@ -74,12 +74,12 @@ struct ShelfSection: Equatable {
 
 @MainActor final class ShelfModel {
     enum State: Equatable { case idle, loading, noConnection, unavailable, failed, outdatedGate, ready }
-    static let intro = "직원은 일이 생기면 가이드북을 펴고, 창고에서 도구를 꺼내 써요."
+    static let intro = "에이전트는 일이 생기면 가이드북을 펴고, 창고에서 도구를 꺼내 써요."
     static let cardNote = "대화에 따라 더 적게 꺼낼 수도 있어요."
     static let notReady = "쉬운 설명 준비 중"
     static let builtinTools = "Hermes 기본 도구"
-    static let origins = ["shelf": "우리 선반", "hermes": "Hermes 기본", "staff": "직원이 만든"]
-    static let missingEmployee = "아직 이 직원의 정보가 없어요."
+    static let origins = ["shelf": "우리 선반", "hermes": "Hermes 기본", "staff": "에이전트가 만든"]
+    static let missingEmployee = "아직 이 에이전트의 정보가 없어요."
 
     private(set) var state = State.idle
     private(set) var document: ShelfDocument?

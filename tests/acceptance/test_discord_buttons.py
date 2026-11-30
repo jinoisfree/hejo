@@ -350,6 +350,6 @@ async def test_at_hb_27b_unknown_delivery(gate, lab, turns):
     press = event(buttons(message)[0].custom_id, message)
     await listener(lab)(press)
     press.followup.send.assert_awaited_once_with(
-        '답은 기록됐지만 직원에게 갔는지 확인하지 못했어요. hejo에서 다시 보내기를 눌러 주세요.', ephemeral=True)
+        '답은 기록됐지만 에이전트에게 갔는지 확인하지 못했어요. hejo에서 다시 보내기를 눌러 주세요.', ephemeral=True)
     assert projected(gate, q)['answer']['delivery'] == 'unknown'
     turns.sink.assert_awaited_once()

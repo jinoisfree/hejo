@@ -40,8 +40,8 @@ func homeRequire<T>(_ value:T?,_ message:String)throws->T {guard let value else{
     try check(model.petMuted==Set(["alpha","beta","gamma"]) && controller.islandInput.muted==Set(["alpha","beta","gamma"]) && model.visibleUnreadTotal==0,"AT80 muted home quiets only included direct rooms without double badge")
     model.configureHome{$0.muted=false};try check(model.petMuted.isEmpty,"AT80 home alerts restore")
     view.chooseHome();let menu=view.homeMenu()
-    try check(menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["고정 방 변경","사진 바꾸기…","기본 받을 직원","알림 끄기"],"AT80 home native menu order")
-    try check(!menu.items.contains{$0.title=="홈에 보일 직원"} && menu.items.first{$0.title=="기본 받을 직원"}?.submenu?.items.count==3,"AT89 all staff with retained default-recipient menu")
+    try check(menu.items.filter{!$0.isSeparatorItem}.map(\.title)==["고정 방 변경","사진 바꾸기…","기본 받을 에이전트","알림 끄기"],"AT80 home native menu order")
+    try check(!menu.items.contains{$0.title=="홈에 보일 에이전트"} && menu.items.first{$0.title=="기본 받을 에이전트"}?.submenu?.items.count==3,"AT89 all agents with retained default-recipient menu")
     let reopened=try ConversationModel(store:LocalStore(directory:home));try reopened.apply(["type":"roster","employees":try JSONSerialization.jsonObject(with:JSONEncoder().encode(model.employees))]);try check(reopened.home.members.map(\.id)==["alpha","beta","gamma"] && reopened.home.defaultRecipient=="beta","AT80 home settings restore through member state")
     if let outputDirectory {
         try FileManager.default.createDirectory(at:outputDirectory,withIntermediateDirectories:true)

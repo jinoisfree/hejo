@@ -34,6 +34,7 @@ class FileStore:
         self.journal = journal
         self.lock = asyncio.Lock()
         self.active_uploads = set()
+        self.agent_blocked = lambda _employee: False
         self.checked(self.root).mkdir(parents=True, exist_ok=True, mode=0o700)
 
     def checked(self, path):
@@ -79,6 +80,8 @@ class FileStore:
             os.close(fd)
 
     async def stage(self, employee, name, chunks):
+        if self.agent_blocked(employee):
+            raise UnknownFile()
         name = safe_name(name)
         file_id = str(uuid.uuid4())
         target = self.pending(employee, file_id)
@@ -105,6 +108,8 @@ class FileStore:
                 os.close(fd)
             self.fsync_dir(working)
             async with self.lock:
+                if self.agent_blocked(employee):
+                    raise UnknownFile()
                 os.replace(working, target)
                 self.fsync_dir(target.parent)
                 return self.describe(target, file_id)
@@ -200,3 +205,26 @@ class FileStore:
                     shutil.rmtree(item)
                 else:
                     item.unlink()
+
+    def agent_cleanup_paths(self, employee, ids):
+        if not EMPLOYEE.fullmatch(employee) or any(not ID.fullmatch(file_id) for file_id in ids):
+            raise UnknownFile()
+        return [self.checked(self.root / ".pending" / employee),
+                *(self.checked(self.root / file_id) for file_id in ids)]
+
+    def check_agent_cleanup(self, employee, ids):
+        for path in self.agent_cleanup_paths(employee, ids):
+            if any(active.is_relative_to(path) for active in self.active_uploads):
+                raise UnknownFile()
+            if path.exists() and not path.is_dir():
+                raise UnknownFile()
+            for base, dirs, files in os.walk(path):
+                for name in dirs + files:
+                    self.checked(Path(base) / name)
+
+    def clean_agent_files(self, employee, ids):
+        self.check_agent_cleanup(employee, ids)
+        for path in self.agent_cleanup_paths(employee, ids):
+            if path.exists():
+                shutil.rmtree(path)
+                self.fsync_dir(path.parent)

@@ -144,10 +144,16 @@ struct StateDocument: Codable, Equatable {
             outbox = Self.merge(seed, outbox)
             outbox = Self.merge(outbox, store.settings.pendingState?[""] ?? [:])
         }
+        let profiles = store.settings.cleanupProfiles ?? []
+        let messages = store.settings.cleanupMessages ?? []
+        outbox = LocalStore.cleanState(outbox, profiles: profiles, messages: messages)
         try store.update {
             $0.stateAccount = name; $0.stateDevice = dev
             if $0.stateJoined == nil { $0.stateJoined = [:] }; $0.stateJoined?[name] = true
             if $0.pendingState == nil { $0.pendingState = [:] }; $0.pendingState?[name] = outbox
+            if let items = $0.memberStates?[name]?.items {
+                $0.memberStates?[name]?.items = LocalStore.cleanState(items, profiles: profiles, messages: messages)
+            }
             $0.pendingState?.removeValue(forKey: "")
             $0.readSeq = nil; $0.pinnedEmployees = nil; $0.mutedEmployees = nil; $0.hiddenEmployees = nil
         }
@@ -156,7 +162,7 @@ struct StateDocument: Codable, Equatable {
     }
     func configure(hub: HubClient, token: String) {
         connect(fetch: { [weak self] in try await hub.state(since: $0, token: token, deferEnabled: self?.deferSupported == true) },
-                push: { [weak self] in try await hub.patch(state: $0, token: token, deferEnabled: self?.deferSupported == true) },
+                push: { [weak self] in try await hub.patch(state: $0, token: token, deferEnabled: self?.deferSupported == true, cleanup: self?.store.settings.cleanupGeneration) },
                 wait: { [weak self] in try await hub.waitState(revision: $0, token: token, deferEnabled: self?.deferSupported == true) },
                 probe: { try await hub.supportsDefer(token: token) })
     }
@@ -241,6 +247,9 @@ struct StateDocument: Codable, Equatable {
             else if !Self.isRead(key),entry.v != items[key]?.v {rejected=true}
         }
         if rejected {needsReconcile=true;onFailure?(true);Task { [weak self] in await self?.sync() }}
+        if let profiles = store.settings.cleanupProfiles, let messages = store.settings.cleanupMessages {
+            edits = LocalStore.cleanState(edits, profiles: profiles, messages: messages)
+        }
         guard !edits.isEmpty else { return }
         let queued = Self.merge(pending, edits)
         try store.update {
@@ -250,12 +259,15 @@ struct StateDocument: Codable, Equatable {
         onChange?(); scheduleSend()
     }
     /// GET gives a complete snapshot on a changed revision, or no items at the same revision.
-    private func accept(_ remote: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:],
+    private func accept(_ response: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:],
                         complete: Bool = false) throws {
+        var remote = response
         let first = !hasFetched;hasFetched=true
-        var remote = remote
         if !deferSupported {
             remote.items.merge(document.items.filter { Self.isDefer($0.key) }) { _, local in local }
+        }
+        if let profiles = store.settings.cleanupProfiles, let messages = store.settings.cleanupMessages {
+            remote.items = LocalStore.cleanState(remote.items, profiles: profiles, messages: messages)
         }
         var queue = pending
         for (key, entry) in sent where queue[key] == entry {

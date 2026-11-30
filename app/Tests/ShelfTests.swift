@@ -119,14 +119,14 @@ private func mark(_ text: String) { FileHandle.standardError.write(Data(("SHELF-
     mark("AT-SV-21")
     // AT-SV-21: intro line, one row per guidebook with plain words, original name, where it comes from.
     let content = window.window.contentView!
-    try check(strings(content).contains("직원은 일이 생기면 가이드북을 펴고, 창고에서 도구를 꺼내 써요."), "AT-SV-21 intro line")
+    try check(strings(content).contains("에이전트는 일이 생기면 가이드북을 펴고, 창고에서 도구를 꺼내 써요."), "AT-SV-21 intro line")
     let picker = allViews(content).compactMap { $0 as? NSPopUpButton }.first
-    try check(picker?.itemTitles == ["모든 직원", "가짜 직원", "다른 직원"], "AT-SV-21 employee choices \(picker?.itemTitles ?? [])")
+    try check(picker?.itemTitles == ["모든 에이전트", "가짜 직원", "다른 직원"], "AT-SV-21 employee choices \(picker?.itemTitles ?? [])")
     let ours = try row(content, titled: "회사 편지 다루기")
     try check(strings(ours) == ["회사 편지 다루기", "우리 선반", "회사 편지를 읽고 답장을 써요.", "언제? 편지를 읽을 때요.", "원래 이름 · book-ours"], "AT-SV-21 plain guidebook row \(strings(ours))")
     try check(strings(try row(content, titled: "표 다루기")).contains("Hermes 기본"), "AT-SV-21 Hermes origin")
     let staff = try row(content, titled: "book-staff")
-    try check(strings(staff) == ["book-staff", "직원이 만든", "쉬운 설명 준비 중", "Original staff words."], "AT-SV-21 not-ready guidebook row keeps the original words \(strings(staff))")
+    try check(strings(staff) == ["book-staff", "에이전트가 만든", "쉬운 설명 준비 중", "Original staff words."], "AT-SV-21 not-ready guidebook row keeps the original words \(strings(staff))")
     window.choose(tab: .tools)
     try check(headings(window.column) == ["달력 칸", "편지 칸", "Hermes 기본 도구"], "AT-SV-21 tools grouped by cell, Hermes tools last \(headings(window.column))")
     try check(strings(try row(window.window.contentView!, titled: "tool-2")).contains("쉬운 설명 준비 중"), "AT-SV-21 not-ready tool")
@@ -148,7 +148,7 @@ private func mark(_ text: String) { FileHandle.standardError.write(Data(("SHELF-
     var cardRequests: [String] = []
     view.onStaffCard = { cardRequests.append($0) }
     let menuItems = view.employeeMenu(row: view.rowIndex(for: "alpha")!).items
-    try check(menuItems.first?.title == "직원 카드", "AT-SV-23 first item")
+    try check(menuItems.first?.title == "에이전트 노트…", "AT-SV-23 first item")
     (menuItems.first as? RoomActionItem)?.trigger()
     try check(cardRequests == ["alpha"], "AT-SV-23 menu opens alpha's card")
     let cards = StaffCards(model: shelf, people: { people })
@@ -169,7 +169,7 @@ private func mark(_ text: String) { FileHandle.standardError.write(Data(("SHELF-
     let stranger = cards.show("gamma")
     try await waitFor(2) { frames.count == 5 }
     try answer(sampleDocument())
-    try check(strings(stranger.window.contentView!) == ["문서에 없는 직원", "아직 이 직원의 정보가 없어요."], "AT-SV-24 unknown employee \(strings(stranger.window.contentView!))")
+    try check(strings(stranger.window.contentView!) == ["문서에 없는 직원", "아직 이 에이전트의 정보가 없어요."], "AT-SV-24 unknown employee \(strings(stranger.window.contentView!))")
 
     mark("AT-SV-25")
     // AT-SV-25: the four states say exactly what the owner should read.

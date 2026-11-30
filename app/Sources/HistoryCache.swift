@@ -27,11 +27,18 @@ final class HistoryCache {
     private static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
+    private static func path(directory support: URL, account: String) -> URL {
+        support.appendingPathComponent("cache/history-v1", isDirectory: true)
+            .appendingPathComponent(digest(account), isDirectory: true)
+    }
+    static func removeAccount(directory support: URL, account: String) throws {
+        let target = path(directory: support, account: account)
+        if FileManager.default.fileExists(atPath: target.path) { try FileManager.default.removeItem(at: target) }
+    }
     init(directory support: URL, account: String, messageLimit: Int = maximumMessages, byteLimit: Int = maximumBytes) throws {
         precondition((1...Self.maximumMessages).contains(messageLimit) && (1...Self.maximumBytes).contains(byteLimit))
         self.messageLimit = messageLimit; self.byteLimit = byteLimit
-        directory = support.appendingPathComponent("cache/history-v1", isDirectory: true)
-            .appendingPathComponent(Self.digest(account), isDirectory: true)
+        directory = Self.path(directory: support, account: account)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
         if let size = try? indexURL.resourceValues(forKeys: [.fileSizeKey]).fileSize,

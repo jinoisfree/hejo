@@ -249,6 +249,10 @@ final class MemoryCredentials: GateCredentialStore {
                     try await memberStateCapture(outputDirectory: URL(fileURLWithPath: args[2]))
                 } else if args.count > 3 && args[1] == "--task17-menu-capture" {
                     try await task17MenuCapture(outputDirectory: URL(fileURLWithPath: args[2]), kind: args[3])
+                } else if args.count > 5 && args[1] == "--agent-deletion" {
+                    try await agentDeletionNetwork(args)
+                } else if args.count > 6 && args[1] == "--agent-management" {
+                    try await agentManagementNetwork(args)
                 } else if args.count > 1 && args[1] == "--pictures" {
                     try await pictureNetwork(args)
                 } else if args.count > 1 && args[1] == "--conversation" {

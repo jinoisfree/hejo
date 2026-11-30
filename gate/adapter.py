@@ -46,6 +46,11 @@ class RoomDeleted(ValueError):
         super().__init__("room_deleted_drop")
 
 
+class RoomReadOnly(ValueError):
+    def __init__(self):
+        super().__init__("room_read_only")
+
+
 class HejoAdapter(RoomCommands, BasePlatformAdapter):
     MAX_MESSAGE_LENGTH = 65536
     splits_long_messages = True
@@ -74,7 +79,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     def employees(self):
         runner = self.gateway_runner
         multiplex = getattr(getattr(runner, "config", None), "multiplex_profiles", True)
-        return roster.employees(multiplex is not False)
+        rows = roster.employees(multiplex is not False)
+        served = getattr(runner, "served_profile_names", None)
+        management = getattr(self.server, "agent_management", None)
+        if callable(served) and management is not None and management.service is not None:
+            live = set(served())
+            rows = [employee for employee in rows if employee["id"] in live]
+        cleanup = getattr(self.server, "agent_deletion", None)
+        return [employee for employee in rows if not cleanup.blocked(employee["id"])] if cleanup else rows
 
     def owner_label(self, default):
         return owner.read(self.server.home)["name"] or default
@@ -134,17 +146,19 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         try:
             self.journal.open()
             self.files = FileStore(get_hermes_home(), self.journal)
-            self.files.cleanup()
             self.auth = AuthStore(get_hermes_home())
             from .discord import Discord
             self.discord = Discord(self, get_hermes_home())
             self.server = GateServer(self)
+            self.files.agent_blocked = self.server.agent_deletion.blocked
+            self.server.agent_deletion.recover()
             await self._finish_thread_deletions()
             self.cleanup_rooms()
             await self.server.start(self.config.extra.get("listen", ["127.0.0.1"]),
                                     self.config.extra.get("port", 47820))
             self.auth.local_code(self.server.port)
             self.hub = HubLink(get_hermes_home())
+            self.server.tasks.add(asyncio.create_task(self.server.agent_deletion.recover_pending()))
             if self.hub.enabled:
                 self._register_task = asyncio.ensure_future(self._register())
         except (OSError, ValueError, HejoJournalError):
@@ -212,9 +226,19 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         async with self._publish_lock:
             key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
                    if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
+            cleanup = getattr(self.server, "agent_deletion", None)
+            if cleanup and (cleanup.history_locked or cleanup.blocked(frame.get("employee"))
+                            or key and cleanup.blocked(key[0])):
+                raise HejoJournalError("agent_retired")
             if key and key[0] in self.journal.deleted_rooms:
                 log.warning("room_deleted_drop")
                 raise RoomDeleted()
+            room = self.journal.rooms.get(key[0]) if key else None
+            if room is not None:
+                if not room['members']:
+                    raise RoomReadOnly()
+                if frame['type'] == 'message' and frame['employee'] not in room['members']:
+                    raise ValueError('room_member_required')
             if frame["type"] != "delete" and key in self.journal.deleted_threads:
                 log.warning("thread_deleted_drop")
                 raise ThreadDeleted()
@@ -268,6 +292,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if key[0] in self.journal.deleted_rooms:
                 await self.server.error("room_deleted", frame.get("id"), conn)
                 return
+            cleanup = getattr(self.server, "agent_deletion", None)
+            if cleanup and (cleanup.history_locked or cleanup.blocked(key[0])):
+                await self.server.error("agent_retired", frame.get("id"), conn)
+                return
+            if key[0] in self.journal.rooms and not self.journal.rooms[key[0]]['members']:
+                await self.server.error("room_read_only", frame.get("id"), conn)
+                return
             if key not in self.journal.deleted_threads:
                 first = next((row for row in self.journal.records if row["type"] == "message"
                               and self.journal.message_threads.get(row["msg_id"]) == key), None)
@@ -296,6 +327,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         async with self._publish_lock:
             if room in self.journal.deleted_rooms:
                 await self.server.error("room_deleted", frame.get("id"), conn)
+                return
+            cleanup = getattr(self.server, "agent_deletion", None)
+            if cleanup and (cleanup.history_locked or cleanup.blocked(room)):
+                await self.server.error("agent_retired", frame.get("id"), conn)
+                return
+            if room in self.journal.rooms and not self.journal.rooms[room]['members']:
+                await self.server.error("room_read_only", frame.get("id"), conn)
                 return
             if self.journal.deleted(room, thread):
                 await self.server.error("thread_deleted", frame.get("id"), conn)
@@ -581,7 +619,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             await asyncio.sleep(0.5)
             async with self._edit_lock:
                 await self._flush_edit(msg_id)
-        except (ThreadDeleted, RoomDeleted):
+        except (ThreadDeleted, RoomDeleted, RoomReadOnly):
             pass
         except ValueError:
             log.warning("stream_edit_too_large")
@@ -701,7 +739,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             raise ValueError("message_not_found")
         try:
             await self._record({"type": "state", "msg_id": msg_id, "reply_state": state, **({"room":message["room"]} if message.get("room") else {})})
-        except (ThreadDeleted, RoomDeleted):
+        except (ThreadDeleted, RoomDeleted, RoomReadOnly):
             pass
 
     def register_click_handler(self, kind, handler):
@@ -797,7 +835,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             await self.server.error(str(exc), request.get("id"), conn)
         except HejoJournalError:
             await self.server.error("journal_write_failed", request.get("id"), conn)
-        except (ThreadDeleted, RoomDeleted):
+        except (ThreadDeleted, RoomDeleted, RoomReadOnly):
             await self.server.error("button_expired", request.get("id"), conn)
         except Exception as exc:
             log.warning("reply_dispatch_failed type=%s", type(exc).__name__)
@@ -1036,6 +1074,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 error = "room_deleted"
             elif room_id and not room:
                 error = "room_not_found"
+            elif room and not room['members']:
+                error = "room_read_only"
             elif room and employee not in room['members']:
                 error = "room_member_required"
             elif employee not in known:
@@ -1092,6 +1132,11 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         source_name = {"user_name": name} if name is not None else {}
 
         async def deliver(target):
+            cleanup = getattr(self.server, "agent_deletion", None)
+            if cleanup and cleanup.blocked(target):
+                return
+            if room and target not in self.journal.rooms.get(room_id, {}).get('members', ()):
+                return
             source = self.build_source(chat_id="room:"+room_id if room else employee, chat_type="dm",
                                        user_id="owner", thread_id=thread, message_id=msg_id,
                                        scope_id=self.project_scope(), **source_name)
@@ -1132,6 +1177,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             log.warning("room_deleted_drop")
             return
         employee = self._sending_employee(chat_id, metadata)
+        room = self.journal.rooms.get(chat_id[5:]) if chat_id.startswith("room:") else None
+        if room is not None and not room['members']:
+            return
         thread = metadata.get("thread_id")
         if thread:
             self._typing_threads.setdefault(chat_id, set()).add((employee, thread))
@@ -1164,7 +1212,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         for employee, thread in sorted(stopping):
             try:
                 await self._finish_streams(chat_id, employee, thread)
-            except (ThreadDeleted, RoomDeleted):
+            except (ThreadDeleted, RoomDeleted, RoomReadOnly):
                 continue
             async with self._publish_lock:
                 room = chat_id[5:] if chat_id.startswith("room:") else None

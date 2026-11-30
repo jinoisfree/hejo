@@ -12,6 +12,8 @@ from aiohttp import web, WSMsgType
 from jsonschema import Draft202012Validator
 from . import owner, reply_rules
 from .auth import AuthRejected
+from .agent_management import AgentManagement, FEATURE as AGENT_MANAGEMENT
+from .agent_deletion import AgentDeletion, FEATURE as AGENT_CLEANUP, PAGES_FEATURE as AGENT_CLEANUP_PAGES
 from .connection_manager import Connections
 from .connections import ConnectionFailure
 from .deadlines import Deadlines
@@ -22,6 +24,7 @@ from .journal import HejoJournalError
 from .history import HistorySession, HistoryError, encoded, PAGE_BYTES
 from .history_queries import HistoryQueries, stamp
 from .history_search import available as history_search_available
+from .rooms import ROOM_MEMBERSHIP
 from hermes_constants import get_hermes_home
 
 SEND_TIMEOUT = 5.0
@@ -33,6 +36,7 @@ HISTORY_SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "schemas" 
 HISTORY_VALIDATORS = {kind: Draft202012Validator({**HISTORY_SCHEMA, "oneOf": [{"$ref": "#/$defs/" + kind}]})
                       for kind in ("context", "query", "content")}
 CLIENT_VALIDATOR = Draft202012Validator({**SCHEMA, "oneOf": [{"$ref": "#/$defs/clientFrame"}]})
+AGENT_DOCUMENT = Draft202012Validator({**SCHEMA, "oneOf": [{"$ref": "#/$defs/agent_management_document"}]})
 NETWORKS = tuple(ipaddress.ip_network(net) for net in
                  ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"))
 
@@ -76,6 +80,7 @@ class Connection:
     features: set = field(default_factory=set)
 
     history: object = None
+    pending_roster: dict | None = None
 
     @property
     def defer_ready(self):
@@ -133,6 +138,8 @@ class GateServer:
     def __init__(self, adapter):
         self.adapter = adapter
         self.connections = set()
+        self.welcoming = set()
+        self.room_membership_writes = adapter.config.extra.get('room_membership_writes') is True
         self.runner = None
         self.sites = []
         self.tasks = set()
@@ -142,6 +149,8 @@ class GateServer:
         self.deadlines = Deadlines(self.home)
         self.shelf = Shelf(self.home)
         self.admin_connections = Connections(self.home, adapter.employees, project=adapter)
+        self.agent_management = AgentManagement(self.home, adapter.employees, AGENT_DOCUMENT)
+        self.agent_deletion = AgentDeletion(self.home, self)
         runner = getattr(adapter, "_message_handler", None)
         runner = getattr(runner, "__self__", None)
         self.pictures = Pictures(self.home, getattr(getattr(runner, "config", None), "multiplex_profiles", True))
@@ -189,7 +198,7 @@ class GateServer:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
         self.tasks.clear()
-        await asyncio.gather(*(c.close() for c in tuple(self.connections)))
+        await asyncio.gather(*(c.close() for c in self.connections | self.welcoming))
         if self.runner:
             await self.runner.cleanup()
             self.runner = None
@@ -220,6 +229,8 @@ class GateServer:
             log.warning('deadline_close_failed reason=connection_closed')
 
     async def http_auth(self, request):
+        if self.agent_deletion.history_locked:
+            raise web.HTTPServiceUnavailable()
         if not allowed_address(request.remote):
             raise web.HTTPForbidden()
         authorization = request.headers.get("Authorization", "")
@@ -260,7 +271,7 @@ class GateServer:
             except (ValueError, UnicodeError, RecursionError):
                 raise HistoryError('invalid_query') from None
             ref = document.get('request')
-            conn = next((c for c in self.connections if c.history is not None
+            conn = next((c for c in self.connections if c not in self.welcoming and c.history is not None
                          and c.history.token == document['session'] and not c.ws.closed), None)
             if conn is None:
                 raise HistoryError('session_expired', 409)
@@ -268,6 +279,8 @@ class GateServer:
                 raise HistoryError('auth', 403)
             session = conn.history
             rooms = {e['id'] for e in self.adapter.employees()} | set(self.adapter.journal.rooms)
+            rooms.update(r["profile"] for r in self.agent_deletion.receipts.values()
+                         if r["mode"] == "preserve" and r["phase"] == "done")
             if kind == 'context':
                 if document.get('deferReady') and reply_rules.HISTORY_DEFER not in conn.features:
                     raise HistoryError('invalid_query')
@@ -281,7 +294,7 @@ class GateServer:
                 if len(document.get('query', '').encode()) > HISTORY_SCHEMA['x-limits']['query_text_bytes']:
                     raise HistoryError('too_large', 413)
                 result = await self.history_query(session, context, document, rooms)
-            if conn not in self.connections or conn.ws.closed:
+            if conn not in self.connections or conn.history is not session or conn.ws.closed:
                 raise HistoryError('session_expired', 409)
             if kind == 'query':
                 session.context(document['context'])
@@ -506,6 +519,8 @@ class GateServer:
                 room = self.adapter.journal.rooms.get(identifier)
                 if room is None:
                     raise web.HTTPNotFound()
+                if not room['members'] or (len(room['members']) == 1 and not self.room_membership_writes):
+                    raise web.HTTPConflict(text='room_read_only')
                 path = self.pictures.path("room", identifier)
                 before = path.read_bytes() if path.is_file() else None
                 response = await self._picture(request)
@@ -552,7 +567,7 @@ class GateServer:
             result = {"ok": True, "picture": picture}
             if kind in {"employee", "owner"}:
                 profile = owner.profile(self.home)
-                await self.broadcast(self.roster_frame("owner" if kind == "owner" else "picture", profile))
+                await self.publish_roster("owner" if kind == "owner" else "picture")
                 if kind == "owner":
                     result["owner"] = profile
             return web.json_response(result)
@@ -603,6 +618,82 @@ class GateServer:
         else:
             await self.broadcast(frame)
 
+    async def publish_roster(self, ref):
+        await self.broadcast(self.roster_frame(ref, owner.profile(self.home)))
+        if self.adapter.discord:
+            self.adapter.discord.request_sync()
+
+    async def manage_agent(self, conn, credential, frame):
+        result = {"status": "unsupported"}
+        generation = self.agent_deletion.generation
+        runner = self.adapter.gateway_runner
+        tracks_live = runner is None or callable(getattr(runner, "served_profile_names", None))
+        if AGENT_MANAGEMENT in conn.features and tracks_live:
+            try:
+                if frame["action"] != "inspect":
+                    device, _ = await self.authenticate(credential, fresh=True)
+                    if device != conn.device_id:
+                        raise AuthRejected("revoked")
+                if frame["action"] == "delete":
+                    result = await self.agent_deletion.run(conn, frame)
+                else:
+                    if frame["action"] == "inspect":
+                        result = await self.agent_management.perform(conn.device_id, frame)
+                    else:
+                        async with self.agent_deletion.lock:
+                            if self.agent_deletion.history_locked or self.agent_deletion.blocked(frame.get("profile")):
+                                result = {"status": "conflict"}
+                            else:
+                                result = await self.agent_management.perform(conn.device_id, frame)
+                if result["status"] == "ready" and AGENT_CLEANUP in conn.features and self.agent_deletion.supported():
+                    result["document"]["can_delete"] = True
+            except AuthRejected:
+                result = {"status": "unauthorized"}
+        if result["status"] in {"saved", "removed"}:
+            await self.publish_roster(frame["id"])
+        reply = {"v": 1, "type": "agent_manage_result", "ref": frame["id"], **result}
+        if len(json.dumps(reply)) > LIMITS["frame_bytes"]:
+            reply = {"v": 1, "type": "agent_manage_result", "ref": frame["id"], "status": "failed"}
+        await conn.send(reply)
+        if generation != self.agent_deletion.generation:
+            await conn.close(code=1012)
+
+    async def close_cleanup_peers(self, except_conn):
+        peers = (self.connections | self.welcoming) - {except_conn}
+        if except_conn is not None:
+            # Invalidate the requesting socket's HTTP session before rewriting the index.
+            # Its websocket stays open only for the result of the delete command.
+            except_conn.history = None
+        self.connections.difference_update(peers)
+        self.welcoming.difference_update(peers)
+        async def close(conn):
+            if AGENT_CLEANUP not in conn.features:
+                try:
+                    await asyncio.wait_for(self.error("update_required", conn=conn), 1)
+                except TimeoutError:
+                    pass
+            await conn.close(code=1012)
+        await asyncio.gather(*(close(conn) for conn in peers))
+
+    @staticmethod
+    def room_membership_peer(conn):
+        return {'rooms', ROOM_MEMBERSHIP} <= conn.features
+
+    async def close_legacy_room_peers(self):
+        # Called in the publication lane before committing a compact room.
+        legacy = {conn for conn in self.connections | self.welcoming if not self.room_membership_peer(conn)}
+        self.connections.difference_update(legacy)
+        self.welcoming.difference_update(legacy)
+
+        async def close(conn):
+            try:
+                await asyncio.wait_for(self.error('update_required', conn=conn), 1)
+            except TimeoutError:
+                pass
+            await conn.close(code=1008)
+
+        await asyncio.gather(*(close(conn) for conn in legacy))
+
     async def broadcast(self, frame):
         # All queue transitions are synchronous on the server loop. Socket backpressure
         # belongs to each connection, outside the journal's publication lane.
@@ -610,6 +701,10 @@ class GateServer:
             if conn.history is not None and frame.get('seq', conn.history.through + 1) <= conn.history.through:
                 continue
             if "seq" not in frame:
+                if conn in self.welcoming:
+                    if frame["type"] == "roster":
+                        conn.pending_roster = frame
+                    continue
                 if not self.adapter.journal.room_id(frame) or "rooms" in conn.features:
                     conn.enqueue(frame)
             elif conn.replaying:
@@ -645,6 +740,8 @@ class GateServer:
         conn.replaying = True; conn.overflow = False; conn.queue.clear()
         page = self.adapter.journal.page(since, LIMITS["sync_page"])
         for frame in page:
+            if self.agent_deletion.history_locked or conn not in self.connections:
+                return
             await conn.send(self.project(frame, conn))
         through = page[-1]["seq"] if page else since
         head = self.adapter.journal.head
@@ -719,6 +816,13 @@ class GateServer:
                 code = str(exc) if isinstance(exc, ValueError) else "hello_timeout"
                 await ws.send_json({"v": 1, "type": "error", "code": code, "ref": None})
                 return ws
+            features = set(hello.get('features', []))
+            if self.agent_deletion.generation and AGENT_CLEANUP not in features:
+                await ws.send_json({"v": 1, "type": "error", "code": "update_required", "ref": None})
+                return ws
+            if self.adapter.journal.has_compact_rooms and not {'rooms', ROOM_MEMBERSHIP} <= features:
+                await ws.send_json({"v": 1, "type": "error", "code": "update_required", "ref": None})
+                return ws
             paired = "token" not in hello
             peer = self.peer(request)
             auth, name, hub_token = self.adapter.auth, hello["device_name"], None
@@ -743,35 +847,94 @@ class GateServer:
                 await ws.send_json({"v": 1, "type": "pair_rejected" if paired else "auth_rejected",
                                     "reason": exc.reason})
                 return ws
-            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=set(hello.get("features", [])))
-            welcome = {"v": 1, "type": "welcome", "device_id": device_id,
-                       "gate_version": "1.0.0", "employees": self.adapter.employees(),
-                       "head_seq": self.adapter.journal.head, "owner": owner.profile(self.home)}
-            if "question_opinion" in conn.features:
-                welcome["question_opinion"] = True
-            if "rooms" in conn.features:
-                welcome["rooms"] = list(self.adapter.journal.rooms.values())
-            if paired:
-                welcome["token"] = token
-            if "history-v1" in conn.features:
-                conn.history = HistorySession(self.adapter.journal.history)
-                welcome['history'] = {'version': 1, 'session': conn.history.token,
-                                      'through': conn.history.through}
-                # No await between H, welcome enqueue and publication enrollment.
-                sent = conn.enqueue(welcome)
+            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=features)
+            previous_cleanup = hello.get("cleanup_generation", 0)
+            async with self.adapter._publish_lock:
+                journal = self.adapter.journal
+                room_peer = self.room_membership_peer(conn)
+                welcome = None
+                cleanup = self.agent_deletion.generation
+                if self.agent_deletion.history_locked:
+                    await self.error("cleanup_pending", conn=conn)
+                    return ws
+                if (room_peer or not journal.has_compact_rooms) and (not cleanup or AGENT_CLEANUP in features):
+                    welcome = {"v": 1, "type": "welcome", "device_id": device_id,
+                               "gate_version": "1.0.0", "employees": self.adapter.employees(),
+                               "head_seq": journal.head, "owner": owner.profile(self.home)}
+                    if "question_opinion" in features:
+                        welcome["question_opinion"] = True
+                    if 'rooms' in features:
+                        welcome['rooms'] = [
+                            dict(room, revision=journal.room_revisions[room['id']]) if room_peer else room
+                            for room in journal.rooms.values()
+                        ]
+                    if room_peer or AGENT_MANAGEMENT in features:
+                        welcome['features'] = [ROOM_MEMBERSHIP] if room_peer and self.room_membership_writes else []
+                        if AGENT_MANAGEMENT in features:
+                            welcome['features'].append(AGENT_MANAGEMENT)
+                    if paired:
+                        welcome['token'] = token
+                    if AGENT_CLEANUP in features and cleanup:
+                        welcome["cleanup_generation"] = cleanup
+                        if previous_cleanup < cleanup:
+                            if AGENT_CLEANUP_PAGES in features:
+                                welcome["cleanup_paged"] = True
+                            else:
+                                purged = self.agent_deletion.purged()
+                                welcome["purged_profiles"] = sorted({row["profile"] for row in purged})
+                                welcome["purged_messages"] = sorted({msg for row in purged for msg in row["messages"]})
+                                if len(json.dumps(welcome).encode()) > LIMITS["frame_bytes"]:
+                                    welcome = None
+                    if welcome is not None:
+                        # Pin the initial head and enroll before any await. Live rows are
+                        # buffered until the cleanup stream has crossed the socket.
+                        self.welcoming.add(conn)
+                        if "history-v1" in features:
+                            conn.history = HistorySession(journal.history)
+                            welcome["history"] = {"version": 1, "session": conn.history.token,
+                                                  "through": conn.history.through}
+                            self.connections.add(conn)
+            if welcome is None:
+                await self.error('update_required', conn=conn)
+                return ws
+            await conn.send(welcome)
+            if welcome.get("cleanup_paged"):
+                index = 0
+                for index, (profiles, messages) in enumerate(self.agent_deletion.pages(previous_cleanup, cleanup), 1):
+                    if ws.closed or conn not in self.welcoming:
+                        return ws
+                    await conn.send({"v": 1, "type": "cleanup_page", "generation": cleanup, "page": index - 1,
+                                     "purged_profiles": profiles, "purged_messages": messages, "last": False})
+                if not ws.closed and conn in self.welcoming:
+                    await conn.send({"v": 1, "type": "cleanup_page", "generation": cleanup, "page": index,
+                                     "purged_profiles": [], "purged_messages": [], "last": True})
+            if ws.closed or conn not in self.welcoming:
+                return ws
+            self.welcoming.discard(conn)
+            if conn.history is not None:
+                if conn.overflow:
+                    await conn.close(code=1012)
+                    return ws
+                # Enrollment, draining and live publication share the same event loop.
+                pending = []
+                if conn.pending_roster is not None:
+                    pending.append(conn.enqueue(conn.pending_roster))
+                    conn.pending_roster = None
+                pending.extend(conn.enqueue(self.project(row, conn)) for row in conn.queue)
+                conn.queue.clear()
                 conn.replaying = False
-                self.connections.add(conn)
-                await sent
+                await asyncio.gather(*pending)
             else:
-                await conn.send(welcome)
                 since = hello.get("since", welcome["head_seq"])
+                if cleanup and previous_cleanup != cleanup:
+                    since = 0
                 if since > welcome["head_seq"]:
                     await self.error("invalid_since", hello.get("id"), conn)
                     return ws
                 self.connections.add(conn)
                 await self.sync(conn, since, hello.get("id", "hello"))
             async for message in ws:
-                if message.type in {WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR}:
+                if conn not in self.connections or message.type in {WSMsgType.CLOSE, WSMsgType.CLOSED, WSMsgType.ERROR}:
                     break
                 try:
                     frame = self.parse(message)
@@ -779,10 +942,21 @@ class GateServer:
                     await self.error(str(exc), getattr(exc, "ref", None), conn)
                     continue
                 try:
+                    if self.agent_deletion.history_locked and frame["type"] != "agent_manage":
+                        await self.error("cleanup_pending", frame.get("id"), conn)
+                        continue
                     if frame["type"] in {"discord", "discord_pair", "discord_unpair", "discord_save", "discord_layout"}:
                         await self.adapter.discord.command(frame, conn)
                     elif frame["type"] == "roster":
                         await conn.send(self.roster_frame(frame["id"], owner.profile(self.home)))
+                    elif frame["type"] == "agent_manage":
+                        await self.manage_agent(conn, token if paired else hello["token"], frame)
+                    elif frame["type"] == "cleanup_ack":
+                        generation = frame["generation"]
+                        if (AGENT_CLEANUP in conn.features and not conn.replaying and generation
+                                and generation == cleanup == self.agent_deletion.generation and conn.hub_token):
+                            if not await self.adapter.hub.ack_cleanup(generation, conn.device_id):
+                                await conn.close(code=1012)
                     elif frame['type'] == 'deadlines':
                         waiter = asyncio.create_task(self.send_deadlines(conn, frame['id']))
                         conn.command_waiters.add(waiter)
@@ -842,6 +1016,7 @@ class GateServer:
                     await self.error("dispatch_failed", frame.get("id"), conn)
         finally:
             if conn:
+                self.welcoming.discard(conn)
                 self.connections.discard(conn)
                 self.admin_connections.disconnected(conn.device_id)
                 for waiter in tuple(conn.command_waiters):

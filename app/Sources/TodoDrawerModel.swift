@@ -40,7 +40,7 @@ import Foundation
         var total: Int { counts[.all] ?? 0 }
         var empty: Bool { urgent.isEmpty && rest.isEmpty }
         var warning: String? {
-            if gateStatus == .updateRequired { return gateStatus.text }
+            if gateStatus == .updateRequired || gateStatus == .appUpdateRequired { return gateStatus.text }
             return failed ? "마감을 읽지 못했어요. 잠시 뒤 다시 볼게요." : nil
         }
         var closeWarning: String? { closeFailed ? "마감을 닫지 못했어요. 다시 해 주세요." : nil }

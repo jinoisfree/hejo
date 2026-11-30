@@ -166,11 +166,11 @@ import AppKit
         let urgent = input.tasks.first { $0.state == .waiting || ($0.state == .failed && now.timeIntervalSince($0.updatedAt) < 60) }
         if input.paused {notice=Notice(kind:.idle,headline:"쉬고 있어요",detail:"메뉴에서 다시 시작할 수 있어요",key:nil)}
         else if let question=liveQuestions.first(where:{!openedQuestions.contains($0.id)}) {
-            notice=Notice(kind:.approval,headline:(input.names[question.speaker] ?? "직원")+" · 답변이 필요해요",detail:Self.preview(question.text).isEmpty ? "확인할 요청이 있어요 · 눌러서 스레드 보기":Self.preview(question.text),key:question.key,sender:input.names[question.speaker] ?? "직원",id:question.id)
+            notice=Notice(kind:.approval,headline:(input.names[question.speaker] ?? "에이전트")+" · 답변이 필요해요",detail:Self.preview(question.text).isEmpty ? "확인할 요청이 있어요 · 눌러서 스레드 보기":Self.preview(question.text),key:question.key,sender:input.names[question.speaker] ?? "에이전트",id:question.id)
         } else if let installedNotice { notice = installedNotice }
         else if let urgent { notice = task(urgent, tasks:input.tasks, urgent:true, now:now) }
         else if let key=input.typing.filter({$0.value>now && !input.muted.contains($0.key.employee)}).keys.sorted(by:{$0.readKey<$1.readKey}).first {
-            let names=input.typing.filter{$0.value>now && !input.muted.contains($0.key.employee)}.keys.sorted{$0.readKey<$1.readKey}.map{input.names[$0.employee] ?? "직원"}
+            let names=input.typing.filter{$0.value>now && !input.muted.contains($0.key.employee)}.keys.sorted{$0.readKey<$1.readKey}.map{input.names[$0.employee] ?? "에이전트"}
             notice=Notice(kind:.writing,headline:"답변을 생각하고 있어요",detail:Array(NSOrderedSet(array:names)) .compactMap{$0 as? String}.joined(separator:", ")+" 작성 중…",key:key)
         } else if let current {notice=current}
         else if let item = input.tasks.first(where:{$0.id == input.selectedTask}) ?? input.tasks.first(where:{$0.id == input.screenFocus?.taskID && $0.state == .running}) ?? input.tasks.first(where:{$0.state == .running || ($0.state == .responded && now.timeIntervalSince($0.updatedAt) < 20)}) {
@@ -189,7 +189,7 @@ import AppKit
         return Notice(kind:state == .waiting ? .approval:state == .failed ? .failure:state == .running ? .writing:.idle,headline:headline,detail:detail,key:nil,id:"task:\(item.id):\(item.state)",workState:state)
     }
     private func reply(_ message:ConversationMessage,names:[String:String],now:Date,reminder:Bool)->Notice {
-        let name=names[message.speaker] ?? "직원"
+        let name=names[message.speaker] ?? "에이전트"
         return Notice(kind:.reply,headline:name+" · "+(reminder ? "다시 알림":"새 메시지"),detail:Self.preview(message.text),key:message.key,sender:name,id:message.id,body:message.text,until:now.addingTimeInterval(Self.alertStay),date:ThreadTools.date(message.timestamp))
     }
     @discardableResult func remindLater(now:Date)->Bool {

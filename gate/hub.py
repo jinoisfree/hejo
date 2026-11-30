@@ -60,6 +60,29 @@ class HubLink:
         status, _ = await self.call("/v1/gate/register", {"port": port})
         return status == 200
 
+    async def cleanup(self, **fields):
+        try:
+            status, body = await self.call("/v1/gate/cleanup", fields)
+            return status == 200 and isinstance(body, dict) and body.get("ok") is True
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return False
+
+    async def cleanup_available(self):
+        return await self.cleanup(action="check_pages")
+
+    async def purge_state(self, generation, profile, messages):
+        from .agent_deletion import PAGE_SIZE
+
+        for offset in range(0, max(1, len(messages)), PAGE_SIZE):
+            if not await self.cleanup(action="purge_page", generation=generation, profile=profile,
+                                      page=offset // PAGE_SIZE, last=offset + PAGE_SIZE >= len(messages),
+                                      messages=messages[offset:offset + PAGE_SIZE]):
+                return False
+        return True
+
+    async def ack_cleanup(self, generation, device):
+        return await self.cleanup(action="ack", generation=generation, device=device)
+
     async def reset(self, password, device_name):
         try:
             status, body = await self.call("/v1/gate/reset", {"password": password, "device_name": device_name})

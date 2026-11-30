@@ -29,6 +29,33 @@ async def test_schema_contract(airport):
     assert not validator.is_valid({**state, "reply_state": "invalid"})
 
 
+async def test_room_reader_accepts_staged_room_states():
+    """Welcome, journal and request use the negotiated room wire shapes."""
+    from jsonschema import Draft202012Validator
+    from gate.server import CLIENT_VALIDATOR, SCHEMA
+
+    validator = Draft202012Validator(SCHEMA)
+    room = {"id": str(uuid.uuid4()), "title": "Fixture", "description": "",
+            "members": ["alpha", "beta"], "lead": "alpha", "archived": False, "picture": None}
+    welcome = {"v": 1, "type": "welcome", "device_id": "fixture", "gate_version": "test",
+               "employees": [], "head_seq": 1}
+    record = {"v": 1, "type": "room", "seq": 1}
+    single = {**room, "members": ["alpha"]}
+    empty = {**room, "members": [], "lead": None, "archived": True}
+    for data in (room, single, empty):
+        assert validator.is_valid({**welcome, "rooms": [data]})
+        assert validator.is_valid({**record, "room": data})
+    for invalid in ({**empty, "archived": False}, {**empty, "lead": "alpha"},
+                    {**single, "lead": None}, {**room, "members": ["alpha", "alpha"]}):
+        assert not validator.is_valid({**welcome, "rooms": [invalid]})
+        assert not validator.is_valid({**record, "room": invalid})
+    request = {"v": 1, "type": "room_save", "title": room["title"], "lead": "alpha"}
+    assert CLIENT_VALIDATOR.is_valid({**request, "members": room["members"]})
+    assert CLIENT_VALIDATOR.is_valid({**request, "members": single["members"]})
+    assert CLIENT_VALIDATOR.is_valid({**request, "members": [], "lead": None})
+    assert not CLIENT_VALIDATOR.is_valid({**request, "members": ["alpha"], "expected_revision": 0})
+
+
 async def test_port_collision(registered, gate, airport, monkeypatch):
     """Port contention is fatal and releases the journal lock for the next start."""
     from gate.adapter import HejoAdapter

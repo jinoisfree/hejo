@@ -20,7 +20,8 @@ async def main():
         from gate.adapter import HejoAdapter
         from gateway.config import PlatformConfig,GatewayConfig
         from gateway.authz_mixin import GatewayAuthorizationMixin
-        gate=HejoAdapter(PlatformConfig(enabled=True,extra={'listen':['127.0.0.1'],'port':0}))
+        membership = '--membership' in sys.argv
+        gate=HejoAdapter(PlatformConfig(enabled=True,extra={'listen':['127.0.0.1'],'port':0,'room_membership_writes':membership}))
         gate.employees=lambda:[dict(id=i,name='직원 '+n,aliases=[alias],avatar=None) for i,n,alias in [('alpha','A','first'),('beta','B','second'),('default','C','outside')]]
         seen=[]
         class Runner(GatewayAuthorizationMixin):
@@ -34,11 +35,21 @@ async def main():
         gate.set_message_handler(Runner().handle);assert await gate.connect()
         try:
             app_home=str(Path(directory)/'app')
-            process=await asyncio.create_subprocess_exec(str(Path(sys.argv[1]).resolve()),'--rooms-network',app_home,f'127.0.0.1:{gate.server.port}',gate.auth.pair_code())
+            flags = ['--membership'] if membership else []
+            process=await asyncio.create_subprocess_exec(str(Path(sys.argv[1]).resolve()),'--rooms-network',app_home,f'127.0.0.1:{gate.server.port}',gate.auth.pair_code(),*flags)
             try:code=await asyncio.wait_for(process.wait(),90)
             except BaseException:
                 process.kill();await process.wait();raise
             assert code==0,code
+            if membership:
+                assert [(profile, text.rsplit('\n', 1)[-1]) for profile, text in seen] == [
+                    ('alpha','first'), ('beta','@second joined'), ('beta','@first removed')], seen
+                assert len(gate.journal.rooms) == 1
+                room = next(iter(gate.journal.rooms.values()))
+                assert room['archived'] and room['members'] == [] and room['lead'] is None
+                assert len([r for r in gate.journal.records if r['type'] == 'message']) == 6
+                print('ROOM_MEMBERSHIP_GATE_APP_PASS')
+                return
             expected=[('beta','ordinary'),('alpha','@first single'),('alpha','@first @second both'),('beta','@first @second both'),('beta','@outside ignored'),('alpha','@직원 A face'),('beta','@직원 B explicit'),('beta','default'),('alpha','@직원 A alias'),('beta','@직원 C outside'),('alpha','@직원 A @직원 B both'),('beta','@직원 A @직원 B both'),('alpha','@직원 A')]
             assert seen==expected,(seen,expected)
             assert len(gate.journal.deleted_rooms)==1

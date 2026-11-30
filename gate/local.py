@@ -72,7 +72,13 @@ class LocalIngress:
                 raise ValueError('local_socket_in_use')
             finally:
                 probe.close()
-        app = web.Application(middlewares=[errors], client_max_size=LIMITS['frame_bytes'])
+        @web.middleware
+        async def cleanup_barrier(request, handler):
+            if self.adapter.server.agent_deletion.history_locked:
+                raise Rejected("journal_write_failed", 503)
+            return await handler(request)
+
+        app = web.Application(middlewares=[errors, cleanup_barrier], client_max_size=LIMITS['frame_bytes'])
         app.router.add_post('/local/v1/messages', self.post)
         app.router.add_patch('/local/v1/messages/{msg_id}', self.patch)
         app.router.add_delete('/local/v1/messages/{msg_id}', self.delete)

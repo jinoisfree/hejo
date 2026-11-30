@@ -1,5 +1,6 @@
 """Single-writer durable JSONL journal. JSONL alone is the recovery authority."""
 import asyncio
+from bisect import bisect_right
 from copy import deepcopy
 from datetime import datetime, timezone
 import fcntl
@@ -7,11 +8,34 @@ import json
 import logging
 import os
 from pathlib import Path
+from tempfile import mkstemp
 
 from .history import HistoryIndex
 
 log = logging.getLogger(__name__)
 RECORD_TYPES = {"message", "edit", "delete", "state", "room", "room_delete"}
+
+
+def atomic_write(path, data):
+    fd, temporary = mkstemp(prefix=".agent-cleanup-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        fsync_directory(path.parent)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def fsync_directory(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 class HejoJournalError(Exception):
@@ -31,6 +55,8 @@ class Journal:
         self.deleted_threads = {}
         self.deleted_messages = set()
         self.rooms, self.deleted_rooms = {}, {}
+        self.room_revisions = {}
+        self.has_compact_rooms = False
 
     def open(self):
         # mkdir's mode applies only to the final component, so create the shared root first.
@@ -87,6 +113,8 @@ class Journal:
         self.records, self.head = records, previous
         self.message_threads, self.deleted_threads = {}, {}
         self.rooms, self.deleted_rooms = {}, {}
+        self.room_revisions = {}
+        self.has_compact_rooms = False
         self.deleted_messages = set()
         self.history = HistoryIndex()
         for row in records:
@@ -97,14 +125,63 @@ class Journal:
         if row["type"] == "delete" and row.get("scope") != "thread":
             self.deleted_messages.add(row["msg_id"])
         if row["type"] == "room":
-            self.rooms[row["room"]["id"]] = row["room"]
+            room = row["room"]
+            self.rooms[room["id"]] = room
+            self.room_revisions[room["id"]] = row["seq"]
+            self.has_compact_rooms |= len(room["members"]) < 2
         if row["type"] == "room_delete":
             self.deleted_rooms[row["room"]] = row
             self.rooms.pop(row["room"], None)
+            self.room_revisions.pop(row["room"], None)
         if row["type"] == "message":
             self.message_threads[row["msg_id"]] = (row.get("room", row["employee"]), row["thread"])
         if row["type"] == "delete" and row.get("scope") == "thread":
             self.deleted_threads.setdefault((row["room"], row["thread"]), row)
+
+    def agent_cleanup_plan(self, profile):
+        if any(path.is_symlink() for path in (self.path, self.path.parent, self.path.parent.parent,
+                                             *self.path.glob("????-??.jsonl"))):
+            raise ValueError("unsafe_journal_path")
+        messages = {msg_id for msg_id, (scope, _) in self.message_threads.items() if scope == profile}
+        rows, removed_files, retained_files = {}, set(), set()
+        for row in self.records:
+            msg_id = row.get("msg_id")
+            is_thread = row["type"] == "delete" and row.get("scope") == "thread"
+            erase = row.get("room") == profile if is_thread else msg_id in messages
+            references = {item["file_id"] for item in row.get("files", [])}
+            references.update(item["file_id"] for item in row.get("_meta", {}).get("files", []))
+            if erase:
+                rows[str(row["seq"])] = f"agent-cleanup-{row['seq']}" if is_thread else msg_id
+                removed_files.update(references)
+            else:
+                retained_files.update(references)
+        return {"rows": rows, "messages": sorted(messages), "files": sorted(removed_files - retained_files)}
+
+    def clean_agent_rows(self, replacements):
+        # The caller holds the publication and file locks, or the listener has not started.
+        for temporary in self.path.glob(".agent-cleanup-*"):
+            temporary.unlink()
+        fsync_directory(self.path)
+        seen = set()
+        for path in sorted(self.path.glob("????-??.jsonl")):
+            if path.is_symlink():
+                raise ValueError("unsafe_journal_path")
+            changed, data = False, bytearray()
+            for line in path.read_bytes().splitlines(keepends=True):
+                row = json.loads(line)
+                seq = str(row["seq"])
+                if seq in replacements:
+                    replacement = {"v": 1, "type": "delete", "seq": row["seq"], "msg_id": replacements[seq]}
+                    seen.add(seq)
+                    if row != replacement:
+                        line = (json.dumps(replacement, separators=(",", ":")) + "\n").encode()
+                        changed = True
+                data.extend(line)
+            if changed:
+                atomic_write(path, data)
+        if seen != replacements.keys():
+            raise HejoJournalError("incomplete_agent_cleanup")
+        self._recover()
 
     def deleted(self, room, thread):
         return (room, thread) in self.deleted_threads
@@ -183,7 +260,8 @@ class Journal:
         return deepcopy({k: v for k, v in row.items() if k != "_meta"})
 
     def page(self, since, limit=500):
-        return [self.replay(row) for row in self.records if row["seq"] > since][:limit]
+        first = bisect_right(self.records, since, key=lambda row: row["seq"])
+        return [self.replay(row) for row in self.records[first:first + limit]]
 
     def message(self, msg_id):
         if self.hidden({"msg_id": msg_id}):

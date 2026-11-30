@@ -139,7 +139,7 @@ import AppKit
         message.stringValue = {
             switch next {
             case .notFound: return "맥미니(hejo 서버)와 Tailscale이 켜져 있는지 확인하거나 서버 주소를 직접 입력해 주세요."
-            case .signup: return "회원마다 자기 Hermes 직원들과 대화해요. 가입한 뒤 내 Hermes가 있는 Mac 계정에서 한 번 연결하면 돼요."
+            case .signup: return "회원마다 자기 Hermes 에이전트들과 대화해요. 가입한 뒤 내 Hermes가 있는 Mac 계정에서 한 번 연결하면 돼요."
             case .reset where hermesHere: return "내 Hermes가 있는 Mac이라 기존 비밀번호 없이 새로 정할 수 있어요. 다른 기기는 모두 로그아웃돼요."
             case .reset where googleReady: return "새 비밀번호를 정하고 Google로 본인 확인을 해 주세요. 다른 기기는 모두 로그아웃돼요."
             case .reset: return "내 Hermes가 있는 Mac(맥미니의 내 계정)의 hejo에서 재설정할 수 있어요. Google 계정을 연결해 두면 어디서든 재설정할 수 있어요."
@@ -151,6 +151,7 @@ import AppKit
     func update(_ connection: ConnectionStatus) {
         if connection == .connected { password.stringValue = ""; confirm.stringValue = ""; close() }
         else if connection == .wrongCode { message.stringValue = Self.message(for: client.rejection) }
+        else if connection == .updateRequired || connection == .appUpdateRequired { message.stringValue = connection.text }
     }
     private func newPassword() -> String? {
         guard password.stringValue.count >= 8 else { message.stringValue = Self.message(for: "weak_password"); return nil }

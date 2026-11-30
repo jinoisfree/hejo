@@ -500,7 +500,7 @@ struct ConnectionsView:View {
     var body:some View {
         HStack(spacing:0){
             VStack(alignment:.leading,spacing:8){
-                Text("직원").font(.caption).foregroundColor(.secondary).padding(.horizontal,8)
+                Text("에이전트").font(.caption).foregroundColor(.secondary).padding(.horizontal,8)
                 ForEach(model.roster){agent in
                     Button{model.selected=agent.profile;model.detail=nil}label:{HStack(spacing:10){face(agent,28);Text(agent.display_name).font(.system(size:12,weight:.medium));Spacer();Circle().fill(agent.summary(includingHidden:model.includingHidden)=="연결됨" ? Color.green:agent.summary(includingHidden:model.includingHidden)=="다시 연결 필요" ? .yellow:.gray).frame(width:7,height:7)}.padding(8).background(model.agent?.profile==agent.profile ? Color.primary.opacity(0.08):.clear).cornerRadius(8)}.buttonStyle(.plain)
                 };Spacer()

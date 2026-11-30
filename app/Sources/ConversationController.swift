@@ -349,14 +349,30 @@ struct ConversationFailedSend: Identifiable {
     private var makingRoom=false
     private var reopeningRoom:String?
     func sendFields(_ key:ConversationKey,recipient:String?=nil)->[String:Any] {
-        if let room=model.groups[key.employee] {var fields:[String:Any]=["employee":recipient ?? room.lead ?? room.members[0],"room":room.id];if recipient != nil {fields["targeted"]=true};return fields}
+        if let room=model.groups[key.employee] {var fields:[String:Any]=["employee":recipient ?? room.lead ?? room.members.first ?? "","room":room.id];if recipient != nil {fields["targeted"]=true};return fields}
         return ["employee":key.employee]
     }
     func roomCommand(_ kind:String,room:Room?=nil,title:String?=nil,description:String?=nil,members:[String]?=nil,lead:String?=nil,archived:Bool?=nil) async {
         guard canSend else {notice="서버에 연결된 뒤 다시 해 주세요.";return}
         var frame:[String:Any]=["v":1,"type":kind]
-        if let room {frame["id"]=room.id}
-        if kind=="room_save" {frame["title"]=title ?? room?.title ?? "";frame["description"]=description ?? room?.description ?? "";frame["members"]=members ?? room?.members ?? [];frame["lead"]=lead ?? room?.lead ?? ""}
+        if let room {
+            frame["id"]=room.id
+            if client.canEditRoomMembers {
+                guard let revision = room.revision else { notice="방을 다시 열고 시도해 주세요."; return }
+                frame["expected_revision"] = revision
+            }
+        }
+        if kind=="room_save" {
+            let selected = members ?? room?.members ?? []
+            frame["title"] = title ?? room?.title ?? ""
+            frame["description"] = description ?? room?.description ?? ""
+            frame["members"] = selected
+            if client.canEditRoomMembers && selected.isEmpty {
+                frame["lead"] = NSNull()
+            } else {
+                frame["lead"] = lead ?? room?.lead ?? selected.first ?? ""
+            }
+        }
         if let archived {frame["archived"]=archived}
         makingRoom = kind=="room_save" && room==nil
         if kind=="room_archive",archived==false {reopeningRoom=room?.id}
@@ -534,6 +550,7 @@ struct ConversationFailedSend: Identifiable {
         if client.store.historyMode {historyLoading.open(key)}
     }
     func branch(_ key:ConversationKey) async {
+        guard model.groups[key.employee]?.isEmptyArchive != true else { return }
         if let at=branching[key],clock().timeIntervalSince(at)<6 {return}
         guard canSend else {transferFailed(GateFailure.notConnected);return}
         branching[key]=clock();notifyChange()
@@ -541,6 +558,7 @@ struct ConversationFailedSend: Identifiable {
         catch { branching[key]=nil;transferFailed(error) }
     }
     func deleteThread(_ key:ConversationKey) async {
+        guard model.groups[key.employee]?.isEmptyArchive != true else { return }
         guard !deleting.contains(key) else{return}
         guard let at=confirmingDelete[key],clock().timeIntervalSince(at)<4 else {confirmingDelete=[key:clock()];notifyChange();return}
         guard canSend else {transferFailed(GateFailure.notConnected);return}
@@ -637,6 +655,24 @@ struct ConversationFailedSend: Identifiable {
                 self.receive(frame,modelApplied:true)
                 if ConversationModel.affectsHistoryAggregates(frame) { self.historyLoading.liveChanged() }
             }
+        }
+        client.onCleanup = { [weak self] profiles in
+            guard let self else { return }
+            self.drafts = self.drafts.filter { !profiles.contains($0.key.employee) }
+            self.pending = self.pending.filter { !profiles.contains($0.value.key.employee) }
+            self.failures.removeAll { profiles.contains($0.key.employee) }
+            self.followup = nil
+            self.pictures.invalidate()
+            self.historyLoading.stop()
+            self.model.beginHistorySession(through: 0)
+            self.model.resetReplica()
+            self.replyRequests.removeAll()
+            self.replyUpdates.removeAll()
+            self.commentDrafts.removeAll()
+            self.editingComments.removeAll()
+            self.checklistSelections.removeAll()
+            self.bubbleProblems = self.bubbleProblems.filter { !profiles.contains($0.key.employee) }
+            self.refreshFileCache()
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -775,8 +811,12 @@ struct ConversationFailedSend: Identifiable {
             switch frame["code"] as? String {
             case "room_deleted":message="이미 삭제한 방이에요."
             case "room_not_found":message="방을 찾지 못했어요."
-            case "invalid_room":message="방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
-            case "unknown_employee":message="직원 명부를 확인해 주세요."
+            case "invalid_room":message="방 이름, 구성원 수, 대표 에이전트를 확인해 주세요."
+            case "unknown_employee":message="에이전트 명부를 확인해 주세요."
+            case "room_conflict":message="다른 기기에서 방을 바꿨어요. 구성원을 다시 확인해 주세요."
+            case "room_writes_disabled":message="이 서버에서는 구성원을 바꿀 수 없어요."
+            case "room_read_only":message="보관된 방의 대화는 읽을 수만 있어요."
+            case "update_required":message=ConnectionStatus.appUpdateRequired.text
             case "journal_write_failed":message="서버에 저장하지 못했어요. 다시 시도해 주세요."
             case "unknown_file": message = "첨부를 찾지 못했어요. 파일을 다시 첨부해 주세요."
             case "too_large": message = "너무 큼 · 글이나 첨부 크기를 줄여 주세요."
@@ -875,6 +915,7 @@ struct ConversationFailedSend: Identifiable {
     func removeAttachment(_ url: URL) { if let key = composeKey ?? model.selected { drafts[key]?.attachments.removeAll { $0 == url }; notifyChange() } }
     func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil) async {
         guard let key=destination ?? model.selected else{return}
+        guard model.groups[key.employee]?.isEmptyArchive != true else { return }
         let source=draftFrom ?? (destination==nil ? composeKey:nil) ?? key
         let draft=drafts[source] ?? ConversationDraft()
         if let branch=branchTarget,branch.key==key {
@@ -931,6 +972,7 @@ struct ConversationFailedSend: Identifiable {
         model.history.summaries[key]=summary
     }
     private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,newPost:Bool=false) async ->Bool {
+        guard model.groups[key.employee]?.isEmptyArchive != true else { return false }
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
         let newPost = client.store.historyMode ? newPost : model.timeline(key).isEmpty
 #endif
@@ -1053,13 +1095,13 @@ struct ConversationFailedSend: Identifiable {
             editingComments[messageID]=button;commentFocus=(messageID,false);replyChanged();return
         }
         if button.acceptsComment, let text, buttons.contains(where: \.deferOnly),
-           text.filter({ !$0.isWhitespace }) == "이직원에게도구를연결해줘" {
+           ["이에이전트에게도구를연결해줘", "이직원에게도구를연결해줘"].contains(text.filter({ !$0.isWhitespace })) {
             guard canSend, let message = model.messages[messageID], message.key == key,
                   message.role == "employee", message.buttons.contains(button),
                   message.buttons.contains(where: \.deferOnly),
                   currentAnswer(messageID, history:message.answer, revision:message.latestSeq) == nil,
                   model.employees.contains(where: { $0.id == message.speaker }) else {
-                notice = "이 요청을 다시 열어 직원과 결정 상태를 확인해 주세요."
+                notice = "이 요청을 다시 열어 에이전트와 결정 상태를 확인해 주세요."
                 return
             }
             commentDrafts[messageID] = text
@@ -1146,8 +1188,8 @@ struct ConversationFailedSend: Identifiable {
                 case "already_sent": reason="이미 전달한 답이에요."
                 case "invalid_text": reason="의견은 1~4000자로 입력해 주세요."
                 case "client_msg_id_conflict": reason="이 의견의 전송 내용을 확인해 주세요."
-                case "delivery_failed": reason="의견은 저장됐지만 직원에게 전달되지 않았어요."
-                case "delivery_unconfirmed": reason="의견은 저장됐어요. 직원에게 갔는지 확인하지 못했어요."
+                case "delivery_failed": reason="의견은 저장됐지만 에이전트에게 전달되지 않았어요."
+                case "delivery_unconfirmed": reason="의견은 저장됐어요. 에이전트에게 갔는지 확인하지 못했어요."
                 default: reason="답을 보내지 못했어요."
                 }
                 if r.batch {batchFailures[r.question]=reason} else {notice=reason}
@@ -1158,7 +1200,7 @@ struct ConversationFailedSend: Identifiable {
                 replyUpdates[r.question]=ReplyUpdate(answer:nil,through:revision)
             }
             if lastClick[r.question]==r.answerID {lastClick[r.question]=nil}
-            notice="취소했어요 · 직원이 이미 처리했다면 되돌려지지 않아요"
+            notice="취소했어요 · 에이전트가 이미 처리했다면 되돌려지지 않아요"
             refreshReply(r)
         } else if let answerID=frame["answer_id"] as? String {
             if r.kind=="click" {lastClick[r.question]=answerID}

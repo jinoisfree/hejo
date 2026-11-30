@@ -3,6 +3,8 @@ import asyncio
 import ipaddress
 import json
 import logging
+import re
+from uuid import UUID
 
 from aiohttp import web
 
@@ -13,6 +15,7 @@ from .state import MemberStateStore, MAX_BYTES, DEFER_HEADER, DEFER_PREFIX
 log = logging.getLogger(__name__)
 NETWORKS = tuple(ipaddress.ip_network(net) for net in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"))
 STATUS = {"bad_login": 401, "locked": 429, "revoked": 401, "unknown": 401, "unknown_gate": 401, "not_linked": 401}
+STATUS["cleanup_required"] = 409
 
 
 def allowed(address):
@@ -57,6 +60,7 @@ class Hub:
         app.router.add_post("/v1/gate/register", self.register)
         app.router.add_post("/v1/gate/verify", self.verify)
         app.router.add_post("/v1/gate/reset", self.reset)
+        app.router.add_post("/v1/gate/cleanup", self.gate_cleanup)
         return app
 
     @web.middleware
@@ -143,7 +147,7 @@ class Hub:
         return web.json_response({"ok": True})
 
     async def member_state(self, request):
-        _, member = self.store.device(self.bearer(request))
+        device, member = self.store.device(self.bearer(request))
         defer = request.headers.get(DEFER_HEADER) == "1"
         try:
             if request.method == "GET":
@@ -181,7 +185,8 @@ class Hub:
                 body = await self.body(request)
                 if set(body) != {"items"}:
                     raise Rejected("bad_state")
-                result = self.state.patch(member, body["items"], defer=defer)
+                generation = int(request.headers.get("X-Hejo-Cleanup", "0"))
+                result = self.state.patch(member, body["items"], generation=generation, device=device, defer=defer)
                 for future in self.state_waiters.get(member, ()):
                     if not future.done():
                         future.set_result(None)
@@ -221,3 +226,35 @@ class Hub:
         member = self.gate_member(request)
         body = await self.body(request)
         return web.json_response(self.store.gate_reset(member, body["password"], body["device_name"]))
+
+    async def gate_cleanup(self, request):
+        member = self.gate_member(request)
+        request = request.clone(client_max_size=MAX_BYTES)
+        body = await self.body(request)
+        if body in ({"action": "check"}, {"action": "check_pages"}):
+            return web.json_response({"ok": True})
+        generation = body.get("generation")
+        if type(generation) is not int or not 0 < generation < 2**53:
+            raise Rejected("bad_state")
+        if body.get("action") in {"purge", "purge_page"}:
+            profile, messages = body.get("profile"), body.get("messages")
+            page = body.get("page") if body["action"] == "purge_page" else 0
+            last = body.get("last") if body["action"] == "purge_page" else True
+            if (not isinstance(profile, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", profile)
+                    or profile.lower() == "default" or not isinstance(messages, list)
+                    or type(page) is not int or page < 0 or type(last) is not bool
+                    or not all(isinstance(msg, str) and 0 < len(msg) <= 200 for msg in messages)):
+                raise Rejected("bad_state")
+            if self.state.purge(member, generation, profile, messages, page=page, last=last):
+                for future in self.state_waiters.get(member, ()):
+                    if not future.done():
+                        future.set_result(None)
+        elif body.get("action") == "ack":
+            try:
+                device = str(UUID(body["device"]))
+            except (AttributeError, KeyError, TypeError, ValueError):
+                raise Rejected("bad_state") from None
+            self.state.acknowledge(member, generation, device)
+        else:
+            raise Rejected("bad_state")
+        return web.json_response({"ok": True})

@@ -14,7 +14,7 @@ import AppKit
         self.employee = employee; self.model = model; self.people = people
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 620), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         super.init()
-        window.title = "직원 카드 · " + people.name(employee); window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 440, height: 420)
+        window.title = "에이전트 노트 · " + people.name(employee); window.isReleasedWhenClosed = false; window.minSize = NSSize(width: 440, height: 420)
         window.delegate = self
         let root = ShelfBackground()
         header.translatesAutoresizingMaskIntoConstraints = false

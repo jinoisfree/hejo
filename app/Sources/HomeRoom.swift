@@ -54,12 +54,15 @@ struct HomeRoom {
         if called.count>1 {return .refused(Self.multiple)}
         if let absent=employees.first(where:{called.contains($0.id) && !allowed.contains($0.id)}) {return .refused(absent.name+"은 홈에 없어요")}
         if let picked {
-            guard allowed.contains(picked) else{return .refused((employees.first{$0.id==picked}?.name ?? "선택한 직원")+"은 홈에 없어요")}
+            guard allowed.contains(picked) else {
+                let message = employees.first { $0.id == picked }.map { "‘\($0.name)’ 에이전트가 홈에 없어요" }
+                return .refused(message ?? "선택한 에이전트가 홈에 없어요")
+            }
             return .employee(picked)
         }
         if let called=called.first {return .employee(called)}
         if let fallback=defaultRecipient {return .employee(fallback)}
-        return .refused("홈에 보일 직원을 선택해 주세요")
+        return .refused("홈에 보일 에이전트를 선택해 주세요")
     }
     func light(text:String,picked:String?,replying:String?)->(id:String?,ring:Bool) {
         if let replying {return (replying,true)}

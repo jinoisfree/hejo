@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 /// AppKit translation of the reviewed workspace, room strip, card stack and composer.
 @MainActor final class ConversationView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextViewDelegate, NSSearchFieldDelegate {
     let controller: ConversationController
+    lazy var agentCard = AgentCard(controller: controller)
     let todoDrawer=TodoDrawerView(frame:.zero)
     var drawerShownWidth: CGFloat = 0 {
         didSet {
@@ -57,6 +58,7 @@ import UniformTypeIdentifiers
     let noticeBar=WorkspaceDocumentStack(), failureBar=NSStackView()
     let historySearch=HistorySearchState(), historySidebarSearch=HistorySearchState()
     private(set) var searchSelection=0
+    private var displayedCleanupRevision: Int
     private var noticeSecond=0
     private var shownNotices:[RoomNotice]=[]
     private var searchHighlight:String?,searchHighlightThread:ConversationKey?
@@ -258,6 +260,7 @@ import UniformTypeIdentifiers
     init(controller:ConversationController,clipboardArea:URL?=nil,islandModel:IslandModel=IslandModel(),motionTime:@escaping()->Double={ProcessInfo.processInfo.systemUptime}) {
         self.motionTime=motionTime
         self.controller=controller; self.islandModel=islandModel
+        displayedCleanupRevision = controller.client.cacheCleanupRevision
         reconnect={ controller.client.resume() }; retrySend={ key in Task { await controller.retrySaved(key) } }
         clipboard=ClipboardAttachments(area:clipboardArea ?? ClipboardAttachments.defaultArea)
         super.init(frame:.zero); wantsLayer=true
@@ -451,7 +454,12 @@ import UniformTypeIdentifiers
         guard selected.kind == .room || selected.kind == .home else { return blankMenu() }
         if let room=controller.model.groups[selected.id] {return groupMenu(room)}
         let employee = selected.id, model = controller.model, menu = NSMenu()
-        menu.addItem(RoomActionItem("직원 카드"){[weak self] in self?.onStaffCard?(employee)});menu.addItem(.separator())
+        if controller.client.supportsAgentManagement {
+            menu.addItem(RoomActionItem("에이전트 카드…"){[weak self] in
+                Task { await self?.agentCard.show(profile: employee) }
+            })
+        }
+        menu.addItem(RoomActionItem("에이전트 노트…"){[weak self] in self?.onStaffCard?(employee)});menu.addItem(.separator())
         appendPinMenu(menu,room:employee);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(employee) ? "알림 켜기":"알림 끄기"){model.toggleMute(employee)});menu.addItem(.separator())
         if let person=model.employees.first(where:{$0.id==employee}),person.avatarCustom != nil {
@@ -476,8 +484,8 @@ import UniformTypeIdentifiers
         menu.addItem(pictureMenu(kind:"room",id:model.homeChannel?.id ?? HomeRoom.pictureID,name:model.homeChannel?.title ?? model.name(HomeRoom.id)))
         if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task {if let room=model.homeChannel {_=await self?.controller.changePicture(kind:"room",id:room.id,png:nil)}else{await self?.clearHomePicture()}}})}
         menu.addItem(.separator())
-        if let room=model.homeChannel {menu.addItem(RoomActionItem("직원 추가…"){[weak self] in guard let self,let members=RoomDialogs.invite(model.employees,room:room) else{return};Task{await self.controller.roomCommand("room_save",room:room,members:members)}});menu.addItem(.separator())}
-        let recipient=NSMenuItem(title:"기본 받을 직원",action:nil,keyEquivalent:""),choices=NSMenu()
+        if let room=model.homeChannel {menu.addItem(membershipMenuItem(room));menu.addItem(.separator())}
+        let recipient=NSMenuItem(title:"기본 받을 에이전트",action:nil,keyEquivalent:""),choices=NSMenu()
         for person in model.home.members {let choice=RoomActionItem(person.name){model.configureHome{$0.recipient=person.id}};choice.state=model.home.defaultRecipient==person.id ? .on:.off;choices.addItem(choice)}
         recipient.submenu=choices;menu.addItem(recipient)
         menu.addItem(RoomActionItem(model.home.settings.muted==true ? "알림 켜기":"알림 끄기"){model.configureHome{$0.muted = $0.muted != true}})
@@ -529,13 +537,35 @@ import UniformTypeIdentifiers
     func addMenu()->NSMenu {
         let menu=NSMenu(),model=controller.model
         menu.addItem(RoomActionItem("새 방 만들기…") { [weak self] in self?.createRoom() })
+        if controller.client.supportsAgentManagement {
+            menu.addItem(RoomActionItem("에이전트 만들기…") { [weak self] in
+                Task { await self?.agentCard.show() }
+            })
+        }
         menu.addItem(RoomActionItem("새 섹션 만들기") { model.addSection() });menu.addItem(.separator())
         let heading=NSMenuItem(title:"목록에서 뺀 방",action:nil,keyEquivalent:"");heading.isEnabled=false;menu.addItem(heading)
         let hidden=model.rooms.filter{model.hidden.contains($0.id)}
         for room in hidden {menu.addItem(RoomActionItem((room.kind == .direct ? "@":"#")+room.title){model.restore(room.id)})}
         if hidden.isEmpty {let empty=NSMenuItem(title:"뺀 방이 없어요",action:nil,keyEquivalent:"");empty.isEnabled=false;menu.addItem(empty)}
         let archived=model.groups.values.filter{$0.archived==true}.sorted{$0.title<$1.title}
-        if !archived.isEmpty {let item=NSMenuItem(title:"보관된 방 (\(archived.count))",action:nil,keyEquivalent:""),list=NSMenu();for room in archived {list.addItem(RoomActionItem("#"+room.title+" 보관 해제"){[weak self] in Task {guard let self else{return};self.controller.model.restore(room.id);await self.controller.roomCommand("room_archive",room:room,archived:false);self.chooseEmployee(room.id)}})};item.submenu=list;menu.addItem(item)}
+        if !archived.isEmpty {
+            let item = NSMenuItem(title:"보관된 방 (\(archived.count))",action:nil,keyEquivalent:"")
+            let list = NSMenu()
+            for room in archived {
+                if room.isEmptyArchive {
+                    let entry = NSMenuItem(title:"#"+room.title,action:nil,keyEquivalent:"")
+                    let actions = NSMenu()
+                    actions.addItem(RoomActionItem("대화 보기"){[weak self] in self?.chooseEmployee(room.id)})
+                    if controller.client.canEditRoomMembers { actions.addItem(membershipMenuItem(room)) }
+                    entry.submenu = actions; list.addItem(entry)
+                } else {
+                    list.addItem(RoomActionItem("#"+room.title+" 보관 해제"){[weak self] in
+                        Task { await self?.controller.roomCommand("room_archive",room:room,archived:false) }
+                    })
+                }
+            }
+            item.submenu = list; menu.addItem(item)
+        }
         return menu
     }
     func blankMenu()->NSMenu {NSMenu()}
@@ -958,6 +988,19 @@ import UniformTypeIdentifiers
         }
         if controller.isUpdating { controller.notifyChange(); return }
         guard !rendering else { return }; rendering=true
+        let cleanup = controller.client.cacheCleanupRevision
+        if cleanup != displayedCleanupRevision {
+            displayedCleanupRevision = cleanup
+            historySearch.reset()
+            historySidebarSearch.reset()
+            readingPlaces.removeAll()
+            restoredReading = nil
+            highlightedMessageID = nil
+            searchSelection = 0
+            searchHighlight = nil
+            searchHighlightThread = nil
+            showSearchResults()
+        }
         #if HEJO_PERF_TESTING
         HejoSmoothProbe.refreshes += 1
         let smoothRefreshStart = ProcessInfo.processInfo.systemUptime
@@ -1055,8 +1098,9 @@ import UniformTypeIdentifiers
                 };attachmentURLs=draft.attachments
             }
             chipMotion.target(draft.attachments.isEmpty ? 0:1,now:motionTime(),immediate:reduceMotion())
-            editor.editor.isEditable=selected != nil
-            attachButton.isEnabled=selected != nil
+            let writable = selected.map { model.groups[$0.employee]?.isEmptyArchive != true } ?? false
+            editor.editor.isEditable=writable
+            attachButton.isEnabled=writable
             replyButton.isEnabled = model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
             replyButton.isEnabled = replyButton.isEnabled && !replyMode;newButton.isEnabled=replyMode
             replyButton.chosen=replyMode;newButton.chosen = !replyMode;newButton.title=model.isHome ? "새 대화":"새 글"
@@ -1377,7 +1421,8 @@ import UniformTypeIdentifiers
         draftHint.stringValue=composerPrompt
         draftHint.isHidden = !editor.editor.string.isEmpty
         editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
-        sendButton.isEnabled=model.selected != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
+        let writable = model.selected.map { model.groups[$0.employee]?.isEmptyArchive != true } ?? false
+        sendButton.isEnabled=writable && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
         sendButton.needsDisplay=true
     }
     func textDidChange(_ notification:Notification) {
