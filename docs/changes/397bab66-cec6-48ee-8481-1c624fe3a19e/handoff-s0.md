@@ -1,4 +1,4 @@
-[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 4판(계획 검증 R1~R13 반영, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 5판(계획 검증 R1~R15 반영, [plan-review.md](plan-review.md))
 
 0. 기준
    - 공개 기준: `github/main` = `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`
@@ -63,8 +63,11 @@
        - 결과 유형까지 같아야 한다. 기대 노드가 failed 대신 error(예: fixture 오류)나 passed로 나오면 차이다.
        - 기대 밖의 error·xpassed는 노드마다 별도 차이로 센다.
      - **확정 기대값**(같은 커밋·같은 범위의 기록이 있음):
-       - E_GD(서버 기준 73f31ef의 GD 8파일 단독 실행) = 참조 로그 `gd-tests-ref73f31ef5.log`의 (노드, failed) 12쌍(`test_google_bundle` 7, `test_google_legacy` 1, `test_google_legacy_disconnect` 4).
-         - 이 로그는 같은 커밋, 같은 8파일, 같은 키트 입력(5fc52892+CLI 클론)에서 나왔다(상위 작업 `impl-report.md` V-1 절).
+       - E_GD(서버 기준 73f31ef의 GD 8파일 단독 실행)는 참조 로그 `gd-tests-ref73f31ef5.log`에서 **대상 8파일 노드만 추려 낸 결과**다.
+         - 참조 로그는 9파일 실행이다. 280노드를 수집했고, 8파일 밖의 `test_google_disconnect.py` 11노드(모두 passed)가 들어 있다.
+         - 먼저 파일 집합으로 거르면 269노드가 남는다: passed 257, failed 12. failed는 `test_google_bundle` 7, `test_google_legacy` 1, `test_google_legacy_disconnect` 4다.
+         - 다음으로 시간 제약 노드를 양쪽에서 뺀다.
+         - 같은 커밋, 같은 키트 입력(5fc52892+CLI 클론)에서 나온 로그다(상위 작업 `impl-report.md` V-1 절). 추출 명령과 추출 결과(노드, 유형) 목록을 `<S0 산출물>/e_gd.expected`로 남긴다.
          - 그 밖의 노드는 모두 passed여야 한다. skipped·xfailed가 있으면 참조 로그와 노드별로 같아야 한다.
        - E_PUB(공개 기준 c0fda0d 전체) = 상위 작업 `impl-report.md` 20절 U1 표가 이름까지 같다고 기록한 환경 실패 4건이다. 모두 결과 유형은 failed다. 이 기준선은 U4에서도 같은 집합으로 유지됐다(`verdict.md` U4).
          - `gate/tests/test_delivery_parity.py::test_native_labels_outcome_and_repeat_are_idempotent`
@@ -112,7 +115,7 @@
    - S0은 판정 자료를 만들고 처분안을 제안한다. 기존 운영 문 줄(`hejo-link-talk-ops-20261129`, `guide-buttons-ops`)과 pr12 패치는 S1 확정까지 보존한다.
    - B안 확정 뒤 새 서버 줄이 권위 경로가 된다. 이전 줄은 서버 설치가 바뀐 뒤 롤백 기간이 끝나면 정리한다. 종료 조건은 설치 계획에서 정한다.
 
-6. 위험도: 이 단위는 일반이다. 제품 무변경이지만 이후 고위험 이식의 판정 근거가 된다. 상위 작업은 고위험이다(design.md 4절). 증거 수준은 git 객체 비교, 노드별 시험 결과(junit XML), 종료 코드 파일이다. 롤백 대상은 없다(S0이 만드는 것은 새 detached worktree와 산출물뿐).
+6. 위험도: 이 단위는 일반이다. 제품 무변경이지만 이후 고위험 이식의 판정 근거가 된다. 상위 작업은 고위험이다(design.md 4절). 증거 수준은 git 객체 비교, 노드별 시험 결과(보고 기록 JSONL과 junit XML 대조), 종료 코드 파일이다. 롤백 대상은 없다(S0이 만드는 것은 새 detached worktree와 산출물뿐).
 
 7. 변경 성격: 제품 변경 없음. 비교 방법은 2절의 독립 기대값과 대조하는 것이다.
 
@@ -121,7 +124,7 @@
    - 계획 담당은 다음을 직접 한다.
      - ⓐ 2절 독립 기대값 명령을 다시 실행해 파일 집합이 같은지 본다.
      - ⓑ (가) 행 무작위 5개, (나)·(다)·(라) 전부의 근거 위치를 열어 확인한다.
-     - ⓒ junit XML에서 노드 수를 셈해 완전성 등식을 맞춰 본다.
+     - ⓒ 보고 기록 JSONL에서 노드 수를 셈해 완전성 등식을 맞춰 보고, XML 대조 불일치가 0인지(또는 XPASS로만 설명되는지) 확인한다.
      - ⓓ E_GD·E_PUB는 실측 (노드, 결과 유형) 쌍 집합과 기대 집합을 `diff`한다(차이 0이어야 수락). H_OPS는 차이 목록과 원인 조사를 검토해 B_OPS를 확정하거나 재실행을 지시한다. `gd-input-check.txt`도 확인한다.
      - ⓔ 시간 제약 목록에서 3개를 골라 근거 줄을 확인하고, `--durations` 결과에서 미분류 노드를 확인한다.
      - ⓕ `scan_private` 신규 0인지 본다.
@@ -148,7 +151,17 @@
          - 원본 클론의 파일 목록 SHA-256(`find . -path ./.git -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256`)이 사본과 같음
        - ⓓ 실행 뒤 원본 클론의 같은 SHA와 `git status`가 실행 전과 같은지 기록한다(원본 무변경 확인).
      - 클론 안 운영 파일 내용은 보고서에 옮기지 않는다(AC-00f).
-     - 순서: ① `pytest --collect-only -q`로 전체 노드 목록 저장 → ② 시간 제약 목록 확정(AC-00e) → ③ `pytest <대상> --deselect …(목록) -p no:cacheprovider -o asyncio_default_fixture_loop_scope=function --junitxml=<산출물>/<이름>.xml --durations=0` → ④ 종료 코드를 `<이름>.exit`에 저장 → ⑤ junit XML에서 노드별 결과표와 AC-00d 완전성 등식을 계산
+     - 순서: ① `pytest --collect-only -q`로 전체 노드 목록 저장 → ② 시간 제약 목록 확정(AC-00e) → ③ `pytest <대상> --deselect …(목록) -p no:cacheprovider -o asyncio_default_fixture_loop_scope=function --junitxml=<산출물>/<이름>.xml --durations=0` → ④ 종료 코드를 `<이름>.exit`에 저장 → ⑤ 보고 기록(아래)에서 노드별 최종 결과표와 AC-00d 완전성 등식을 계산하고, junit XML과 노드마다 대조한다
+     - **결과 원본은 보고 기록이다.** junit XML은 비엄격 XPASS를 일반 통과와 같게 기록해서 xpassed를 구별하지 못한다. 그래서 XML만으로 결과표를 만들지 않는다.
+       - 실행기는 `<S0 산출물>`에 작은 pytest 플러그인 파일을 두고 `-p`로 싣는다. 이 플러그인은 시험 파일이 아니며 저장소 시험·`conftest`를 바꾸지 않는다.
+       - 플러그인은 `pytest_runtest_logreport`마다 JSONL 한 줄을 쓴다: `nodeid`, `when`(setup/call/teardown), `outcome`, `wasxfail` 유무와 값, `longrepr` 첫 줄.
+       - `pytest_collectreport` 실패도 기록한다.
+     - 노드별 최종 유형 규칙:
+       - setup·teardown이 failed면 error
+       - call이 passed이고 `wasxfail`이 있으면 xpassed
+       - skipped이고 `wasxfail`이 있으면 xfailed
+       - 나머지는 call의 outcome(setup skip이면 skipped)
+     - XML과 대조한 불일치는 `<이름>.xml-diff`에 남긴다. XPASS가 XML에서 통과로 보이는 것만 설명된 불일치로 본다. 그 밖의 불일치는 실행기 결함이니 멈춰서 보고한다.
      - 한 번 실행한 기준을 다시 돌리면 이유를 적고 두 결과를 모두 남긴다.
    - **보고서**: 계획 담당 저장소의 `docs/changes/397bab66-cec6-48ee-8481-1c624fe3a19e/impl-report.md` S0 절이다. 표 본문과 요약을 쓰고 원자료는 `<S0 산출물>`에 둔다. 이 파일만 `git commit --only`로 커밋한다.
    - **금지**:
