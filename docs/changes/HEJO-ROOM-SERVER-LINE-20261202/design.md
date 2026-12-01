@@ -21,7 +21,7 @@
 
 ## 1. 현황 [확인 2026-12-02]
 
-- 서버 설치본은 `/Users/Shared/hejo-releases/73f31ef5c938-link-talk`이다. `<HOME>/plugins/hejo` 링크가 여기를 가리킨다. `RELEASE` = `73f31ef5c9382ef3498767f92cecf248656fd412`(브랜치 `hejo-link-talk-ops-20261129`).
+- 서버 설치본은 공용 릴리스 폴더(`hejo-release` 출력 위치, 실제 경로는 로컬 기록 `AGENTS.local.md`)의 `73f31ef5c938-link-talk` 판이다. `<HOME>/plugins/hejo` 링크가 여기를 가리킨다. `RELEASE` = `73f31ef5c9382ef3498767f92cecf248656fd412`(브랜치 `hejo-link-talk-ops-20261129`).
 - 공개 `github/main` = `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`이다. 방 작업실 통합이 2026-12-02에 푸시됐다.
 - 두 줄은 공통 조상이 없다. `git diff --name-status 73f31ef c0fda0d -- gate install schemas`는 추가 46, 수정 29, 삭제 4다.
 - 공개에만 있는 것:
@@ -52,7 +52,7 @@
 
 | 단위 | 내용 | 판정 기준 |
 |---|---|---|
-| S0 차이 목록(읽기 전용) | 서버 전용 차이를 분류하고 두 기준의 시험 기준선을 기록한다. 인계서 `handoff-s0.md` | 계획 담당 검토 |
+| S0 차이 목록(제품 코드·시험 무변경) | 서버 쪽 후보(73f31ef·a609eb3·pr12 패치 4종)와 공개 tip의 양방향 차이를 분류하고, 격리 실행기로 두 기준의 시험 기준선을 기록한다. 인계서 `handoff-s0.md` | AC별 독립 기대값과 반려 조건으로 계획 담당이 검토(handoff-s0.md 8절) |
 | S1 이식 | 새 worktree(공개 `c0fda0d`에서)에 S0의 "이식" 항목을 옮긴다. V-1 검증기·방 묶음 시험·GD `**kwargs` 수정을 넣는다 | S0이 정한 시험 짝이 모두 통과하고, 공개 기존 시험과 방 시험의 실패 집합이 공개 기준선과 같다 |
 | S2 격리 설치 검증 | 임시 `HERMES_HOME`에서 `hejo-release`→`hejo-install`→`--check`를 돌린다. 키트 v6 트리와 5fc52892+CLI 트리 두 환경에서 GD 실패 집합이 참조 12건과 같아야 한다. 대기·만료는 가짜 시계만 쓴다 | 독립 검토(비참여 모델) |
 | 이후(이 작업 밖) | 운영 키트 6affdb96 반영과 서버 설치 계획(키트 먼저, 문 나중, 롤백 = 이전 릴리스 링크 복원) | 별도 인계서 허가 |
