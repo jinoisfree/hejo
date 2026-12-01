@@ -137,9 +137,18 @@ async def main(binary, legacy_source):
         def summary(airport):
             return [(row["device"], row["frame"]["title"], row["frame"].get("description")) for row in saves(airport)]
 
-        assert summary(legacy_home) == expected
+        # A gate that does not announce room_description_preserve gets the role the app holds, which on the first device
+        # is the one it read before the second device's change: the ordinary edits are sent and that role is saved.
+        held = "첫 기기가 읽은 역할"
+        assert summary(legacy_home) == expected + [
+            ("first", "이름 변경 성공", held),
+            ("first", "참여자 시험 방", held),
+        ]
         legacy_rooms = room_history(legacy_home)
-        assert len(legacy_rooms) == 4 and all(room["description"] == role for room in legacy_rooms[-2:])
+        assert len(legacy_rooms) == 6
+        renamed, added = legacy_rooms[-2:]
+        assert renamed["title"] == "이름 변경 성공" and renamed["description"] == held
+        assert added["members"] == ["alpha", "beta", "gamma"] and added["description"] == held
         assert summary(current_home) == expected + [
             ("first", "이름 변경 성공", None),
             ("first", "참여자 시험 방", None),
@@ -151,7 +160,7 @@ async def main(binary, legacy_source):
         assert renamed["title"] == "이름 변경 성공" and renamed["description"] == role
         assert added["members"] == ["alpha", "beta", "gamma"] and added["description"] == role
         assert cleared["id"] == renamed["id"] and cleared["description"] == ""
-        print("ROOM_DESCRIPTION_DELAYED_GATE_FRAMES_PASS legacy_ordinary=0 current_ordinary=2")
+        print("ROOM_DESCRIPTION_DELAYED_GATE_FRAMES_PASS legacy_ordinary=2 current_ordinary=2")
 
 
 if __name__ == "__main__":

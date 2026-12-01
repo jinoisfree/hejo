@@ -24,7 +24,9 @@ func roomDescriptionSaveModeTests() throws {
     settings.roomPermissions.bind(view)
     defer { client.stop() }
 
-    func exercise(_ airport: String, address: String, secondToken: String, permitsSave: Bool) async throws -> [Room] {
+    // preserves: the gate announces room_description_preserve. A gate that does not gets the role the app holds, which on this
+    // first device is the old one, so its save replaces the role the second device wrote; that is the earlier gates' behavior.
+    func exercise(_ airport: String, address: String, secondToken: String, preserves: Bool) async throws -> [Room] {
         let titles = ["이름 시험 방", "참여자 시험 방"]
         let originalRole = "첫 기기가 읽은 역할"
         let updatedRole = "두 번째 기기의 새 역할"
@@ -59,48 +61,38 @@ func roomDescriptionSaveModeTests() throws {
 
         let renamed = "이름 변경 성공"
         await controller.roomCommand("room_save", room: rooms[0], title: renamed)
-        if permitsSave {
-            try await waitFor { other.model.groups[rooms[0].id]?.title == renamed }
-        } else {
-            settings.roomPermissions.refresh(from: controller)
-            try check(controller.notice == ConversationController.roomEditUpdateNotice &&
-                      settings.roomPermissions.roomActions.state.stringValue == controller.notice,
-                      "legacy rename displays the update notice before sending")
-        }
+        try await waitFor { other.model.groups[rooms[0].id]?.title == renamed }
+        try check(controller.notice.isEmpty, "the rename is sent without any update notice")
 
-        controller.notice = ""
         await controller.roomCommand("room_save", room: rooms[1], members: addedMembers)
-        if permitsSave {
-            try await waitFor { other.model.groups[rooms[1].id]?.members == addedMembers }
-        } else {
-            try check(controller.notice == ConversationController.roomEditUpdateNotice,
-                      "legacy participant edit separately displays the update notice")
-        }
-        try check(rooms.allSatisfy { other.model.groups[$0.id]?.description == updatedRole } &&
+        try await waitFor { other.model.groups[rooms[1].id]?.members == addedMembers }
+        try check(controller.notice.isEmpty, "the participant edit is sent without any update notice")
+        let stored = preserves ? updatedRole : originalRole
+        try check(rooms.allSatisfy { other.model.groups[$0.id]?.description == stored } &&
                   rooms.allSatisfy { model.groups[$0.id]?.description == originalRole },
-                  "the second device keeps both updated roles while the first device has received neither")
+                  "the saved role is kept when the gate preserves it and is the app's own role otherwise; the first device has received neither")
 
         try Data().write(to: sync.appendingPathComponent("fixture-release-notices"))
         try await waitFor {
-            rooms.allSatisfy { model.groups[$0.id]?.description == updatedRole } &&
-                model.groups[rooms[0].id]?.title == (permitsSave ? renamed : titles[0]) &&
-                model.groups[rooms[1].id]?.members == (permitsSave ? addedMembers : firstMembers)
+            rooms.allSatisfy { model.groups[$0.id]?.description == stored } &&
+                model.groups[rooms[0].id]?.title == renamed &&
+                model.groups[rooms[1].id]?.members == addedMembers
         }
         return rooms
     }
 
     try client.pair(address: legacyAddress, code: args[4], device: "isolated legacy app")
     try await waitFor { controller.canSend }
-    try check(client.roomDescriptionSaveMode == .unverified, "previous gate cannot preserve on omission")
+    try check(client.roomDescriptionSaveMode == .unverified, "previous gate does not announce that it preserves a role")
     let legacyToken = try homeRequire(client.bearer, "legacy token")
-    let legacyRooms = try await exercise("legacy", address: legacyAddress, secondToken: args[5], permitsSave: false)
+    let legacyRooms = try await exercise("legacy", address: legacyAddress, secondToken: args[5], preserves: false)
 
     let legacyEpoch = client.connectionEpoch
     try client.pair(address: currentAddress, code: args[7], device: "isolated current app")
     try await waitFor { controller.canSend && client.connectionEpoch > legacyEpoch }
     try check(client.roomDescriptionSaveMode == .preserveOnOmission && controller.notice.isEmpty,
               "new welcome replaces the legacy save mode and notice")
-    let currentRooms = try await exercise("current", address: currentAddress, secondToken: args[8], permitsSave: true)
+    let currentRooms = try await exercise("current", address: currentAddress, secondToken: args[8], preserves: true)
     let clear = try homeRequire(model.groups[currentRooms[0].id], "new gate room before explicit clear")
     await controller.roomCommand("room_save", room: clear, description: "")
     try await waitFor { model.groups[clear.id]?.description == "" }
@@ -109,7 +101,7 @@ func roomDescriptionSaveModeTests() throws {
     try await client.adopt(address: legacyAddress, device: "isolated legacy reconnect", token: legacyToken)
     try await waitFor { controller.canSend && client.connectionEpoch > currentEpoch }
     try check(client.roomDescriptionSaveMode == .unverified &&
-              legacyRooms.allSatisfy { model.groups[$0.id]?.description == "두 번째 기기의 새 역할" },
+              legacyRooms.allSatisfy { model.groups[$0.id]?.description == "첫 기기가 읽은 역할" },
               "reconnect to the previous gate reloads both persisted roles and resets the save mode")
     print("ROOM_DESCRIPTION_DELAYED_GATE_APP_PASS")
 }

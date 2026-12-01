@@ -348,7 +348,6 @@ struct ConversationFailedSend: Identifiable {
     }
     private var makingRoom=false
     private var reopeningRoom:String?
-    static let roomEditUpdateNotice = "방 역할을 보존하려면 문을 업데이트해 주세요."
     func sendFields(_ key:ConversationKey,recipient:String?=nil)->[String:Any] {
         if let room=model.groups[key.employee] {var fields:[String:Any]=["employee":recipient ?? room.lead ?? room.members.first ?? "","room":room.id];if recipient != nil {fields["targeted"]=true};return fields}
         return ["employee":key.employee]
@@ -365,18 +364,16 @@ struct ConversationFailedSend: Identifiable {
         }
         if kind == "room_save" {
             frame["title"] = title ?? room?.title ?? ""
+            // A gate that does not announce room_description_preserve would read a missing role as empty, so it gets
+            // the role the app holds; one that does announce it keeps the saved role when the field is left out.
             if let description { frame["description"] = description }
-            else if room != nil && client.roomDescriptionSaveMode != .preserveOnOmission {
-                notice = Self.roomEditUpdateNotice
-                return
-            }
+            else if client.roomDescriptionSaveMode != .preserveOnOmission { frame["description"] = room?.description ?? "" }
             guard let selected = members ?? room?.members, let first = selected.first else {
                 notice = "방에는 에이전트가 한 명 이상 있어야 해요."
                 return
             }
             frame["members"] = selected
             frame["lead"] = lead ?? room?.lead ?? first
-            if notice == Self.roomEditUpdateNotice { notice = "" }
         }
         if let archived {frame["archived"]=archived}
         makingRoom = kind=="room_save" && room==nil
@@ -765,7 +762,6 @@ struct ConversationFailedSend: Identifiable {
         }
         if kind=="welcome" {
             deadlineRefs=[:]
-            if notice == Self.roomEditUpdateNotice { notice = "" }
             // Requests that were waiting on the old connection are lost; their answers will never come.
             for card in Array(closesInFlight.keys) {failClose(card)}
             requestDeadlines()

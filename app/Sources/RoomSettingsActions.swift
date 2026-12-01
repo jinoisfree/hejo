@@ -126,9 +126,6 @@ import AppKit
             systemSymbolName: "person.2", accessibilityDescription: "기본 방 사진"
         )
         if room == nil { state.stringValue = "" }
-        else if view?.controller.notice == ConversationController.roomEditUpdateNotice {
-            state.stringValue = ConversationController.roomEditUpdateNotice
-        }
         else if archived { state.stringValue = "보관된 방" }
         else if hidden { state.stringValue = "목록에서 뺀 방" }
         else if home { state.stringValue = "홈에 표시 중" }
