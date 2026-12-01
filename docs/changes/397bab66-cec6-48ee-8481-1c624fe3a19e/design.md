@@ -1,5 +1,7 @@
 # HEJO-ROOM-SERVER-LINE 설계 · 서버 문 줄을 공개 줄 위로 다시 세우기
 
+작업 ID `397bab66-cec6-48ee-8481-1c624fe3a19e`. 이 폴더가 작업 문서의 유일한 원본이다(옛 이름 `HEJO-ROOM-SERVER-LINE-20261202` 폴더에서 옮김).
+
 작성 2026-12-02 · 계획 담당 · 상위 작업: HEJO-ROOM-WORKSPACE(`docs/changes/4b4c87f4-2641-4bd5-b764-96a6581d0460/next-session-brief.md` 남은 일 1)
 
 ## 칸·원본·쓰기 주체·수명
@@ -36,7 +38,7 @@
   - `gate/tests/test_owner_query_attachments.py`, `test_reference_photo_integration.py`
   - 그 밖에 `adapter.py`·`server.py`·`command.py` 등의 삭제 쪽 덩어리. 대부분 리팩터로 자리만 옮긴 것으로 보이나 [미확정]이다.
 - 미설치 운영 후보는 `a609eb3`이다(73f31ef 위 2커밋: 가이드북 표시·보류 기능 이식, Google 배포 회귀 시험 입력 갱신).
-- 개발 줄기 `role-workflow/76-253f3adb` `64a20c7`에는 V-1 설치 검증기가 있다. 73f31ef 대비 +182 −7이고 고정 5↔6 전이와 일반 갱신 분기를 담는다. GD 시험 8개와 방 묶음 시험 4개도 있다. `ea3a703`은 GD 대역 `**kwargs` 수정이다.
+- 개발 줄기 `role-workflow/76-253f3adb` `64a20c7`에는 V-1 설치 검증기가 있다. 73f31ef 대비 +229 −7이고(`git diff --numstat 73f31ef 64a20c7 -- install/check_google_compat.py`) 고정 5↔6 전이와 일반 갱신 분기를 담는다. GD 시험 8개와 방 묶음 시험 4개도 있다. `ea3a703`은 GD 대역 `**kwargs` 수정이다.
 
 ## 2. 대안과 결정
 

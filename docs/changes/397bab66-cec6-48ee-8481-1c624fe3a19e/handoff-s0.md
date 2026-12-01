@@ -1,4 +1,4 @@
-[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 2판(계획 검증 R1~R5 반영, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 3판(계획 검증 R1~R10 반영, [plan-review.md](plan-review.md))
 
 0. 기준
    - 공개 기준: `github/main` = `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`
@@ -47,7 +47,11 @@
      - 반려 조건: 대상 파일 누락, 대체 시험 노드 ID가 공개 `--collect-only`에 없음.
    - **AC-RSL-00c 설치 4파일 판 선택(정상)**
      - `install/check_google_compat.py`·`google-connection-support.json`·`hejo-install`·`hejo-release`를 세 판(73f31ef, a609eb3, 64a20c7)과 공개 c0fda0d에서 비교한다. SHA-256과 판 사이 차이 요약을 적는다.
-     - 독립 기대값: 개발 줄기 V-1 기록에 따르면 `google-connection-support.json` `7191caed…`, `hejo-install` `c2c5bc37…`, `hejo-release` `17dd2997…`은 73f31ef와 64a20c7이 같은 바이트다. `check_google_compat.py`는 64a20c7이 73f31ef 대비 +182 −7이다. 실측이 다르면 그 차이를 보고하고 멈춘다.
+     - 독립 기대값(계획 담당 실측 2026-12-02, 명령으로 재현):
+       - `git diff --numstat 73f31ef 64a20c7 -- install` → `check_google_compat.py` 한 줄 `229 7`만 나온다(나머지 3파일은 같은 바이트).
+       - `git diff --numstat 73f31ef a609eb3 -- install` → 출력 없음.
+       - `git diff --numstat 64a20c7 c0fda0d -- install` → `check_google_compat.py 0 990`, `google-connection-support.json 0 35`, `hejo-install 5 179`, `hejo-release 2 10`.
+       - 실측이 하나라도 다르면 그 차이를 보고하고 멈춘다.
      - 제안 판은 64a20c7이다. 다르게 고르면 이유를 적는다.
    - **AC-RSL-00d 시험 기준선(정상·환경)**
      - 9절 실행 절차로 다음을 돌린다.
@@ -55,10 +59,21 @@
        - 서버 기준의 GD 시험 8개
      - 결과는 노드 ID별로 남긴다. 결과 분류: passed / failed / error / skipped / xfailed / xpassed / 수집 오류 / 미실행(시간 제약) / 결과 없음(수집됐는데 결과가 없음).
      - 완전성: 기준마다 `수집 노드 = 결과 있는 노드 + 시간 제약 제외 노드`여야 하고, "결과 없음"과 수집 오류는 0이어야 한다. 0이 아니면 원인을 적는다.
-     - 독립 기대값:
-       - 서버 기준 GD 실패 집합은 참조 로그 `gd-tests-ref73f31ef5.log`의 FAILED 12건과 같아야 한다. 단, 시간 제약으로 뺀 노드는 양쪽에서 같이 뺀다. 다르면 키트 트리나 환경 차이를 먼저 의심하고 원인을 적는다.
-       - 공개 기준 실패 수는 U4 판정의 기준선 4건(환경) 이하여야 한다. 넘으면 노드 ID와 원인을 적는다.
-     - 반려 조건: 완전성 불일치를 설명하지 않음, 종료 코드 기록이 없음, 실행 명령을 재현할 수 없음.
+     - 독립 기대값(노드 ID 집합. 비교 대상은 failed ∪ error ∪ xpassed 집합이며, 시간 제약으로 뺀 노드는 기대 집합에서도 같이 뺀다):
+       - E_GD(서버 기준 GD 8파일) = 참조 로그 `gd-tests-ref73f31ef5.log`의 FAILED 12건(`test_google_bundle` 7, `test_google_legacy` 1, `test_google_legacy_disconnect` 4).
+       - E_PUB(공개 기준 전체) = 상위 작업 `impl-report.md` 20절 U1 표가 이름까지 같다고 기록한 환경 실패 4건이다. 이 기준선은 U4에서도 같은 집합으로 유지됐다(`verdict.md` U4).
+         - `gate/tests/test_delivery_parity.py::test_native_labels_outcome_and_repeat_are_idempotent`
+         - `gate/tests/test_gateway_progress.py::test_real_gateway_progress`
+         - `tests/acceptance/test_gate_delivery.py::test_at_hf_22`
+         - `tests/acceptance/test_slack_move_gate.py::test_at_sm_10_11_12_actual_gateway_scheduler`
+       - E_OPS(서버 기준 전체) = E_GD ∪ (E_PUB 가운데 73f31ef에도 있는 노드)다. 네 함수는 73f31ef에도 있다(계획 담당 `git show` 확인).
+     - 수락: 기준마다 다음이 모두 성립해야 한다.
+       - ① 실측 집합 = 기대 집합(정확히 같음)
+       - ② 완전성 등식 성립
+       - ③ 수집 오류 0, 결과 없음 0
+       - ④ `.exit` 기록 있음
+     - 설명은 수락을 대신하지 않는다. 기대 집합과 다르면(새 실패·오류, 또는 기대 실패가 통과) S0은 결과를 수락으로 보고하지 않는다. 차이 노드와 원인 조사(키트 입력 사전 확인 결과, 환경)를 적고 멈춰서 보고한다. 기대 집합을 바꿀지는 계획 담당이 판정 기록으로 정한다.
+     - 반려 조건: 위 ①~④ 중 하나라도 확인할 수 없음, 실행 명령을 재현할 수 없음.
    - **AC-RSL-00e 시간 제약 목록(경계)**
      - 두 기준에서 실제 시간을 기다리는 시험을 정적으로 찾아 목록으로 만든다. 목록은 실행 전에 확정한다. 판정 기준은 아래 중 하나다.
        - ⑴ 단언이 만료·시간 초과·경과 시각·타임스탬프 변화를 실제 시계로 확인한다.
@@ -96,7 +111,7 @@
      - ⓐ 2절 독립 기대값 명령을 다시 실행해 파일 집합이 같은지 본다.
      - ⓑ (가) 행 무작위 5개, (나)·(다)·(라) 전부의 근거 위치를 열어 확인한다.
      - ⓒ junit XML에서 노드 수를 셈해 완전성 등식을 맞춰 본다.
-     - ⓓ GD 실패 집합과 참조 12건을 `diff`한다.
+     - ⓓ 세 기준(E_GD, E_PUB, E_OPS)마다 실측 failed ∪ error ∪ xpassed 노드 집합과 기대 집합을 `diff`하고, `gd-input-check.txt`를 확인한다.
      - ⓔ 시간 제약 목록에서 3개를 골라 근거 줄을 확인하고, `--durations` 결과에서 미분류 노드를 확인한다.
      - ⓕ `scan_private` 신규 0인지 본다.
    - 하나라도 맞지 않으면 S0을 반려하고 해당 AC만 다시 한다.
@@ -106,10 +121,24 @@
    - **실행기**: 새 스크립트를 각 worktree의 `<S0 산출물>/run.sh`에 만든다. 참조 실행기(`run-gd.sh`)는 재사용하거나 source하지 않는다. 실행기는 다음을 지킨다.
      - 임시 폴더(`HERMES_HOME`, `TMPDIR`, pytest `--basetemp`)는 실행마다 `mktemp -d`로 새로 만들고, 자기가 만든 폴더만 지운다. 고정 경로를 지우지 않는다.
      - Hermes 시험 venv의 Python과 `PYTHONPATH`는 런타임 설치 폴더에서 찾은 값을 쓴다(참고 위치는 `AGENTS.local.md`). 실제로 쓴 값은 산출물의 `env.resolved`에만 남긴다(추적하지 않는 파일).
-     - GD 시험의 `HEJO_TEAM_KIT_LIB`는 참조 키트 트리를 임시 폴더로 복사해 쓴다. 원본 트리의 파일 목록 SHA-256(`find -type f | sort | xargs shasum -a 256 | shasum -a 256`)을 복사 전후로 기록한다.
+     - **GD 시험 입력의 격리 단위는 참조 운영 저장소 클론 전체다.** 키트 `lib`만 복사하지 않는다. 이유는 두 가지다.
+       - 서버 기준 `tests/acceptance/test_google_legacy.py`는 `HEJO_TEAM_KIT_LIB`의 `parents[3]`(클론 루트)에서 지원 선언의 `legacy.team.commit`을 `git archive`한다.
+       - `test_google_deployment.py`는 `parents[2]/bin`(`hermes/bin`)의 실행 파일을 쓴다.
+     - 절차:
+       - ⓐ 참조 클론(`AGENTS.local.md`의 env.sh가 가리키는 `HEJO_TEAM_KIT_LIB`의 `parents[3]`)을 `.git`과 추적하지 않는 파일까지 그대로(`cp -a`) `mktemp -d` 아래로 복사한다.
+       - ⓑ `HEJO_TEAM_KIT_LIB`는 사본 안의 같은 상대 위치(`hermes/plugin-store/team-kit/lib`)로 준다.
+       - ⓒ 실행 전 사전 확인을 `<S0 산출물>/gd-input-check.txt`에 남긴다. 실패하면 GD를 돌리지 않고 멈춘다. 확인 항목:
+         - 사본 HEAD = `5fc52892…`
+         - `git status --porcelain` = 추적하지 않는 `hermes/bin/hermes-room-request` 한 줄
+         - 사본에서 `git cat-file -e <legacy.team.commit>^{commit}` 성공. 값은 서버 기준 `install/google-connection-support.json`에서 읽는다(계획 담당 실측 `8bf1ef46…`).
+         - 서버 기준 worktree에서 `git cat-file -e <legacy.hejo.commit>^{commit}` 성공(실측 `a3df84e4…`, 시험의 `REPOSITORY` = worktree 루트)
+         - `hermes/bin/{hermes-plugin-store,hermes-skill-assemble,hermes-soul-assemble,hermes-room-request}` 존재
+         - 원본 클론의 파일 목록 SHA-256(`find . -path ./.git -prune -o -type f -print | sort | xargs shasum -a 256 | shasum -a 256`)이 사본과 같음
+       - ⓓ 실행 뒤 원본 클론의 같은 SHA와 `git status`가 실행 전과 같은지 기록한다(원본 무변경 확인).
+     - 클론 안 운영 파일 내용은 보고서에 옮기지 않는다(AC-00f).
      - 순서: ① `pytest --collect-only -q`로 전체 노드 목록 저장 → ② 시간 제약 목록 확정(AC-00e) → ③ `pytest <대상> --deselect …(목록) -p no:cacheprovider -o asyncio_default_fixture_loop_scope=function --junitxml=<산출물>/<이름>.xml --durations=0` → ④ 종료 코드를 `<이름>.exit`에 저장 → ⑤ junit XML에서 노드별 결과표와 AC-00d 완전성 등식을 계산
      - 한 번 실행한 기준을 다시 돌리면 이유를 적고 두 결과를 모두 남긴다.
-   - **보고서**: 계획 담당 저장소의 `docs/changes/HEJO-ROOM-SERVER-LINE-20261202/impl-report.md` S0 절이다. 표 본문과 요약을 쓰고 원자료는 `<S0 산출물>`에 둔다. 이 파일만 `git commit --only`로 커밋한다.
+   - **보고서**: 계획 담당 저장소의 `docs/changes/397bab66-cec6-48ee-8481-1c624fe3a19e/impl-report.md` S0 절이다. 표 본문과 요약을 쓰고 원자료는 `<S0 산출물>`에 둔다. 이 파일만 `git commit --only`로 커밋한다.
    - **금지**:
      - 제품 코드·시험 수정, 기존 브랜치·worktree·패치 변경, 새 브랜치 커밋(보고서 커밋 제외)
      - 서버 `<HOME>` 설정·플러그인 링크 변경, 게이트웨이 재시작
