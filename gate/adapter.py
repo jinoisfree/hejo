@@ -1286,7 +1286,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             channel_context = "\n\n".join(
                 part for part in (f"[방 역할]\n{room_role}" if room_role.strip() else None, restored) if part) or None
             primary = _primary if self.forwarder else self
-            if room_id and event_id is None and primary is not None:
+            # Every delivery of a room thread is a running turn, a button answer (event_id set) as well as an owner
+            # message; only a genuine owner message may start a request discovery (below).
+            if room_id and primary is not None:
                 primary.room_requests.turn_started((target, room_id, thread), msg_id)
             token = _delivery_scope.set((target, source.chat_id, thread, msg_id))
             try:
