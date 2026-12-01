@@ -20,4 +20,11 @@
 | QP-03(재) | 차단 | 정상 호출에서 `metadata.thread_id`가 B의 스레드인지 보지 않으면, 잘못된 스레드로 보내도 통과한다 | 수용 | 실행 원본 `files._hejo_file_link`는 `send_document(source.chat_id, …, metadata={'hermes_profile': source.profile, 'thread_id': source.thread_id})`로 보낸다(1146행). 같은 방 안의 다른 스레드(A)로 가도 `chat_id`만 보면 통과하므로 거짓 통과가 맞다. 반영: AT-QP-04c 정상 기대를 "`send_document` 1회, `chat_id`·`metadata.thread_id`·`metadata.hermes_profile` 모두 B 값"으로 바꿨다 |
 | QP-05 | 차단 | AT-QP-10의 `keep` 성공 입력에 원천 글과 `user_said`가 없어, 기존 인용 검사를 지나는지 확인할 수 없다 | 수용 | `learning_review.review`는 `keep`에서 `learning.validate_quote(src, args.get('user_said', ''))`를 부른다. `validate_quote`는 `user_said`가 원천 글(또는 followups) 안에 그대로 있어야 통과한다(`learning.py` 423행 근처). 입력을 정하지 않으면 맞게 구현해도 실패하거나, 시험이 인용 검사를 건너뛰게 만들 수 있다. 반영: AT-QP-10 원천 `text` = "학습 1번 승인, 학습 2번 승인", `keep`의 `user_said` = 같은 문장으로 정했다. 음성 대조(원천에 없는 인용 → 기존 인용 오류, 보고 기록 바이트 그대로)를 더하고, 상태 변경은 보고 기록 파일에서 확인하게 했다 |
 
-남은 것: 3회차 검증.
+## 3회차 (2026-12-01) — APPROVED
+- 대상 planHash `671f67e923632845b438cf2fc9bcacd4cc5b3aa26db88152fbbb602c613a18a1`(spec 3판 + 수락 시험 2회차 보완). 차단 지적 0.
+
+| # | 등급 | 지적 | 처리 | 이유 |
+|---|---|---|---|---|
+| QP-06 | 권고 | 공통 조건상 A와 B는 같은 스레드다. 그러니 AT-QP-04c의 "A의 스레드·다른 값이면 불합격"에서 A 언급을 빼야 정상 기대값이 명확하다 | 보류(문구만, 계획 유지) | 지적이 맞다. 공통 조건에서 A·B는 같은 프로필·방·스레드이므로 "A의 스레드"는 B의 스레드와 같아 판별력이 없다. 다만 합격 기준(`chat_id`·`metadata.thread_id`·`metadata.hermes_profile` 모두 B 값)은 이미 정확하고, 이 문구가 기대값을 바꾸지는 않는다. 통과한 계획 해시를 유지하려고 문서는 고치지 않는다. 구현 담당은 이 괄호를 "B 값과 다르면 불합격"으로 읽는다. 다른 스레드로의 오송신은 같은 AT의 불일치 경우(`THREAD_ID`를 B와 다르게 → `send_document` 0회)와 AT-QP-07이 잡는다. 판정 뒤 현재 명세 반영 때 문구를 정리한다 |
+
+결과: 계획 통과. 예약된 구현 담당이 TASK-01을 시작한다.
