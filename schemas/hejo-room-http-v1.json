@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "hejo room settings HTTP",
+  "description": "Three authenticated HTTP routes of the gate for the app's room settings (four calls). Every route needs `Authorization: Bearer <device token>` from an allowed address and its answers carry `Cache-Control: no-store`. Unknown body fields are rejected. The room request protocol with the installed workshop is a different contract (hejo-room-request-v1.json, hejo-room-request-v2.json). The shelf route reads the same shared originals as the employee shelf (`shelf` websocket frame), narrowed to one room, thread and member; it keeps no copy of them.",
+  "x-routes": {
+    "permissionPreview": {
+      "method": "POST",
+      "path": "/v1/rooms/{room}/permission-preview",
+      "request": "#/$defs/previewRequest",
+      "response": "#/$defs/preview",
+      "statuses": {
+        "200": "preview, rewrite or unavailable",
+        "400": "malformed body or `prepare` is not true",
+        "401": "missing or rejected token",
+        "403": "address not allowed",
+        "404": "the room is unknown or archived",
+        "409": "the room changed while the preview was prepared",
+        "413": "the prompt or the body is over the limit",
+        "415": "the body is not application/json"
+      }
+    },
+    "permissionPolicyRead": {
+      "method": "GET",
+      "path": "/v1/rooms/{room}/permission-policy",
+      "response": "#/$defs/policyState",
+      "statuses": {
+        "200": "the room's saved policy state",
+        "401": "missing or rejected token",
+        "403": "address not allowed",
+        "404": "the room is unknown or archived"
+      }
+    },
+    "permissionPolicySave": {
+      "method": "PUT",
+      "path": "/v1/rooms/{room}/permission-policy",
+      "request": "#/$defs/policySaveRequest",
+      "response": "#/$defs/policyState",
+      "statuses": {
+        "200": "saved; the state after the save",
+        "400": "malformed body or approval",
+        "401": "missing or rejected token",
+        "403": "address not allowed, or `reauth` is not true",
+        "404": "the room is unknown or archived",
+        "409": "the approval does not match the current preview or the room changed",
+        "413": "the prompt or the body is over the limit",
+        "415": "the body is not application/json",
+        "503": "the record or its audit could not be written"
+      }
+    },
+    "roomShelf": {
+      "method": "GET",
+      "path": "/v1/rooms/{room}/threads/{thread}/shelf/{employee}",
+      "response": "#/$defs/shelf",
+      "statuses": {
+        "200": "the items this member may see in this room thread (no-store)",
+        "401": "missing or rejected token",
+        "403": "the employee is not a member of the active room, or the thread is not live",
+        "501": "this gate has no room catalog",
+        "503": "the catalog could not be read in time"
+      }
+    }
+  },
+  "x-limits": {
+    "prompt_bytes": 8192
+  },
+  "$defs": {
+    "approval": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "previewRequest": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "prepare": {
+          "const": true
+        }
+      },
+      "required": [
+        "prompt"
+      ],
+      "additionalProperties": false
+    },
+    "preview": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "enum": [
+            "preview",
+            "rewrite",
+            "unavailable"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/$defs/approval"
+        }
+      },
+      "required": [
+        "status",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "policySaveRequest": {
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/$defs/approval"
+        },
+        "reauth": {
+          "const": true
+        }
+      },
+      "required": [
+        "prompt",
+        "approval",
+        "reauth"
+      ],
+      "additionalProperties": false
+    },
+    "scope": {
+      "oneOf": [
+        {
+          "const": "all"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "policyState": {
+      "type": "object",
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scopes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/scope"
+          }
+        },
+        "delegation_detail": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision",
+        "prompt",
+        "scopes"
+      ],
+      "additionalProperties": false
+    },
+    "shelfItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "tool",
+            "guidebook"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "title"
+      ],
+      "additionalProperties": false
+    },
+    "shelf": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shelfItem"
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

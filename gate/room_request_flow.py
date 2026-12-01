@@ -13,6 +13,7 @@ import uuid
 
 from .auth import AuthRejected
 from . import room_request_approvals as decisions
+from . import reply_rules
 from . import room_request_proposal as proposals
 
 META = "room_request_v1"
@@ -428,7 +429,11 @@ class RoomRequestFlow:
                     frame["buttons"].append({"id": button_id, "label": "상시 도구 제작", "kind": "approval", "style": "default"})
                     values["answers"][button_id] = "choose_workshop"
         self.adapter._validate_frame(frame)
-        saved = await self.journal.append(frame, {META: values, **({"files": attached[1]} if attached else {})})
+        internal = {META: values, **({"files": attached[1]} if attached else {})}
+        if text is not None and frame["reply_state"] == "closed" and not frame["buttons"]:
+            # A closed notice has no buttons. Say so, or the history projection adds the standard reply buttons.
+            internal["button_policy_version"] = reply_rules.EXPLICIT_BUTTONS_VERSION
+        saved = await self.journal.append(frame, internal)
         await self.adapter.server.broadcast(saved)
         self._wake.set()
 

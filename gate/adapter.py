@@ -24,6 +24,11 @@ from .files import FileStore, UnknownFile, RETENTION_SECONDS
 from .server import FrameError, GateServer, LIMITS
 from .context import conversation_lines, with_context, split_text
 from .rooms import RoomCommands, recipients
+from .room_management import change_room_policy
+from .room_request_flow import META as ROOM_REQUEST_META, RoomRequestFlow
+from .room_request_approvals import Request as RoomRequest
+from . import room_request_approvals as room_decisions
+from . import room_request_proposal as room_proposals
 
 log = logging.getLogger(__name__)
 _primary = None
@@ -56,7 +61,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     splits_long_messages = True
     supports_code_blocks = True
 
-    def __init__(self, config):
+    def __init__(self, config, *, room_request_service=None, room_catalog=None, workshop_originals=None):
         super().__init__(config, Platform("hejo"))
         self.discord = None
         self.journal = None
@@ -75,6 +80,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         self._question_locks = WeakValueDictionary()
         self._reply_clock = lambda: datetime.now(timezone.utc)
         self._stream_parts = {}
+        self.room_requests = RoomRequestFlow(self, room_request_service)
+        self.room_catalog = room_catalog
+        self.workshop_originals = workshop_originals
+        self._room_request_recovery = None
 
     def employees(self):
         runner = self.gateway_runner
@@ -154,6 +163,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             self.server.agent_deletion.recover()
             await self._finish_thread_deletions()
             self.cleanup_rooms()
+            await self.room_requests.recover_workshop_choices()
             await self.server.start(self.config.extra.get("listen", ["127.0.0.1"]),
                                     self.config.extra.get("port", 47820))
             self.auth.local_code(self.server.port)
@@ -172,6 +182,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         self._wire_plugin_handlers(self.server)
         self._mark_connected()
         _primary = self
+        if self.room_requests.service is not None:
+            self._room_request_recovery = asyncio.create_task(self.room_requests.recover())
+            self.room_requests.start()
         self._file_cleanup_task = asyncio.create_task(self._cleanup_files())
         return True
 
@@ -200,6 +213,11 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if self.forwarder:
             self._mark_disconnected()
             return
+        if self._room_request_recovery is not None:
+            self._room_request_recovery.cancel()
+            await asyncio.gather(self._room_request_recovery, return_exceptions=True)
+            self._room_request_recovery = None
+        await self.room_requests.stop()
         if self.discord:
             await self.discord.close()
         if self._register_task:
@@ -568,7 +586,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         owner = getattr(self, "_owner_profile", None) or "default"
         scope = _delivery_scope.get() if not self.forwarder else None
         if scope is not None:
-            owner, scoped_chat, scoped_thread = scope
+            # Local deletion supplies the address and thread without an origin message.
+            owner, scoped_chat, scoped_thread = scope[:3]
             if chat_id != scoped_chat:
                 return False
         target = _primary if self.forwarder else self
@@ -804,7 +823,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             allow_gateway_control=False, raw_message={"text": original["text"]},
             metadata={"project_continuation": True, "project_delivery": delivery_id})
         token = _project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
-        scope = _delivery_scope.set((target, chat, thread))
+        scope = _delivery_scope.set((target, chat, thread, msg))
         try:
             await self.handle_message(event)
         finally:
@@ -856,6 +875,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     return await self.server.error("button_expired", frame.get("id"), conn)
                 if error := self._question_error(original, conn):
                     return await self.server.error(error, frame.get("id"), conn)
+                request_prompt = original.get("_meta", {}).get(ROOM_REQUEST_META)
+                if request_prompt is not None and "state" in request_prompt:
+                    # Anything written by the room request flow, answered or not: its own journal state decides.
+                    # There is no undo window or click_ack, and a stale click must not become an owner answer.
+                    if source is not None or client_key is not None:
+                        raise FrameError("button_expired")
+                    await self.room_requests.click(frame, conn, request_prompt)
+                    return
                 button_id = frame["button_id"]
 
                 if client_key is not None:
@@ -1061,6 +1088,102 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 log.warning("retract_notify_failed type=%s", type(exc).__name__)
             await conn.send(dict(v=1, type="retract_ack", answer_id=identifier))
 
+    def current_delivery(self):
+        """(employee, room_id, thread_id, message_id) of the owner message being delivered now, else None."""
+        scope = _delivery_scope.get()
+        if (not scope or len(scope) != 4 or not isinstance(scope[1], str) or not scope[1].startswith("room:")
+                or not isinstance(scope[3], str)):
+            return None
+        employee, chat, thread, message = scope
+        return employee, chat[5:], thread, message
+
+    def _room_requests_for(self, request):
+        """The flow that owns the journal when the request is the delivery being handled now, else None."""
+        if _delivery_scope.get() != (request.employee_id, "room:" + request.room_id, request.thread_id, request.id):
+            return None
+        target = _primary if self.forwarder else self
+        return target.room_requests if target is not None else None
+
+    async def offer_room_request(self, check, selection, progress):
+        flow = self._room_requests_for(check.request)
+        return await flow.offer(check, selection, progress) if flow is not None else False
+
+    async def propose_room_request(self, kind, payload):
+        """An employee's proposal for the owner's approval: "offered", "denied" or "unavailable".
+
+        kind is "referral" (publish a draft and assign it to the requesting employee) or "revoke" (revoke
+        one employee's assignment). The payload names the delivery it belongs to; the gate accepts it
+        only while that is the owner message being delivered. A refused proposal writes nothing.
+        """
+        proposal = room_proposals.parse(kind, payload)
+        flow = self._room_requests_for(proposal.request) if proposal is not None else None
+        if flow is None or flow.service is None:
+            return "denied" if flow is None else "unavailable"
+        request = proposal.request
+        target = _primary if self.forwarder else self
+        if (
+            flow._latest(request.id) or not flow._live(request)
+            or (proposal.target is not None and not any(item["id"] == proposal.target for item in target.employees()))
+        ):
+            return "denied"
+        if await flow.negotiated(request) != 2:
+            return "unavailable"
+        check = room_decisions.Preparation(request, item_available=False, access_allowed=True)
+        selection = room_decisions.Selection(room_decisions.CandidateStatus.ELIGIBLE, proposal.plan)
+        return await flow.offer_as(
+            check, selection, proposal.progress, revoking=proposal.kind == "revoke",
+            carried={"version": 2, "proposal": proposal.record},
+        )
+
+    async def room_turn_finished(self):
+        """The turn of the delivery being handled is over. Only that delivery's own turn is ended; a call
+        from outside a delivery, or for a turn already ended, is ignored."""
+        target = _primary if self.forwarder else self
+        return target is not None and target.room_requests.turn_finished(self.current_delivery())
+
+    async def wake_room_request(self, request_id):
+        """Look again now at a request waiting for a guidebook read. Only a delivery of that request may ask."""
+        scope = self.current_delivery()
+        target = _primary if self.forwarder else self
+        return target is not None and target.room_requests.wake(request_id, scope)
+
+    async def deliver_start(self, request, start_id, note, basis):
+        """One employee turn in the request's room thread, caused by the owner's recorded start approval.
+
+        It is not an owner message: nothing is written as one, and the event carries its basis in raw_message.
+        """
+        room = self.journal.rooms.get(request.room_id)
+        cleanup = getattr(self.server, "agent_deletion", None)
+        if (
+            room is None or request.employee_id not in room.get("members", ()) or room.get("archived")
+            or (cleanup and cleanup.blocked(request.employee_id)) or request.room_id in self.journal.deleted_rooms
+            or self.journal.deleted(request.room_id, request.thread_id)
+        ):
+            return False
+        source = self.build_source(chat_id="room:" + request.room_id, chat_type="dm", user_id="owner",
+                                   thread_id=request.thread_id, message_id=start_id)
+        source.profile = request.employee_id
+        description = (room.get("description") or "")
+        token = _delivery_scope.set((request.employee_id, source.chat_id, request.thread_id, start_id))
+        try:
+            await self.handle_message(MessageEvent(
+                text=note, source=source, user_id="owner", message_id=start_id,
+                channel_context=f"[방 역할]\n{description}" if description.strip() else None,
+                raw_message={"hejo_start_delivery": basis}))
+        finally:
+            _delivery_scope.reset(token)
+        return True
+
+    async def delegated_room_policy(self, target_room_id, prompt, *, approval=None):
+        """Preview or apply a change from the gate's verified owner-message delivery."""
+        scope = _delivery_scope.get()
+        primary = _primary if self.forwarder else self
+        if not scope or len(scope) != 4 or not scope[1].startswith("room:") or primary is None or primary.server is None:
+            return {"outcome": "denied", "effects": []}
+        employee, chat, thread, message = scope
+        return await change_room_policy(primary.server, RoomRequest(message, chat[5:], thread, employee),
+                                        target_room_id, prompt, approval)
+
     async def receive(self, frame, conn, raw=None, *, event_id=None, prior_context=None):
         room_id = frame.get("room")
         employee = frame["employee"]
@@ -1162,12 +1285,17 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             # The saved room role comes first, then the restored conversation.
             channel_context = "\n\n".join(
                 part for part in (f"[방 역할]\n{room_role}" if room_role.strip() else None, restored) if part) or None
-            token = _delivery_scope.set((target, source.chat_id, thread))
+            primary = _primary if self.forwarder else self
+            if room_id and event_id is None and primary is not None:
+                primary.room_requests.turn_started((target, room_id, thread), msg_id)
+            token = _delivery_scope.set((target, source.chat_id, thread, msg_id))
             try:
                 await self.handle_message(MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
                     channel_context=channel_context,
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))
+                if room_id and event_id is None and self.room_requests.service is not None:
+                    self.room_requests.observe_delivery(RoomRequest(msg_id, room_id, thread, target))
             finally:
                 _delivery_scope.reset(token)
         await asyncio.gather(*(deliver(target) for target in targets))

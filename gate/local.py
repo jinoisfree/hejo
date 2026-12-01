@@ -240,7 +240,7 @@ class LocalIngress:
                 return web.json_response({})
             chat = self.scope(data['employee'], row.get('room'), row['thread'])
             from .adapter import _delivery_scope
-            token = _delivery_scope.set((data['employee'], chat, row['thread']))
+            token = _delivery_scope.set((data['employee'], chat, row['thread'], None))  # four values; a local delete has no origin message
             try:
                 if not await a.delete_message(chat, row['msg_id']):
                     raise Rejected('journal_write_failed', 503)

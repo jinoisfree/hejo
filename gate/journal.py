@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import mkstemp
 
 from .history import HistoryIndex
+from .room_policy import ROOM_DELEGATIONS_META, ROOM_POLICY_META, StoredRoomPolicy, decode_delegations
 
 log = logging.getLogger(__name__)
 RECORD_TYPES = {"message", "edit", "delete", "state", "room", "room_delete"}
@@ -56,6 +57,8 @@ class Journal:
         self.deleted_messages = set()
         self.rooms, self.deleted_rooms = {}, {}
         self.room_revisions = {}
+        self.room_policies = {}
+        self.room_delegations = {}
         self.has_compact_rooms = False
 
     def open(self):
@@ -114,6 +117,8 @@ class Journal:
         self.message_threads, self.deleted_threads = {}, {}
         self.rooms, self.deleted_rooms = {}, {}
         self.room_revisions = {}
+        self.room_policies = {}
+        self.room_delegations = {}
         self.has_compact_rooms = False
         self.deleted_messages = set()
         self.history = HistoryIndex()
@@ -129,10 +134,20 @@ class Journal:
             self.rooms[room["id"]] = room
             self.room_revisions[room["id"]] = row["seq"]
             self.has_compact_rooms |= len(room["members"]) < 2
+            internal = row.get("_meta", {})
+            if ROOM_POLICY_META in internal:
+                try:
+                    self.room_policies[room["id"]] = StoredRoomPolicy.decode(internal[ROOM_POLICY_META])
+                except ValueError as exc:
+                    raise HejoJournalError("invalid_room_policy") from exc
+            if ROOM_DELEGATIONS_META in internal:
+                self.room_delegations[room["id"]] = self._room_delegations(row, internal)
         if row["type"] == "room_delete":
             self.deleted_rooms[row["room"]] = row
             self.rooms.pop(row["room"], None)
             self.room_revisions.pop(row["room"], None)
+            self.room_policies.pop(row["room"], None)
+            self.room_delegations.pop(row["room"], None)
         if row["type"] == "message":
             self.message_threads[row["msg_id"]] = (row.get("room", row["employee"]), row["thread"])
         if row["type"] == "delete" and row.get("scope") == "thread":
@@ -186,6 +201,12 @@ class Journal:
     def deleted(self, room, thread):
         return (room, thread) in self.deleted_threads
 
+    def has_live_thread(self, room, thread):
+        if self.deleted(room, thread) or room in self.deleted_rooms:
+            return False
+        return any(scope == (room, thread) and msg_id not in self.deleted_messages
+                   for msg_id, scope in self.message_threads.items())
+
     def hidden(self, row):
         key = self.message_threads.get(row.get("msg_id"))
         return row.get("msg_id") in self.deleted_messages or key in self.deleted_threads or (key is not None and key[0] in self.deleted_rooms)
@@ -214,6 +235,13 @@ class Journal:
             return {"v": 1, "type": "delete", "seq": row["seq"], "msg_id": row["msg_id"]}
         return self.public(row)
 
+    @staticmethod
+    def _room_delegations(row, internal):
+        try:
+            return decode_delegations(row["room"]["id"], internal[ROOM_DELEGATIONS_META])
+        except (TypeError, ValueError) as exc:
+            raise HejoJournalError("invalid_room_delegations") from exc
+
     async def append(self, frame, internal=None):
         async with self.lock:
             if self.fd is None or self.faulted:
@@ -221,6 +249,14 @@ class Journal:
             row = dict(frame, seq=self.head + 1)
             if internal:
                 row["_meta"] = internal
+                # Validate before committing the row to disk.
+                if row["type"] == "room" and ROOM_POLICY_META in internal:
+                    try:
+                        StoredRoomPolicy.decode(internal[ROOM_POLICY_META])
+                    except ValueError as exc:
+                        raise HejoJournalError("invalid_room_policy") from exc
+                if row["type"] == "room" and ROOM_DELEGATIONS_META in internal:
+                    self._room_delegations(row, internal)
             data = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             month = datetime.now(timezone.utc).strftime("%Y-%m")
             month = max([month] + [p.stem for p in self.path.glob("????-??.jsonl")])

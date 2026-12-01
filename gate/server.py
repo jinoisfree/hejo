@@ -1,9 +1,12 @@
 """Address/auth boundary, websocket framing and per-device replay state."""
 import asyncio
 from dataclasses import dataclass, field
+import hmac
 import ipaddress
 import json
 import logging
+import os
+import secrets
 import traceback
 import time
 from collections import deque
@@ -24,6 +27,11 @@ from .journal import HejoJournalError
 from .history import HistorySession, HistoryError, encoded, PAGE_BYTES
 from .history_queries import HistoryQueries, stamp
 from .history_search import available as history_search_available
+from .room_catalog import RoomCatalogUnsupported
+from .room_delegation import RoomPolicy
+from .room_delegation_prompt import delegation_detail, draft_delegations, split_prompt
+from .room_permission_preview import MAX_PROMPT_BYTES, interpret, named_original_kinds
+from .room_policy import ROOM_DELEGATIONS_META, ROOM_POLICY_META, StoredRoomPolicy, encode_delegations
 from .rooms import ROOM_DESCRIPTION_PRESERVE, ROOM_MEMBERSHIP
 from hermes_constants import get_hermes_home
 
@@ -140,6 +148,7 @@ class GateServer:
         self.connections = set()
         self.welcoming = set()
         self.room_membership_writes = adapter.config.extra.get('room_membership_writes') is True
+        self.room_policy_preview_key = secrets.token_bytes(32)
         self.runner = None
         self.sites = []
         self.tasks = set()
@@ -171,6 +180,10 @@ class GateServer:
         app.router.add_route("GET", "/v1/pictures/{kind}/{identifier}", self.picture)
         app.router.add_route("PUT", "/v1/pictures/{kind}/{identifier}", self.picture)
         app.router.add_route("DELETE", "/v1/pictures/{kind}/{identifier}", self.picture)
+        app.router.add_post("/v1/rooms/{room}/permission-preview", self.room_permission_preview)
+        app.router.add_get("/v1/rooms/{room}/permission-policy", self.read_room_policy)
+        app.router.add_put("/v1/rooms/{room}/permission-policy", self.save_room_policy)
+        app.router.add_get("/v1/rooms/{room}/threads/{thread}/shelf/{employee}", self.room_shelf)
         # Access logs contain no credential-bearing frame data or query strings.
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
@@ -228,7 +241,7 @@ class GateServer:
         except (ConnectionError, RuntimeError, TimeoutError):
             log.warning('deadline_close_failed reason=connection_closed')
 
-    async def http_auth(self, request):
+    async def http_auth(self, request, *, fresh=False):
         if self.agent_deletion.history_locked:
             raise web.HTTPServiceUnavailable()
         if not allowed_address(request.remote):
@@ -237,9 +250,294 @@ class GateServer:
         if not authorization.startswith("Bearer "):
             raise web.HTTPUnauthorized()
         try:
-            return await self.authenticate(authorization[7:])
+            return await self.authenticate(authorization[7:], fresh=fresh)
         except AuthRejected:
             raise web.HTTPUnauthorized() from None
+
+    @staticmethod
+    async def room_policy_input(request, *allowed_keys):
+        if request.content_type != "application/json":
+            raise web.HTTPUnsupportedMediaType()
+        body_limit = MAX_PROMPT_BYTES * 6 + 256  # JSON may escape a character.
+        try:
+            await request.content.readexactly(body_limit + 1)
+        except asyncio.IncompleteReadError as exc:
+            body = exc.partial
+        else:
+            raise web.HTTPRequestEntityTooLarge(max_size=body_limit, actual_size=body_limit + 1)
+        try:
+            payload = json.loads(body)
+            if not isinstance(payload, dict) or payload.keys() not in allowed_keys or not isinstance(payload.get("prompt"), str):
+                raise ValueError("invalid preview input")
+            prompt = payload["prompt"]
+            size = len(prompt.encode("utf-8"))
+        except (ValueError, RecursionError):
+            raise web.HTTPBadRequest() from None
+        if size > MAX_PROMPT_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_PROMPT_BYTES, actual_size=size)
+        return payload
+
+    async def room_permission_catalog(self, request, prompt):
+        room_id = request.match_info["room"]
+        kinds = self.room_permission_original_kinds(room_id, prompt) if self.adapter.workshop_originals is not None else frozenset()
+        if not kinds:
+            return {}, None
+        await self.http_auth(request, fresh=True)
+        if self.active_room(room_id) is None:
+            raise web.HTTPNotFound()
+        revision = self.adapter.journal.room_revisions[room_id]
+        return await self.lookup_workshop_originals(room_id, kinds), revision
+
+    async def lookup_workshop_originals(self, room_id, kinds):
+        provider = self.adapter.workshop_originals
+        if provider is None or not kinds:
+            return {}
+        try:
+            async with asyncio.timeout(5):
+                catalog = await provider(room_id, kinds)
+            if not isinstance(catalog, dict) or not catalog.keys() <= kinds:
+                raise ValueError("invalid original catalog")
+            for items in catalog.values():
+                if not isinstance(items, dict) or not all(
+                    isinstance(value, str) and value.strip() for item in items.items() for value in item
+                ):
+                    raise ValueError("invalid original entries")
+        except Exception:
+            # Missing, unsupported, or invalid authority cannot confirm an original.
+            return {}
+        return catalog
+
+    def current_room_policy(self, room):
+        stored = self.adapter.journal.room_policies.get(room["id"])
+        return RoomPolicy(room.get("description", ""), stored.policy.permissions if stored else ())
+
+    def saved_room_permission_prompt(self, room_id):
+        stored = self.adapter.journal.room_policies.get(room_id)
+        return split_prompt(stored.prompt)[0] if stored else None
+
+    def room_permission_original_kinds(self, room_id, prompt):
+        return named_original_kinds(prompt, saved_prompt=self.saved_room_permission_prompt(room_id))
+
+    def interpret_room_permission(self, prompt, room, catalog):
+        current = self.current_room_policy(room)
+        saved_prompt = self.saved_room_permission_prompt(room["id"])
+        return interpret(prompt, current, catalog=catalog, saved_prompt=saved_prompt)
+
+    @staticmethod
+    def room_policy_response(result):
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
+
+    def room_policy_approval(self, room_id, device, revision, candidate, delegations=None):
+        values = [room_id, device, revision, candidate.encode()]
+        if delegations is not None:
+            values.append(encode_delegations(delegations))
+        binding = json.dumps(values, sort_keys=True, separators=(",", ":")).encode()
+        return hmac.digest(self.room_policy_preview_key, binding, "sha256").hex()
+
+    def pending_owner_delegation_edits(self, origin, edits):
+        # The saved prompt is a record of completed commands. Current rules are
+        # authoritative for those lines, even if a room name now resolves differently.
+        stored = self.adapter.journal.room_policies.get(origin)
+        saved_lines = set(split_prompt(stored.prompt)[1]) if stored else set()
+        return [line for line in edits if line not in saved_lines]
+
+    async def owner_delegation_catalog(self, request, edits):
+        if not edits:
+            return {}
+        await self.http_auth(request, fresh=True)
+        origin = request.match_info["room"]
+        if self.active_room(origin) is None:
+            raise web.HTTPNotFound()
+        journal = self.adapter.journal
+        edits = self.pending_owner_delegation_edits(origin, edits)
+        try:
+            _, checks = draft_delegations(origin, edits, journal.rooms, journal.room_delegations.get(origin, ()))
+        except ValueError:
+            return {}
+        kinds_by_room = {}
+        for target, kind, _ in checks:
+            kinds_by_room.setdefault(target, set()).add(kind)
+        catalogs = await asyncio.gather(*(self.lookup_workshop_originals(target, frozenset(kinds))
+                                          for target, kinds in kinds_by_room.items()))
+        return dict(zip(kinds_by_room, catalogs, strict=True))
+
+    def owner_room_permission_candidate(self, room, prompt, ordinary, edits, catalog, original_catalogs):
+        if edits and not ordinary.strip():
+            result, policy = {"status": "preview", "detail": ""}, self.current_room_policy(room)
+        else:
+            result, policy = self.interpret_room_permission(ordinary, room, catalog)
+        if policy is None:
+            return result, None, None
+        candidate = StoredRoomPolicy(prompt, policy)
+        if not edits:
+            return result, candidate, None
+
+        journal = self.adapter.journal
+        current = journal.room_delegations.get(room["id"], ())
+        try:
+            pending = self.pending_owner_delegation_edits(room["id"], edits)
+            rules, checks = draft_delegations(room["id"], pending, journal.rooms, current)
+        except ValueError as exc:
+            return {"status": "rewrite", "detail": str(exc)}, None, None
+        for target, kind, item in checks:
+            listed = original_catalogs.get(target, {}).get(kind)
+            if listed is None:
+                return {"status": "unavailable", "detail": "대상 방의 원본 ID를 확인할 수 없어요."}, None, None
+            if item not in listed:
+                return {"status": "rewrite", "detail": "대상 방에서 확인된 공방 원본 ID를 적어 주세요."}, None, None
+        before, after = delegation_detail(current, journal.rooms), delegation_detail(rules, journal.rooms)
+        changed = frozenset(rules) != frozenset(current)
+        heading = "관리실 위임 · 변경" if changed else "관리실 위임 · 유지"
+        result["detail"] = "\n".join(filter(None, (result["detail"], heading, "현재", before, "변경 후", after)))
+        if not changed and not ordinary.strip():
+            return result, None, None
+        return result, candidate, rules if changed else None
+
+    async def room_permission_preview(self, request):
+        await self.http_auth(request)
+        payload = await self.room_policy_input(request, {"prompt"}, {"prompt", "prepare"})
+        if "prepare" in payload and payload["prepare"] is not True:
+            raise web.HTTPBadRequest()
+        ordinary, edits = split_prompt(payload["prompt"])
+        catalog, lookup_revision = await self.room_permission_catalog(request, ordinary)
+        original_catalogs = await self.owner_delegation_catalog(request, edits)
+        device, _ = await self.http_auth(request, fresh=True)
+        room = self.active_room(request.match_info["room"])
+        if room is None:
+            raise web.HTTPNotFound()
+        revision = self.adapter.journal.room_revisions[room["id"]]
+        if lookup_revision is not None and lookup_revision != revision:
+            raise web.HTTPConflict()
+        result, candidate, rules = self.owner_room_permission_candidate(
+            room, payload["prompt"], ordinary, edits, catalog, original_catalogs,
+        )
+        if candidate is not None and "prepare" in payload:
+            result["approval"] = self.room_policy_approval(room["id"], device, revision, candidate, rules)
+        return self.room_policy_response(result)
+
+    def room_policy_state(self, room):
+        journal = self.adapter.journal
+        stored = journal.room_policies.get(room["id"])
+        state = {"revision": journal.room_revisions[room["id"]], "prompt": stored.prompt if stored else None,
+                 "scopes": stored.encode()["scopes"] if stored else {}}
+        if room["id"] in journal.room_delegations:
+            state["delegation_detail"] = delegation_detail(journal.room_delegations[room["id"]], journal.rooms)
+        return state
+
+    async def read_room_policy(self, request):
+        await self.http_auth(request, fresh=True)
+        room = self.active_room(request.match_info["room"])
+        if room is None:
+            raise web.HTTPNotFound()
+        return self.room_policy_response(self.room_policy_state(room))
+
+    async def save_room_policy(self, request):
+        await self.http_auth(request)
+        payload = await self.room_policy_input(request, {"prompt", "approval", "reauth"})
+        approval = payload["approval"]
+        if (not isinstance(approval, str) or len(approval) != 64
+                or any(character not in "0123456789abcdef" for character in approval)):
+            raise web.HTTPBadRequest()
+        if payload["reauth"] is not True:
+            raise web.HTTPForbidden()
+        ordinary, edits = split_prompt(payload["prompt"])
+        catalog, lookup_revision = await self.room_permission_catalog(request, ordinary)
+        original_catalogs = await self.owner_delegation_catalog(request, edits)
+        async with self.adapter.files.lock, self.adapter._publish_lock:
+            device, _ = await self.http_auth(request, fresh=True)
+            room_id = request.match_info["room"]
+            room = self.active_room(room_id)
+            if room is None:
+                raise web.HTTPNotFound()
+            journal = self.adapter.journal
+            revision = journal.room_revisions[room_id]
+            if lookup_revision is not None and lookup_revision != revision:
+                raise web.HTTPConflict()
+            _, candidate, rules = self.owner_room_permission_candidate(
+                room, payload["prompt"], ordinary, edits, catalog, original_catalogs,
+            )
+            if candidate is None:
+                raise web.HTTPConflict()
+            if not hmac.compare_digest(approval, self.room_policy_approval(room_id, device, revision, candidate, rules)):
+                raise web.HTTPConflict()
+            audit = dict(device=device, profile="", connection="room_permission", action="save",
+                         job=room_id, expected=revision)
+            state = await self.commit_room_policy(room, candidate, audit, rules)
+        return self.room_policy_response(state)
+
+    async def commit_room_policy(self, room, candidate, audit, delegations=None):
+        """Commit a validated candidate while the caller holds file and publication locks."""
+        frame = {"v": 1, "type": "room", "room": {**room, "description": candidate.policy.instructions}}
+        self.adapter._validate_frame(frame)
+        internal = {ROOM_POLICY_META: candidate.encode()}
+        if delegations is not None:
+            internal[ROOM_DELEGATIONS_META] = encode_delegations(delegations)
+        try:
+            self.agent_management.audit.append(**audit, outcome="requested")
+            committed = await self.adapter.journal.append(frame, internal)
+        except (OSError, HejoJournalError):
+            raise web.HTTPServiceUnavailable() from None
+        try:
+            self.agent_management.audit.append(**audit, outcome="saved")
+        except OSError:
+            log.warning("room_permission_audit_failed")
+        await self.broadcast(committed)
+        return self.room_policy_state(frame["room"])
+
+    def active_room(self, room_id):
+        room = self.adapter.journal.rooms.get(room_id)
+        return room if room is not None and not room.get("archived") else None
+
+    def shelf_member(self, room_id, employee):
+        room = self.active_room(room_id)
+        return (room is not None and employee in room["members"]
+                and any(person["id"] == employee for person in self.adapter.employees()))
+
+    async def room_shelf(self, request):
+        await self.http_auth(request, fresh=True)
+        room_id, employee = request.match_info["room"], request.match_info["employee"]
+        headers = {"Cache-Control": "no-store"}
+        thread = request.match_info["thread"]
+
+        def allowed_scope():
+            return (self.shelf_member(room_id, employee)
+                    and self.adapter.journal.has_live_thread(room_id, thread))
+
+        if not allowed_scope():
+            raise web.HTTPForbidden(headers=headers)
+        provider = self.adapter.room_catalog
+        if provider is None:
+            raise web.HTTPNotImplemented(headers=headers)
+        async def lookup():
+            return await provider(room_id, employee, thread)
+
+        pending = asyncio.create_task(lookup())
+        try:
+            async with asyncio.timeout(5):
+                while not pending.done():
+                    transport = request.transport
+                    if transport is None or transport.is_closing():
+                        raise asyncio.CancelledError
+                    await asyncio.wait({pending}, timeout=.05)
+                items = pending.result()
+            projected = []
+            for item in items:
+                kind, identifier, title = item["kind"], item["id"], item["title"]
+                if kind not in ("tool", "guidebook") or not all(isinstance(value, str) and value for value in (identifier, title)):
+                    raise ValueError("invalid catalog item")
+                projected.append({"kind": kind, "id": identifier, "title": title})
+        except RoomCatalogUnsupported:
+            raise web.HTTPNotImplemented(headers=headers) from None
+        except Exception:
+            raise web.HTTPServiceUnavailable(headers=headers) from None
+        finally:
+            if not pending.done():
+                pending.cancel()
+            await asyncio.gather(pending, return_exceptions=True)
+        await self.http_auth(request, fresh=True)
+        if not allowed_scope():
+            raise web.HTTPForbidden(headers=headers)
+        return web.json_response({"items": projected}, headers=headers)
 
     async def history_capabilities(self, request):
         if not allowed_address(request.remote):

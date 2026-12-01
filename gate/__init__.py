@@ -1,5 +1,6 @@
 """Hermes platform plugin entry point."""
 import importlib.util
+import os
 
 
 def check_requirements():
@@ -7,8 +8,28 @@ def check_requirements():
 
 
 def create_adapter(config):
+    from hermes_constants import get_hermes_home
     from .adapter import HejoAdapter
-    return HejoAdapter(config)
+    from .room_catalog import RoomCatalogProcess, decode_response, encode_request
+    from .room_request_service import RoomRequestService
+
+    home = get_hermes_home().absolute()
+    process_env = {
+        "HERMES_HOME": str(home),
+        "HERMES_DISABLE_LAZY_INSTALLS": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+    }
+    catalog = RoomCatalogProcess(
+        home / "bin" / "hermes-room-catalog",
+        encode_request=encode_request,
+        decode_response=decode_response,
+        env={**os.environ, **process_env},
+    )
+    service = RoomRequestService(
+        home / "bin" / "hermes-room-request",
+        env={"PATH": os.environ.get("PATH", os.defpath), **process_env},
+    )
+    return HejoAdapter(config, room_catalog=catalog, room_request_service=service)
 
 
 def apply_yaml_config(yaml_cfg, platform_cfg):
