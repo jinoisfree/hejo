@@ -866,3 +866,34 @@ async def test_at12b_workshop_choice_requires_fresh_first_approval(registered, m
             assert service.calls == [(PREPARE, RECIPIENT), (EXECUTE, RECIPIENT), (SUBMIT, WORKSHOP), (RUN, None)]
         finally:
             await gate.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_a_stale_click_on_a_room_request_prompt_is_ignored_in_silence(registered, monkeypatch):
+    """The room request flow owns every message it wrote. A click on one of its answered prompts is not an
+    owner answer for the generic button path: nothing is recorded and the owner's connection gets no error."""
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    service = RoutesService(())
+    gate = await start_gate(service, manual=False)
+    async with ClientSession(trust_env=False) as session:
+        try:
+            owner, _ = await connect_owner(session, gate)
+            room, thread, request = await offer(owner)
+            first = await receive(owner, lambda frame: bool(frame.get("buttons")))
+            await click(owner, first)
+            await receive(owner, lambda frame: bool(frame.get("buttons")))
+            await barrier(owner)
+            head = gate.journal.head
+            await click(owner, first)
+            await owner.send_json({"v": 1, "type": "roster", "id": str(uuid.uuid4())})
+            seen = []
+            while True:
+                frame = await owner.receive_json()
+                seen.append(frame["type"])
+                if frame["type"] == "roster":
+                    break
+            assert "error" not in seen and seen == ["roster"]
+            assert gate.journal.head == head
+            assert not any(row.get("answer_to") for row in gate.journal.records)
+        finally:
+            await gate.disconnect()
