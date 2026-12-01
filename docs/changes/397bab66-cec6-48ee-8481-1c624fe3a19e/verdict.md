@@ -82,3 +82,49 @@
    - S2 격리 설치 검증과 독립 검토
 
 9. **현재 명세 반영 요청**: 없음(S0은 제품을 바꾸지 않는다).
+
+## 검증 판정: 397bab66 / S1 공개 tip 위 서버 전용 층 이식
+
+1. **판정: S1 단위 완료. 작업 전체는 부분 완료이고 S2(격리 설치 검증·독립 검토)가 남았다.**
+
+2. **검증 조건**
+   - 교차 모델. 같은 대화 검토라서 `handoff-s1.md`·`impl-report.md` S1 절·실제 diff를 다시 읽었다.
+   - 대상: 후보 브랜치 `hejo-server-line-20261202` HEAD `393c5d091485b17ce2bc84e44ba3b00111debb74`(c0fda0d 위 5커밋, `git status` 0건).
+   - 배정 worktree에 변경이 없는 것은 인계서 9절(배정 worktree 미사용)대로다. 플러그인의 "변경 없음" 수집과 맞는다.
+
+3. **설계 적합성(4.2): 적합.**
+   - 해제 방식은 키트 행의 `disconnect_mode` 선언 하나를 원본으로 집행한다. 문 코드(시험 제외)에 `google-personal` 문자열은 0건이다(HAF-04, 사용자 제약).
+   - 선언이 없는 행은 공개 동작 그대로다(`options` 없음).
+   - 손잡이는 문이 발급한다. 키트 작업 id는 손잡이 튜플 안에만 있고 응답·감사에 나가지 않는다(수락 시험 단언). 기기·프로필 결속, 주입 시계 900초, 1회 취소, 재연결·해제 시 무효화가 handoff 01d 1~7과 맞는다.
+   - `owner_message` `files`는 기록장 메타 읽기만 한다.
+   - 새 칸·두 번째 원본은 없다. `app/`·`docs/`·`schemas/` 변경은 0이다(`git diff --stat c0fda0d HEAD -- app docs schemas` 출력 없음).
+
+4. **직접 확인한 것**
+   - 코드 diff 3파일(`adapter.py`·`connection_manager.py`·`connection_runtime.py`)을 전부 읽었다.
+   - 이식 바이트 대조: `git diff --quiet 64a20c7 HEAD -- install 4파일` 종료 0. GD·방 묶음 11파일은 64a20c7 blob과 같고, `test_google_legacy.py`와 첨부 시험 3파일은 a609eb3 blob과 같다. `HEJO-GOOGLE-DISCONNECT.md`는 `1315ea7`이다. 수락 시험 2파일 SHA-256 앞 16자는 `4914874881968ac8`·`19121509a930622a`로 작성본과 같다.
+   - 독립 집계기(S0 때 만든 JSONL 해석기)로 `full.report.jsonl`을 다시 셌다: 수집 1521 + 시간 제약 25 = 1546(collect 원본과 같음), passed 1505 / failed 16, 수집 오류·결과 없음·error·skipped 0. 비통과 16노드가 B_OPS(E_GD ∪ E_PUB)와 `diff` 0이다.
+   - 노드별로 본 결과(모두 passed, skipped 0): 방 묶음 27, 참고 사진 통합 1, 첨부 2, 새 해제 수락 시험 21, `test_conn_manage` 23, `test_install.py` 52(uninstall 순서 회귀 at_hf_28·72 포함). GD는 failed 12 / passed 278이다.
+   - 입력 확인: `full.gd-input-check.txt`에서 클론 HEAD `5fc52892…`, 파일 목록 SHA 같음, 보관 파일 SHA 앞 20자 `9a994e5df9974770b5ed`·`6b5de6410f5b4a18f36e`.
+   - 결함 주입: inj1(선언 검사 삭제)은 failed 8 / passed 36, inj2(`files` 제거)는 failed 4 / passed 2로 둘 다 검출됐다. 종료 코드는 둘 다 1이다.
+   - `scan_private`: c0fda0d와 S1 출력을 정렬 `diff`한 결과 0이다.
+
+5. **지적과 처분**
+
+   | # | 구분 | 내용 | 처분 |
+   |---|---|---|---|
+   | V-4 | 비차단(문서) | `impl-report.md` S1 절에 임시 루트 리터럴(S0의 V-1과 같은 종류) | 계획 담당이 자리표시자로 고쳤다(이 판정 커밋) |
+   | V-5 | 비차단(설계 해석) | 만료된 손잡이로 취소하면 키트 `account_cancel`을 부르지 않고 TIMEOUT을 돌려준다(구현 담당 판단 요청 1) | 수락. 키트 작업도 자체 만료(키트 `AUTH_SECONDS`)가 있고, 문이 900초 뒤 키트에 대신 요청하면 결속이 풀린 뒤의 호출이 된다. 앱 쪽 결과는 실패로 같다 |
+   | V-6 | 수락 | 목록 밖 2초 이상 20건 | S0과 같은 부류(가짜 시계 누적·파일·자식 프로세스). 실제 sleep 1초 이상은 없다 |
+   | V-7 | 수락 | 커밋별 개별 시험은 S1-4·S1-5만 실행 | HEAD 전체 회귀와 묶음별 바이트 대조로 갈음한다. 중간 커밋은 설치·운영 대상이 아니다 |
+
+6. **기획설계로 넘긴 것**
+   - S2 설계: 후보 HEAD `393c5d0`으로 격리 `HERMES_HOME`에서 `hejo-release` → `hejo-install` → `--check`를 수행한다.
+   - 키트 v6 트리와 5fc52892+CLI 트리 두 환경에서 GD를 판정하고, `test_google_bundle.py`의 `access` 1줄 반영 여부를 그때 정한다.
+   - 비참여 모델로 독립 검토한다.
+   - 공개 후속 기록(이 작업 밖):
+     - 앱이 `disconnect_mode`를 보내는 기능
+     - 해제 선언 집행·손잡이·첨부 `files`의 공개 줄 반영
+
+7. **미검증 범위**: 실제 설치(격리 포함)와 v6 키트 트리 조합은 아직이다(S2).
+
+8. **남은 조건**: S2 설계·실행·독립 검토, 그다음 운영 키트 6affdb96 반영과 서버 설치 계획.

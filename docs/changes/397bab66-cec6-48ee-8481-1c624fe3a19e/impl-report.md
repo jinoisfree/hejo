@@ -583,7 +583,7 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 
 ### S1.4 AC-RSL-01e 회귀(격리 실행기)
 
-- 실행기는 S0과 같은 방식이다(`<S1 산출물>`의 `run.sh`·`prep_clone.sh`·`s0_report.py`·`analyze.py`를 S0 판에서 복사, `drive.sh`와 `env.resolved`는 S1용으로 조정: 임시 폴더 `mktemp -d /tmp/hjs0.XXXXXX`(경로 16자), 참조 운영 클론 `cp -a` 사본, 시간 제약 목록 `timebound.txt` = S0과 같은 25노드, `HEJO_V1_PREDECESSOR_TAR`·`HEJO_V1_CANDIDATE_TAR`). 사전 확인(`full.gd-input-check.txt`)은 통과했다: 사본 HEAD `5fc52892…`, status는 `hermes/bin/hermes-room-request` 한 줄, 원본·사본 파일 목록 SHA 같음(`37612610…`), 실행 뒤 원본 SHA·status 불변, 보관 파일 SHA-256 앞 20자 `9a994e5df9974770b5ed`·`6b5de6410f5b4a18f36e` 일치.
+- 실행기는 S0과 같은 방식이다(`<S1 산출물>`의 `run.sh`·`prep_clone.sh`·`s0_report.py`·`analyze.py`를 S0 판에서 복사, `drive.sh`와 `env.resolved`는 S1용으로 조정: 임시 폴더 `mktemp -d <짧은 임시 루트>/hjs0.XXXXXX`(경로 16자), 참조 운영 클론 `cp -a` 사본, 시간 제약 목록 `timebound.txt` = S0과 같은 25노드, `HEJO_V1_PREDECESSOR_TAR`·`HEJO_V1_CANDIDATE_TAR`). 사전 확인(`full.gd-input-check.txt`)은 통과했다: 사본 HEAD `5fc52892…`, status는 `hermes/bin/hermes-room-request` 한 줄, 원본·사본 파일 목록 SHA 같음(`37612610…`), 실행 뒤 원본 SHA·status 불변, 보관 파일 SHA-256 앞 20자 `9a994e5df9974770b5ed`·`6b5de6410f5b4a18f36e` 일치.
 - 대상: `pytest gate/tests tests/acceptance`(시간 제약 25노드만 `--deselect`), 로그 `full.log`, 결과 JSONL `full.report.jsonl`, 종료 코드 `full.exit` = 1(실패 16건 때문).
 
 | 항목 | 값 |
