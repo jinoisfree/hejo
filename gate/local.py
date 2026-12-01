@@ -12,6 +12,7 @@ from aiohttp import web
 from jsonschema import Draft202012Validator
 
 from .journal import HejoJournalError
+from .room_request_flow import META as ROOM_REQUEST_META
 
 SCHEMA = json.loads((Path(__file__).resolve().parent.parent / 'schemas' / 'hejo-local-v1.json').read_text())
 LIMITS = SCHEMA['x-limits']
@@ -222,6 +223,10 @@ class LocalIngress:
         async with self.lock:
             a = self.adapter
             row = self.authored(request.match_info['msg_id'], data['employee'])
+            if ROOM_REQUEST_META in next(r for r in a.journal.records
+                                         if r['type'] == 'message' and r['msg_id'] == row['msg_id']).get('_meta', {}):
+                # The room request flow owns every message it wrote; a local edit must not turn one into an ordinary question.
+                raise Rejected('message_not_found')
             chat = self.scope(data['employee'], row.get('room'), row['thread'])
             if any(field in data for field in ('text', 'buttons', 'button_policy_version')):
                 meta = {'_hejo_local': True, **{'hejo_' + field: data[field]

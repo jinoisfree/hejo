@@ -875,7 +875,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     return await self.server.error("button_expired", frame.get("id"), conn)
                 if error := self._question_error(original, conn):
                     return await self.server.error(error, frame.get("id"), conn)
-                request_prompt = original.get("_meta", {}).get(ROOM_REQUEST_META)
+                # The row the flow first wrote decides, not the merged view: a later edit replaces the merged _meta.
+                first = next((row for row in self.journal.records
+                              if row["type"] == "message" and row["msg_id"] == identifier), None)
+                request_prompt = (first or original).get("_meta", {}).get(ROOM_REQUEST_META)
                 if request_prompt is not None and "state" in request_prompt:
                     # Anything written by the room request flow, answered or not: its own journal state decides.
                     # There is no undo window or click_ack, and a stale click must not become an owner answer.
@@ -1298,6 +1301,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     media_types=[entry["mime"] for entry in registrations]))
                 if room_id and event_id is None and self.room_requests.service is not None:
                     self.room_requests.observe_delivery(RoomRequest(msg_id, room_id, thread, target))
+            except BaseException:
+                # A delivery that failed has no turn whose end hook will ever run: end it here so it never holds
+                # a start for the whole safety limit. A normal return leaves the end to the end-of-turn hook.
+                if room_id and primary is not None:
+                    primary.room_requests.turn_ended((target, room_id, thread), msg_id)
+                raise
             finally:
                 _delivery_scope.reset(token)
         await asyncio.gather(*(deliver(target) for target in targets))

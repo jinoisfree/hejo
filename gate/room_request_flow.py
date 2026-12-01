@@ -692,7 +692,8 @@ class RoomRequestFlow:
 
     def turn_started(self, key, message_id):
         """The gate delivered a turn for key = (employee, room, thread); it runs until it is finished."""
-        self._busy(key)
+        for other in list(self._turns):      # turns that never ended expire everywhere, not only under this key
+            self._busy(other)
         self._turns.setdefault(key, {})[message_id] = _clock()
 
     def _busy(self, key):
@@ -928,8 +929,14 @@ class RoomRequestFlow:
             self._held.pop(request_id, None)
             mark = {"id": str(uuid.uuid4()), "approval_question": entry["question"], "round": state.operation.round}
             carried = {name: entry[name] for name in CARRIED if name in entry}
-            await self._write(state, question=entry["question"], job=entry["job"], carried={**carried, "start_delivery": mark})
+            # The turn counts from here, before the write yields: no other delivery can see this thread as idle
+            # between the check above and the mark. A write that fails takes the turn back.
             self.turn_started(key, mark["id"])
+            try:
+                await self._write(state, question=entry["question"], job=entry["job"], carried={**carried, "start_delivery": mark})
+            except BaseException:
+                self.turn_ended(key, mark["id"])
+                raise
         origin = self.journal.message(request_id) or {}
         note = (
             "[hejo 시작 승인 알림] 사장님이 이 스레드에서 가이드북 "
