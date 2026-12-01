@@ -43,3 +43,13 @@
 - 운영 후보 브랜치에 11파일만 `git commit --only`했다. 후보 커밋은 `3ac3086ea1e1f98cdb5162992a5fff3ab47ad3ac`이며 파일별 커밋 바이트의 SHA-256은 후보 명세와 11개 모두 같다. `.build/queued-proof/candidate-commit.log`.
 - TASK-02 ①에서 운영 저장소 main의 기준 커밋, 서버 기존 파일 10개의 기준 SHA-256 일치와 신규 시험 파일 미존재를 확인했다. 게이트웨이 시작 후 300초가 지났지만, 갱신 중인 런타임 상태가 두 차례 `active_agents=1`을 기록했다. 명세 4절의 유휴 조건에서 멈췄다. `.build/queued-proof/preflight.log`.
 - 보관 연습·운영 교체·재시작·AT-QP-20·운영 main 수집과 커밋은 미실행이다. TASK-02 증거 수준 3은 미도달이다. 다음 시도는 ①부터 새 상태와 기준 해시를 확인하며, 위 후보 커밋을 그대로 사용한다.
+
+## TASK-02 재시도 결과
+
+- 유휴 샘플은 11:32:30부터 기록했다. 11:41:02와 11:41:32 모두 상태 갱신 2분 이내, 활성 작업 0건, 미종료 턴 0건이었다. 11:41:39 재시작 직전도 세 조건을 충족했다.
+- 검토된 후보 `3ac3086ea1e1f98cdb5162992a5fff3ab47ad3ac`를 적용했다. 롤백 연습, 원본 10파일 보관, 후보 11파일 교체와 해시·권한 확인을 마쳤다. 새 파일은 0644에 시험 디렉터리의 소유자와 그룹을 따랐다. 권한 0700의 백업은 후보 worktree `.build/queued-proof/task02/backup/`에 보존했다(308 KiB, 작업 판정 뒤 정리).
+- 게이트웨이 재시작 1회. 새 프로세스는 파일 교체 뒤 시작했고 기존 플랫폼 연결 14개가 복구됐다. 롤백은 0회다. 게이트웨이의 경고 두 건은 과거 기록에도 있었다. 직원 로그에서 새 team-kit 예외 0건을 확인했다. 적용 시각·PID·경고 내역은 운영 저장소 `docs/changes/HEJO-QUEUED-PROOF-20261201/ops-targets.md`의 적용 결과에 있다.
+- AT-QP-20 통과. 재시작 전후 `hermes-plugin-store --check`, 새 실행 원본 두 모듈의 게이트웨이 Python import 모두 종료 0. TASK-02 증거 수준 3에 도달했다.
+- 운영 main에서 `./sync`, `./airport-check`, 지정된 12경로의 `git commit --only`가 모두 종료 0이다. 운영 커밋은 `6774aa4255b84edd88443557771ce30222c72735`이다. 실행 원본·미러·커밋의 후보 파일 11개 SHA-256이 일치하며 운영 main과 후보 worktree 작업 트리는 깨끗하다.
+- 증거는 후보 worktree `.build/queued-proof/task02/`의 `idle.log`, `deploy.log`, `candidate-store.log`, `candidate-restart-command.log`, `at-qp-20-store.log`, `at-qp-20-import.log`, `gateway-warning-comparison.log`, `sync.log`, `airport-main.log`, `main-commit.log`에 있다.
+- `git ls-remote origin refs/heads/main` 종료 0, 원격은 `90e7c1786426681fdead559005894c165ae8853f`다. `git merge-base --is-ancestor` 종료 1로 운영 커밋의 원격 포함을 확인하지 못했다. 분기 수는 로컬 전용 4, 원격 전용 10이다(`remote-read.log`). 푸시는 미실행이다. AT-QP-21·21b 사장 관측과 최종 판정이 남았다.
