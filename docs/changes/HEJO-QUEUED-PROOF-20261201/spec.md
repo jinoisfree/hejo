@@ -1,6 +1,6 @@
 # HEJO-QUEUED-PROOF 명세·설계
 
-- 2판 · 상태: 초안(계획 검증 대기) · 2026-12-01 · 2판: 두 번째 신고(hejo 학습 보고에서 `team_learn_review`가 늘 거부됨, REQ-QP-05)를 같은 작업에 합침
+- 3판 · 상태: 초안(계획 검증 1회차 지적 4건 반영, [plan-review.md](plan-review.md)) · 2026-12-01 · 2판: 두 번째 신고(hejo 학습 보고에서 `team_learn_review`가 늘 거부됨, REQ-QP-05)를 같은 작업에 합침
 - 결정: 사장이 2026-12-01 브레인스토밍에서 "team-kit 신원 확인 고치기"를 골랐다([brainstorm.md](brainstorm.md)). 같은 날 사장이 두 번째 문제(다른 직원의 학습 보고 승인 실패)를 신고했다. 같은 칸·같은 서버 적용이라 이 작업에 합친다(계획 담당 판단, 계획 승인 때 사장 확인).
 - 기준: 운영 저장소 main `666c1c62e3ae905642c8c91b96104a46bf3cc422`. 미러와 서버 실행 원본의 sha256이 같다(2026-12-01 확인): `lib/hermes_owner_chat.py` `f30dae7d…`, `lib/hermes_reply/plugin.py` `2df7390c…`, `lib/hermes_team_services/report_status.py` `3fa1965e…`, `lib/hermes_packs/files_docs/files.py` `8fef7405…`, `tests/test_owner_provenance_hejo.py` `e71a63fa…`, `tests/test_hejo_session_proof.py` `839171ea…`, `lib/hermes_team_services/learning_review.py` `65c9a578…`, `lib/hermes_team_services/learning_report.py` `3aed1015…`, `lib/hermes_team_services/report_review.py` `f544ad11…`, `lib/hermes_team_services/learning.py` `b2f96493…`. hejo 문·앱·Hermes 본체는 바꾸지 않는다.
 - 실제 대상(직원 id·방·스레드·로그 시각): 운영 저장소 `docs/changes/HEJO-QUEUED-PROOF-20261201/ops-targets.md`. 이 공개 저장소에는 개인값을 적지 않는다.
@@ -13,7 +13,7 @@
 | hejo 현재 턴 연결(adapter·event·loop 묶음과 찾기) | 공항 시설(team-kit 공통 라이브러리) | 서버 실행 원본 `<HOME>/plugin-store/team-kit/lib/hermes_reply/plugin.py` | 개발 | 갱신 때 교체 |
 | 사장 원본 확인과 실패 진단 줄 | 공항 시설(같은 칸) | 같은 team-kit `lib/hermes_owner_chat.py` | 개발 | 갱신 때 교체 |
 | 학습 보고 검토의 사장 판정(REQ-QP-05) | 공항 시설·기본 선반(team-kit) | `lib/hermes_team_services/learning.py`(판정 함수 하나), 호출처 `learning_review.py`·`learning_report.py`·`report_review.py` | 개발 | 갱신 때 교체 |
-| 연결을 쓰는 도구(보고 상태·파일 링크) | 공항 시설·기본 선반(team-kit) | `lib/hermes_team_services/report_status.py`, `lib/hermes_packs/files_docs/files.py` | 개발 | 갱신 때 교체(호출 모양이 그대로면 고치지 않음) |
+| 연결을 쓰는 도구(보고 상태·파일 링크) | 공항 시설·기본 선반(team-kit) | `lib/hermes_team_services/report_status.py`, `lib/hermes_packs/files_docs/files.py` | 개발 | 갱신 때 교체(확인 뒤 재조회를 확인 함수의 묶음 사용으로 바꿈, AC-07) |
 | 사장 원본 글 | 공용 창고 | `<HOME>/shared/hejo/journal` | 문 단독 | 영구 |
 | 세션 사용자 행 | 직원 사물함 | `<직원 홈>/state.db` | 런타임 | 영구 |
 | 운영 저장소 미러 | 정비 격납고 | 운영 저장소 `hermes/`(`./sync`가 채움) | 운영자 | 커밋 이력 |
@@ -45,15 +45,15 @@
 - AC-01(정상, 대기 턴): 첫 사장 글 A의 턴이 처리 중일 때 같은 세션에 사장 글 B(버튼 누름 포함)가 들어와 대기했다가 이어서 처리된다. 이때 Hermes처럼 세션 환경을 B로 다시 묶고 **처리 시작 훅을 부르지 않아도**, B 턴의 도구에서 `current_owner_message(env)`는 B의 원본(msg_id = B)을 돌려준다. 그 세션 `state.db`에 B의 사용자 행이 있으면 `current_owner_message_in_session`도 그 행 id를 돌려준다. 기준 커밋에서는 이 시험이 실패해야 한다(원인 재현, 결과를 기록).
 - AC-02(정상, 첫 턴): B가 도착해 대기 중일 때도 A 턴(세션 환경 = A)의 도구는 A의 원본을 받는다.
 - AC-03(실패 차단): 다음은 모두 None이다(지금과 같은 결과): 세션 환경의 `PLATFORM`이 hejo가 아님, `USER_ID`가 owner가 아님, 배경·예약·단발 실행 표지(`authenticated_owner` 기존 조건), `PROFILE·CHAT_ID·THREAD_ID·MESSAGE_ID` 중 하나라도 비어 있음, 그 네 값과 일치하는 등록 event가 없음(다른 프로필·방·스레드에 같은 글 id가 있어도 없음으로 본다), 등록 event가 `internal`이거나 사장 글이 아님, 문이 None·다른 msg_id·다른 방·다른 스레드·빈 글을 돌려줌, 문 질의가 예외·5초 초과, 지금 실행 중인 루프가 등록 루프와 같음·루프가 닫힘. `current_owner_message_in_session`은 그 세션에 같은 `platform_message_id`의 사용자 행(압축 요약 행 제외)이 없으면 None이다.
-- AC-04(소비처): 대기 턴 B에서 `answered_employee_message`는 B가 답한 직원 글을 돌려준다. 보고 상태 도구(`report_status._hejo_status`)와 파일 링크 도구(`files._hejo_file_link`)는 B 턴에서 B의 방·스레드로 동작한다. 환경과 맞지 않는 묶음(다른 스레드)은 지금처럼 거부한다.
+- AC-04(소비처, 정상·실패): 대기 턴 B에서 `answered_employee_message`는 B가 답한 직원 글을 돌려준다. 보고 상태 도구(`report_status._hejo_status`)와 파일 링크 도구(`files._hejo_file_link`)는 B 턴에서 B의 방·스레드로 동작한다. 환경과 맞지 않는 묶음(다른 스레드)은 지금처럼 거부하고, 이때 문으로 보내는 동작(상태 변경·파일 보내기·직원 글 질의)은 0회다.
 - AC-05(학습 승인 끝까지): 임시 `HERMES_HOME`과 가짜 문으로, 대기 턴 B(버튼 "승인", `answer_to` 있음)에서 `learning.hejo_source(home, session_id, allow_approval=True)`가 B의 행 id·msg_id로 원천을 돌려준다. 글 하나만 있는 턴과 글로 쓴 승인 턴의 결과는 기준 커밋과 같다.
 
 **REQ-QP-02 현재 턴 연결의 원본은 하나다.**
 - AC-06: hejo 현재 턴 연결은 글 id 기준 등록부 하나뿐이다. `_HEJO_TURN` ContextVar와 team-kit이 문 인스턴스에 붙이던 `on_processing_start`·`on_processing_complete` 감싸개는 같은 변경에서 지운다(시험 고정값 포함, 저장소 안 `_HEJO_TURN` 참조 0). 등록은 team-kit의 hejo `handle_message` 감싸개 **한 곳**에서, Hermes 기본 `handle_message`를 부르기 **전에** 한다. 등록 대상은 `event.user_id == 'owner'`, `source.user_id == 'owner'`, `internal`이 아님, `message_id`가 있음, `source.platform`이 hejo인 event다. 열쇠는 `(source.profile, source.chat_id, source.thread_id, message_id)`다. 등록부 크기는 **256개**로 제한하고, 넘으면 가장 오래된 것부터 버린다(근거: 3.2).
-- AC-07: `current_hejo_turn()`의 호출 모양(인자 없음, `(adapter, event, loop)` 또는 None)은 그대로다. 소비처 코드는 고치지 않아도 된다. 고쳐야 하면 그 이유를 구현 보고에 적는다.
+- AC-07(한 번 찾고 그 묶음만 씀): 사장 원본 확인과 그 뒤의 동작은 **같은 한 번의 찾기 결과**를 쓴다. `hermes_owner_chat`에 확인과 묶음을 함께 돌려주는 함수(예: `current_owner_turn(env) -> (adapter, event, loop, message) | None`, 세션 행까지 보는 판 `current_owner_turn_in_session(home, session_id, env) -> (turn, row_id) | None`)를 둔다. `current_owner_message`·`current_owner_message_in_session`은 이 함수의 결과에서 기존 반환값만 돌려준다(이름·인자·반환 유지). 확인 뒤 묶음이 필요한 소비처 `answered_employee_message`, `files._hejo_file_link`, `report_status._hejo_status`는 이 함수가 돌려준 묶음을 쓰고, `current_hejo_turn()`을 다시 부르지 않는다. 확인과 동작 사이에 등록부 항목이 축출되거나 같은 열쇠가 새 event로 바뀌어도 예외가 나지 않고, 이미 확인한 묶음의 adapter·loop·source로만 동작한다. `current_hejo_turn()`은 `hermes_owner_chat` 안에서만 부른다(팀킷 다른 모듈의 호출 0).
 
 **REQ-QP-03 확인 실패 이유가 로그에 남는다.**
-- AC-08: hejo 사장 턴(`authenticated_owner`가 참이고 플랫폼이 hejo)에서 `current_owner_message`가 None을 돌려주면 게이트웨이 로그에 경고 한 줄을 남긴다. 형식은 `hejo_owner_proof_failed reason=<코드>`다. 코드는 `missing_field`, `no_binding`, `event_mismatch`, `loop_unavailable`, `gate_none`, `gate_mismatch`, `gate_error`이다. `current_owner_message_in_session`의 행 없음은 `row_missing`이다. 줄에는 글 id·방·스레드·직원 id·글 내용을 넣지 않는다. 사장 턴이 아니거나(배경·다른 플랫폼·사장 아님) 정상 성공이면 줄을 남기지 않는다.
+- AC-08: hejo 사장 턴(`authenticated_owner`가 참이고 플랫폼이 hejo. 이 함수는 `CHAT_ID`가 비면 거짓이므로 빈 `CHAT_ID`는 사장 턴이 아니고 줄을 남기지 않는다)에서 `current_owner_message`가 None을 돌려주면 게이트웨이 로그에 경고 한 줄을 남긴다. 형식은 `hejo_owner_proof_failed reason=<코드>`다. 코드는 `missing_field`(빈 `PROFILE`·`THREAD_ID`·`MESSAGE_ID`), `no_binding`, `event_mismatch`, `loop_unavailable`, `gate_none`, `gate_mismatch`, `gate_error`이다. `current_owner_message_in_session`의 행 없음은 `row_missing`이다. 줄에는 글 id·방·스레드·직원 id·글 내용을 넣지 않는다. 사장 턴이 아니거나(배경·다른 플랫폼·사장 아님) 정상 성공이면 줄을 남기지 않는다.
 
 **REQ-QP-04 서버에 적용된다.**
 - AC-09: 서버 실행 원본에 후보를 교체하고 게이트웨이를 1회 다시 시작한다. 그 뒤 모든 플랫폼이 연결되고, `hermes-plugin-store --check`가 종료 0이다. 직원 `errors.log`에 새 줄이 없다(재시작 때마다 나오는 기존 줄은 제외하고 근거를 적는다).
@@ -106,7 +106,8 @@ NFR-QP-01: 등록·찾기는 문 이벤트 루프를 막는 입출력을 하지 
 | team-kit의 인스턴스 `on_processing_start`·`on_processing_complete` 감싸개 | 제거 | 하는 일이 `_HEJO_TURN` 설정뿐이다. 원래 훅은 그대로 불린다 |
 | `current_owner_message`의 event·환경·문 결과 검사 | 유지 | 권한 경계 |
 | `current_owner_message_in_session`의 `state.db` 행 검사 | 유지 + 실패 진단 | 권한 경계 |
-| 소비처(`answered_employee_message`·`_hejo_status`·`_hejo_file_link`·learning·진단·대기 작업 등) | 유지 | 호출 모양이 같다 |
+| `answered_employee_message`·`_hejo_status`·`_hejo_file_link`의 확인 뒤 `current_hejo_turn()` 재조회 | 교체 → 확인 함수가 돌려준 묶음 사용(AC-07) | 확인과 동작이 다른 묶음을 쓸 수 있음 |
+| 그 밖의 소비처(learning·진단·대기 작업 등) | 유지 | 호출 모양이 같다 |
 | `learning_review.review`·`learning_report.review`의 Slack 전용 사장 비교 | 통합 → `learning.py` 판정 함수 | hejo에서 늘 거부(1절 9) |
 | `report_review.find`의 인라인 사장 판정 | 통합 → 같은 함수(결과 같음) | 판정 원본 하나 |
 | 시험의 `_HEJO_TURN.set` 고정값(`test_owner_provenance_hejo.py` 등) | 교체 → 등록부 고정값 | 기대값은 바꾸지 않는다 |
@@ -116,12 +117,13 @@ HEJO-APPROVE-RESULT TASK-02 순서를 따른다.
 ① 사전 확인: 게이트웨이 유휴, 처리 중인 턴 없음, 직전 시작 뒤 300초 초과, 실행 원본 sha256 = 기준(0절 머리). 다르면 멈춘다.
 ② 0700 임시 사본에서 롤백 연습(재시작 없음, 바이트 동일 확인).
 ③ 원본 파일 보관(`<HOME>` 밖, 작업 판정 뒤 삭제).
-④ 후보 파일 교체(realpath 실제 파일만, 임시 파일 + 이름 바꾸기, 권한 유지).
+④ 후보 파일 교체(realpath 실제 파일만, 임시 파일 + 이름 바꾸기, 권한 유지). 파일마다 교체 직후 sha256 = 후보, 권한·소유자 = 교체 전과 같음을 확인한다.
 ⑤ `bin/hermes-plugin-store --check`.
+- **재시작 전 중단(부분 교체 복원):** ④에서 어느 파일이든 교체·해시·권한 확인이 실패하거나 ⑤가 0이 아니면 재시작하지 않는다. 그때까지 바꾼 파일을 모두 ③ 보관본으로 되돌리고(새로 생긴 파일·`__pycache__` 삭제), 파일마다 sha256 = 기준(0절 머리)·권한 = 교체 전임을 확인하고, `--check`를 다시 돌려 종료 0을 확인한 뒤 멈추고 보고한다. 실행 중 게이트웨이는 옛 코드를 메모리에 둔 채 그대로다(재시작 0회). 복원 확인까지 실패하면 재시작하지 않고 즉시 사장에게 알린다.
 ⑥ 운영 저장소 `AGENTS.md` 절차로 게이트웨이 전체 재시작 **1회**. 새 프로세스 시작 시각이 교체 시각보다 늦은지 확인하고, `gateway.log` 연결·`gateway.error.log` 새 줄을 확인한다.
 ⑦ AT-QP-20.
 ⑧ 운영 저장소 main에서 `./sync` → `./airport-check` → `git commit --only <수집된 경로와 ops-targets.md>`.
-- 롤백: 보관 파일 복원 + 새 파일·`__pycache__` 삭제 + 재시작 1회(추가 허가). 롤백 조건: 재시작 뒤 플랫폼 연결 실패, team-kit 불러오기 오류, 직원 `errors.log`의 새 team-kit 예외.
+- 롤백(재시작 뒤): 보관 파일 복원 + 새 파일·`__pycache__` 삭제 + 파일별 sha256 = 기준·권한 확인 + `--check` 종료 0 + 재시작 1회(추가 허가) + 연결 확인. 롤백 조건: 재시작 뒤 플랫폼 연결 실패, team-kit 불러오기 오류, 직원 `errors.log`의 새 team-kit 예외.
 - `lib`는 모든 프로필이 함께 쓰므로 영향 범위는 게이트웨이 전체다. 소비처 목록(`grep -rn "current_hejo_turn\|current_owner_message\|answered_employee_message"`)을 증거 폴더에 남긴다.
 
 ## 5. 증거 수준(공통 5절)
