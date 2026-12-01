@@ -1,0 +1,38 @@
+# HEJO-QUEUED-PROOF TASK-01 구현 인계
+
+## 설계와 범위
+
+[설계 인계](handoff.md) · [계획 검증](plan-review.md) · [수락 시험](../../../tests/acceptance/HEJO-QUEUED-PROOF.md). 연합개발, 고위험, TASK-01 증거 기준은 수준 2와 원인 재현이다. 비공개 운영 기준 커밋은 `666c1c62e3ae905642c8c91b96104a46bf3cc422`다. 후보는 운영 저장소 형제 worktree `../.worktrees/hermes-hejo-jino-queued-proof-20261201`에 있다. 브랜치 이름은 worktree 이름과 같다. 아래 증거 경로는 이 worktree 기준이다.
+
+## 원인과 변경
+
+- 기준본에서 AT-QP-00·01·02·02b를 실행했다. Hermes 클래스 훅 판정은 거짓이었고, 대기 턴 B는 환경이 B로 넘어가도 원본을 찾지 못했다. A 턴의 첫 실패는 기본 어댑터와 Runner의 실제 바쁜 처리 갈래(`queue`·`steer`)에서도 [미재현]이다. 대기 턴을 고치고 재발 위치를 볼 수 있도록 실패 이유 로그를 남겼다.
+- `hermes_reply/plugin.py`는 사장 ingress를 Hermes에 넘기기 직전에 네 값으로 묶어 최대 256개를 보관한다. 같은 키는 갱신하고 맨 뒤로 보낸다. 등록·찾기의 짧은 임계 구역에는 메모리 연산만 있다. hejo 인스턴스 처리 훅 감싸개와 그 ContextVar 연결을 제거했다. Slack 버튼의 독립된 ContextVar는 사전 시험에서 import 누락을 발견해 복구했다.
+- `hermes_owner_chat.py`는 문 원본과 event·환경의 일치 여부를 확인하고, 검증에 사용한 묶음과 원본을 함께 반환한다. 기존 공개 함수의 인자와 반환 구조를 보존한다. 검증 실패 이유만 경고에 담는다. `answered_employee_message`, `files_docs/files.py`, `report_status.py`는 검증에 사용한 묶음으로만 후속 동작을 수행한다.
+- `learning.py`의 `report_review_denial`에 검토 사장 판정을 합쳤다. `learning_review.py`·`learning_report.py`·`report_review.py`에서 같은 판정을 부른다. 거부 이유를 돌려주므로 결합 검토 경로는 기존 플랫폼 불일치 문구를 유지한다. 기존 장소 검사, 원본 인용, 보고 기록 반영 경로를 사용한다.
+- 새 `tests/test_hejo_queued_proof.py`는 실제 기본 어댑터와 대역 문을 연결한다. 대기·바쁜 턴, 원본 질의의 실패·시간 한도, 소비처 전송 대상, 크기·축출·재등록, 확인 중 항목 변경, 학습 보고 검토와 Slack 회귀를 보호한다. `test_owner_provenance_hejo.py`와 `test_hejo_work_wait.py`는 글마다 등록하는 고정값만 반영했다. 나중 글을 같은 event에 덮어 쓰던 기존 시험은 두 번째 글에 별도 등록을 만든다. 두 파일의 기존 assert AST는 동일하다.
+- 설계 차이와 임시 제품 코드 없음. 의미 변경은 정당한 대기 턴과 hejo 학습 보고 검토의 성공이다. 첫 턴 관측과 운영 실패 이유 분류는 TASK-02 이후 남는다.
+
+## 검증 근거
+
+- 기준 재현 `zsh .build/queued-proof/pytest-run -q -v -s <kit>/tests/test_hejo_queued_proof.py`(당시 AT-00·01·02·02b 5개). 종료 1, 기대한 AT-01만 실패, 4개 통과. `.build/queued-proof/cause.log`.
+- 기준 AC-05·12 회귀 `-k 'qp05b or qp11b'`. 종료 0, 3개 통과. `.build/queued-proof/regression-base.log`.
+- 수정본 수락 시험 53개 통과. 실제 기본 어댑터·가짜 문·임시 DB·가짜 보고 저장소를 썼으며 증거는 수준 2다. `.build/queued-proof/acceptance-final.log`. Slack 버튼과 기존 작업 전환 고정값 수정 뒤 관련 묶음을 다시 실행했다. 종료 0, 503개 통과. `.build/queued-proof/related-final.log`.
+- 변이 시험에서 B 조회를 첫 글로 바꾸고, 직원 글 소비처에서 확인 뒤 다시 조회하도록 바꿨다. 세 시험이 모두 기대대로 실패했다(종료 1). 변이는 이 시험 프로세스의 import에만 적용했다. `.build/queued-proof/mutation.log`.
+- AT-QP-06·07b·12 검색과 소비처 목록은 `.build/queued-proof/static.log`와 `.build/queued-proof/consumers.txt`. `git diff --check`와 후보 역방향 적용 확인은 종료 0. `./airport-check --snapshot "$PWD"`는 후보 미러 검사에서 종료 0. `.build/queued-proof/airport.log`.
+- 첫 기준 전체 시험은 `.build/queued-proof/baseline.log`에 보존했다. 첫 실행 후 기존 학습 예약 검사 한 건이 실제 환경 파일을 읽는 것을 확인했다. 시험 출력에 비밀 값은 포함되지 않았다. 후속 기준·후보 비교는 그 노드를 실행 대상에서 제외하고, hejo 소스 경로를 지정했으며, 임시 Unix 소켓 경로를 짧게 해 같은 조건을 맞췄다.
+
+## 후보와 운영 경계
+
+후보 패치는 `.build/queued-proof/candidate/candidate.patch`, 파일별 전후 해시는 `.build/queued-proof/candidate/SHA256SUMS.tsv`다. 증거 폴더는 검토와 다음 적용 단계 판정까지 보존한다. Hermes 본체, hejo 문과 앱, 운영 플러그인, 직원 데이터에는 적용하지 않았다. TASK-02의 교체·검사·재시작과 AC-10·11 실물 관측은 별도 단계다. 운영 롤백은 [명세 4절](spec.md#4-운영롤백task-02)의 교체 전 체크와 복원 절차를 따른다.
+
+## TASK-01 판단
+
+**보류.** 같은 격리 조건에서 기준본 5,750개 통과, 후보 5,803개 통과, 양쪽 종료 1이다. 통과 수 차이 53개가 새 수락 시험과 같고 실패 노드도 같다. 기존 실패 2개는 `test_live_soul.py`가 삭제 프로필 보관 폴더를 활성 프로필로 포함해 공통 문구를 요구하는 시험이다. 실환경 검증 노드 1개는 위에 기록한 환경 파일 접근 때문에 후속 두 실행에서 제외했다. 운영 저장소 규칙이 시험 실패 상태의 커밋을 금지해 후보는 미커밋으로 보존했다.
+
+- 기준 전체 비교 `python3 -B .build/queued-proof/baseline-export-run.py -q --deselect <kit>/tests/test_learning_live.py::test_enabled_homes_match_launchd_arguments <kit>/tests`. 기준 커밋을 임시로 내보내고 시험 종료 후 정리했다. 종료 1. `.build/queued-proof/baseline-safe.log`.
+- 후보 전체 비교 `zsh .build/queued-proof/pytest-run -q --deselect <kit>/tests/test_learning_live.py::test_enabled_homes_match_launchd_arguments <kit>/tests`. 종료 1. `.build/queued-proof/candidate-final.log`. 두 명령에 같은 배정 hejo 소스를 `QP_HEJO_SOURCE`로 지정했다.
+- `python3 -B .build/queued-proof/compare-suite.py` 종료 0. 신규 오류·실패 0, 기존 실패 2, 통과 수 +53. `.build/queued-proof/suite-comparison.log`.
+- 운영 기록장에는 읽기 전용으로 개수만 집계했다. 후보 검증 전후 각각 339개, 차이 0. `.build/queued-proof/journal-comparison.log`.
+
+검토 대상은 기준 커밋 위의 미커밋 후보 11파일과 패치 SHA-256 `dc711cbc22b54b1beba1e868d034826b959f2021a1f895b44fb0db9dbdaed211`이다. 운영 원격은 `origin`이며 승인할 대상 커밋은 아직 없다. 계획 담당은 후보와 검증 근거를 확인하고, 기존 실패 두 건과 실환경 검사 한 건의 처리에 대한 보완 계획을 확정한 뒤 TASK-01을 재판정한다. TASK-02는 그 판정 뒤 이어진다.

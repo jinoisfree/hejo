@@ -1,0 +1,46 @@
+## 검증 판정: HEJO-QUEUED-PROOF-20261201 / TASK-01 (1회차)
+
+1. **판정: 부분 완료.** TASK-01 후보는 설계와 수락 기준(증거 수준 2)을 충족한다. 다만 후보가 아직 커밋되지 않았고, TASK-02(서버 적용, 수준 3)와 사장 관측(AC-10·11, 수준 4)이 남았다.
+
+2. **검증 조건:** 교차 모델(계획·검증 = Claude, 구현 = codex/gpt-6.2-sol). 같은 대화에서 설계와 검토를 함께 했으므로, 설계 적합성은 3항에서 따로 판정했다. 검토 대상은 운영 저장소 worktree `../.worktrees/hermes-hejo-jino-queued-proof-20261201`(HEAD `666c1c62`)의 미커밋 후보 11파일이다. 후보 패치 `.build/queued-proof/candidate/candidate.patch`(sha256 `dc711cbc…`, 새 시험 파일 포함)와 작업 트리 diff는 같은 내용이다.
+
+3. **설계 적합성(4.2):**
+   - 대기 턴 실패(REQ-QP-01): 원인은 Hermes가 대기 턴에서 클래스 훅만 확인하기 때문이다. 이를 기준 커밋에서 AT-QP-00·01로 재현했다(`cause.log`). 글 id 등록부는 훅 호출 여부와 상관없이 세션 환경의 글 id로 묶음을 찾으므로 원인을 직접 없앤다.
+   - 권한 경계: 기존 검사(event·source·환경 일치, 문 원본, `state.db` 행)를 그대로 지나므로 약해지지 않는다.
+   - 첫 턴 실패: 실제 기본 어댑터와 Runner의 바쁜 처리 경로(queue·steer)에서도 재현되지 않았다([미재현], spec 3.4의 세 번째 갈래). 실패 이유 로그(AC-08)와 사장 관측(AC-10)으로 남은 위험을 잡는다는 설계 판단을 유지한다.
+   - REQ-QP-05: hejo 사장 판정을 `learning.report_review_denial` 하나로 합쳤다. 기존 `report_review.find`의 결과와 문구는 보존된다(`'platform'` 이유를 따로 돌려줌).
+   - 판정: 설계가 요구와 수락 기준을 충족한다.
+
+4. **직접 확인한 것:**
+   - diff를 읽었다.
+     - `hermes_reply/plugin.py`: `_HEJO_TURN`과 인스턴스 훅 감싸개를 지웠다. 등록부는 크기 256이고 잠금 안에서 메모리 연산만 한다. 등록 조건은 사장·internal 아님·글 id 있음·hejo이며, 기본 처리기를 부르기 전에 등록한다.
+     - `hermes_owner_chat.py`: `current_owner_turn`·`current_owner_turn_in_session`은 묶음과 원본을 함께 돌려준다. 이유 코드는 spec 목록과 같다. 빈 `CHAT_ID`는 `authenticated_owner`에서 먼저 걸러져 로그를 남기지 않는다.
+     - `files.py`·`report_status.py`·`answered_employee_message`: 확인한 묶음만 쓰고 다시 찾지 않는다.
+     - `report_status`에서 지운 개별 검사(internal·cron·환경 일치)는 `authenticated_owner`와 `_verified_turn`이 모두 덮는다.
+   - `grep`으로 `current_hejo_turn`이 `plugin.py`(정의)와 `hermes_owner_chat.py`에만 있고 `_HEJO_TURN`은 0개임을 확인했다(AT-QP-06·07b).
+   - 시험을 직접 실행했다(후보 worktree, 임시 `HERMES_HOME`).
+     - `zsh .build/queued-proof/pytest-run -q test_hejo_queued_proof.py test_owner_provenance_hejo.py test_hejo_session_proof.py test_review55_hejo.py test_report_review.py test_hejo_work_wait.py`: 종료 0, 175 통과, 1 건너뜀.
+     - 건너뛴 것은 `test_review55_hejo.py`다(`gate.tests.support` 없음). `QP_HEJO_SOURCE=<hejo 저장소>`로 다시 돌려 5개 통과를 확인했다.
+     - 수락 시험 파일은 53개 모두 통과했다.
+   - 기존 시험 변경은 `_HEJO_TURN.set` 고정값을 등록부 고정값으로 바꾼 것과, `test_hejo_work_wait`에서 나중 글을 따로 등록하게 한 것뿐이다. 기대값(assert)은 바뀌지 않았다(diff를 직접 확인).
+   - 증거 수준 2 도달. 변이 시험(`mutation.log`)은 구현 담당 기록을 읽어 확인했다.
+   - 전체 시험 비교(`suite-comparison.log`): 기준 5,750 통과 / 후보 5,803 통과. 실패 2개는 양쪽에서 같은 노드다. 원인은 실제 홈의 `~/.hermes/profiles/.deleted/SOUL.md`가 `test_live_soul.py`의 활성 프로필 목록(`profiles/*` 중 `SOUL.md`가 있는 것)에 들어가는 것으로, 직접 확인했다. 이 변경과 무관하다.
+   - 서버 실행 원본 10파일은 기준 커밋과 sha256이 아직 같고, 운영 저장소 main도 `666c1c62` 그대로다(2026-12-01 확인). TASK-02 사전 조건을 충족한다.
+
+5. **지적:**
+   - V-1(비차단, 구현): 후보가 미커밋이다. handoff 9항 TASK-01 (5)는 worktree 브랜치에 `git commit --only`를 요구한다. 보류 이유로 든 "시험 실패 상태 커밋 금지" 규칙은 운영 저장소 `AGENTS.md`에서 찾지 못했다(찾은 것은 `./sync` 토큰 경고 때 커밋 금지뿐). 실패 2개는 기준과 같은 환경 요인 실패이므로 커밋을 막지 않는다. 처리: 다음 지시에서 커밋한다.
+   - 기술 부채(기록만): (가) `test_live_soul.py`가 실제 홈의 `.deleted` 보관 폴더를 활성 프로필로 센다. (나) `test_learning_live.py::test_enabled_homes_match_launchd_arguments`가 실제 환경 파일을 읽는다. 둘 다 기존 문제이고 이번 범위 밖이다.
+   - 차단 지적 없음.
+
+6. **기획설계로 넘긴 것:** 없음. 계획 검증 권고 QP-06(AT-QP-04c 문구)은 현재 명세에 반영할 때 정리한다.
+
+7. **미검증 범위와 남은 위험:**
+   - 서버 실제 게이트웨이 적용·재시작(TASK-02, 수준 3).
+   - 버튼 두 번 연속 누름(AC-10)과 다른 직원 학습 보고의 "학습 N번 승인"(AC-11) 사장 관측(수준 4).
+   - 첫 턴 실패([미재현]): 다시 나면 `hejo_owner_proof_failed reason=…` 줄로 원인 자리를 잡는다.
+
+8. **원인 분류와 완료까지 남은 조건:**
+   - 미커밋은 구현 단계의 처리 판단 문제다. 코드 결함은 아니다.
+   - 남은 조건: (1) 후보 커밋, (2) TASK-02 서버 적용·AT-QP-20, (3) 운영 저장소 main `./sync`·`./airport-check`·커밋, (4) 사장 관측 AT-QP-21·21b, (5) 푸시 승인.
+
+9. **현재 명세 반영 요청:** 완료 판정 뒤에 한다.
