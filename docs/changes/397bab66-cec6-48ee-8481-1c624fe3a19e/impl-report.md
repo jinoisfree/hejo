@@ -643,3 +643,52 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 2. 취소를 만료 뒤에 부르면 키트를 부르지 않고 TIMEOUT을 주는 해석을 썼다(S1.3 마지막 항목). 다르게 정하면 `connection_manager.py`의 만료 검사 위치만 바꾸면 된다.
 3. `test_google_bundle.py`의 `access` 1줄, pr12 패치 4종과 a609eb3은 건드리지 않았다(S2 결정·설치 끝까지 보존).
 4. 푸시는 하지 않았다. 후보 브랜치 `hejo-server-line-20261202` HEAD `393c5d091485b17ce2bc84e44ba3b00111debb74`(c0fda0d 위 5커밋)는 S2 격리 설치 검증과 독립 검토의 입력이다.
+
+## S2 · 격리 설치 검증 — 02a에서 멈춤
+
+작업 ID `397bab66-cec6-48ee-8481-1c624fe3a19e` · 인계서 `handoff-s2.md` 1판 · 구현·자체 시험 담당 보고. 경로는 자리표시자(`<S1 worktree>`·`<S2 산출물>`·`<운영 저장소>`·`<HOME>`·`<공용 릴리스 폴더>`)만 쓴다.
+
+### S2.0 결론
+
+**AC-RSL-02a-2 멈춤 조건이 걸렸다.** 환경 B(운영 저장소 `ec449e95`)의 키트 identity가 후보의 `TRANSITION_CANDIDATE['kit_sha256']`와 다르다. 인계서 2절 02a("하나라도 어긋나면 이후 단계를 하지 않고 멈춰서 보고")와 10절 첫 미확정 항목에 따라 02b(전체 회귀)·02c(access 변형)·02d(격리 설치 E1~E5)는 하지 않았다. 후보 브랜치·제품 코드·시험은 바꾸지 않았고 커밋도 만들지 않았다(`<S1 worktree>` `git status` 0건, HEAD `393c5d091485b17ce2bc84e44ba3b00111debb74` 그대로).
+
+| 02a 항목 | 결과 |
+|---|---|
+| 1 환경 B 클론 | HEAD `ec449e95cb9bb2fb2601142c5d6c99f9c63d297a`, `git status --porcelain` 0건 — 통과 |
+| 2 환경 B 키트 identity | `d0a2e9c7067e237a877235f98ee76de74f637730b50c2777ee9a2591e6651f34` ≠ `TRANSITION_CANDIDATE` `aa605348321444da5f38af13718c527ebb7e940ba3ce4229cb52bdea2589cfa3` — **어긋남(멈춤)** |
+| 3 환경 A 키트 identity | `028a2ac04978f6e5085d6fb2b439ef1235acd34bd2c85afd407844546e41526e` = `TRANSITION_PREDECESSOR` — 같음(정보) |
+| 4 실제 서버 키트(읽기 전용 사본) | 키트 identity `0e511f5e6a98cc0bc60a5977a7b6d2decdba0066a3c33dd94f516f81c89fd236`: 선행판·후보판 어느 쪽과도 **다름**(설치 계획 차단 정보, S2.2) |
+
+원본 출력은 `<S2 산출물>/precheck.txt`, 원인 조사는 `<S2 산출물>/diag.py` 실행 결과다.
+
+### S2.1 환경 B가 어긋난 원인(읽기 전용 조사)
+
+- 환경 B 키트의 번들 6파일(`bin/hermes-plugin-store`·`hermes-skill-assemble`·`hermes-team-kit-deploy`·`hermes-room-request`, `plugin-store/team-delegation/plugin.yaml`, `shared/secretary-skills/employee-google-workspace/SKILL.md`)은 후보 `TRANSITION_CANDIDATE['files']`와 **모두 같다**(sha256·mode). 어긋나는 것은 키트 폴더 전체의 identity뿐이다.
+- 이전 판정이 인용한 "검증된 운영 키트 SHA `d0a2e9c7…`"은 다른 정의가 아니라 **같은 `kit_identity` 정의의 값**이다. 즉 V-1 이후 이미 고정 전이 후보값 `aa605348…`과 다른 키트가 운영 저장소에 있었다.
+- 방 묶음 시험 입력 `candidate-source-v6.tar`의 키트 identity는 `aa605348…`(후보 고정값과 같음), `predecessor-5fc52892.tar`는 `028a2ac0…`(선행 고정값과 같음)이다. 환경 B(`ec449e95`)와 보관 후보 키트의 차이는 키트 폴더 안 7개 경로뿐이다.
+  `__init__.py`, `plugin.yaml`, `lib/hermes_facility/room_request_effects.py`, `room_request_gateway.py`, `room_request_tools.py`, `room_request_transport.py`, `workshop.py`
+- 운영 저장소 `2789c13f`(`ec449e95`의 부모)의 키트도 `3a641375…`로 둘 다와 다르다. 두 커밋 모두 보관 후보 키트와 7개 경로가 다르지만 어느 경로가 다른지는 서로 다르다(`2789c13f`는 `config_assembly.py`·`google_deployment.py`도 다름). 즉 운영 키트는 V-1 후보 키트 이후에도 계속 바뀌었다.
+- 운영 저장소는 읽기만 했다(`git clone --shared`는 임시 폴더에만 씀, 운영 저장소 `git status`·HEAD 전후 동일).
+
+### S2.2 정보 보고: 실제 서버 키트(02a-4)
+
+- 서버 루트 홈의 `BUNDLE_PATHS` 6개 중 5개만 있다(`bin/hermes-room-request` 없음). 이 5개는 `TRANSITION_PREDECESSOR['files']`와 sha256·mode가 모두 같다(6번째 `None`도 일치).
+- 그러나 서버의 `plugin-store/team-kit` 폴더 전체(시설 코드, 비밀 이름 파일 0개 확인 뒤 읽기 전용 사본)의 identity `0e511f5e…`는 `028a2ac0…`(선행)과도 `aa605348…`(후보)와도 다르다. 번들 6파일은 선행판인데 키트 폴더의 나머지가 다르다는 뜻이다.
+- 따라서 지금 서버에 고정 전이 5→6을 그대로 적용하면 검사기가 `GOOGLE_BUNDLE_KIT_MISMATCH` 계열로 거절할 가능성이 크다. 이 판단은 격리 설치 E3로 확인하지 못했다(멈춤). **서버 설치 계획 차단 정보**로 보고한다.
+- 서버 키트 폴더가 선행판과 어느 파일에서 다른지는 이 단계에서 조사하지 않았다(읽기 전용 사본은 삭제함). 필요하면 후속 조사 범위다.
+
+### S2.3 실제 서버·저장소 무변경 확인
+
+- 실제 서버 읽기 전용 관찰(`<S2 산출물>/real_snapshot.sh`, 실행 전후): 문 링크 `<공용 릴리스 폴더>/73f31ef5c938-link-talk/hejo/gate`, `<HOME>/config.yaml` 수정 시각·크기, 공용 릴리스 폴더 목록 해시(14개), 폴더 수정 시각이 전후 완전히 같다(`real-before.txt` = `real-after.txt`).
+- 서버에서 복사한 것은 키트 번들 6경로 중 있는 5개와 `plugin-store/team-kit` 폴더(시설 코드)뿐이며 임시 폴더에만 두고 실행 뒤 삭제했다. 비밀 파일(`.env`·`auth.json`·토큰)은 열지 않았다. `/tmp/hjs0.*` 임시 폴더 0개.
+- 실시간 대기·푸시·운영 저장소 쓰기·`app/`·`docs/spec/current` 변경 없음.
+
+### S2.4 계획 담당이 정할 것(설계 결정)
+
+인계서 10절이 예고한 "검사기의 고정 전이를 갱신할지, 운영 키트를 맞출지"가 실제로 필요해졌다.
+
+1. **고정 전이 후보값을 운영 키트 `ec449e95`의 identity(`d0a2e9c7…`)와 6파일 값으로 갱신**: 번들 6파일은 이미 같으므로 `TRANSITION_CANDIDATE['kit_sha256']` 한 값(과 방 묶음 시험 입력 `candidate-source-v6.tar`)만 바꾸면 된다. 방 묶음 시험 입력 tar 교체 또는 갱신된 키트로 재작성이 따른다. 후보의 이식 시험(`test_room_bundle_*`)은 tar와 literal `CANDIDATE_KIT = 'aa605348…'`을 쓰므로 둘 다 갱신 대상이다(이식 시험 바이트 고정 약속과 충돌하므로 계획 담당 승인 필요).
+2. **운영 키트를 `aa605348…`에 맞춤**: 운영 저장소의 키트가 계속 바뀌고 있어 맞추면 최신 기능을 되돌려야 한다. 운영 저장소 쓰기는 이 단위 금지다.
+3. **서버 키트 폴더가 선행판과 다른 이유 조사**(S2.2): 전이 5→6의 출발점이 서버 현실과 맞는지가 먼저다. 설치 계획이 막힌다면 이 조사가 선행돼야 한다.
+
+위 어느 쪽을 택해도 S2 02b~02d는 결정 뒤 다시 시작해야 한다. 지금까지 만든 S2 실행기 준비물은 `<S2 산출물>`에 있다(`env.resolved`·`run.sh`·`prep_clone.sh`·`drive.sh`·`analyze.py`는 S1에서 복사, `precheck.py`·`diag.py`·`real_snapshot.sh`는 새로 작성).
