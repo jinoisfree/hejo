@@ -551,5 +551,12 @@ import AppKit
     try await waitFor { controller.canSend && client.connectionEpoch >= 2 }
     try check(model.groups[id] == saved && store.settings.applied == savedSeq &&
               model.timeline(key).count == 6, "last-member removal leaves the active room and sequence unchanged")
+    // The dialog never offers an empty roster; a direct empty save is refused in the app and sends nothing.
+    controller.notice = ""
+    await controller.roomCommand("room_save", room: saved, members: [])
+    client.resume()
+    try await waitFor { controller.canSend && client.connectionEpoch >= 3 }
+    try check(controller.notice == "방에는 직원이 한 명 이상 있어야 해요." && model.groups[id] == saved &&
+              store.settings.applied == savedSeq, "an empty roster is refused with a notice before anything is sent")
     print("ROOM_MEMBERSHIP_APP_PASS")
 }
