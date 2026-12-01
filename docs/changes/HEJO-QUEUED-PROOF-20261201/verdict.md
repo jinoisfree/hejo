@@ -114,3 +114,22 @@
    - V-3(차단, 구현 — 통합 중 계약 위반): `lib/hermes_team_services/project_referral.py` `hejo_propose`(328~334행)가 `current_owner_message_in_session` 뒤 `live = current_hejo_turn()`으로 묶음을 다시 찾는다. 이는 AC-07과 AT-QP-07b(확인 뒤 재조회 금지, `current_hejo_turn`은 `hermes_owner_chat` 안에서만 호출)를 어긴다. 등록부 방식에서는 그 사이 축출·같은 열쇠 교체가 일어나면 확인한 글과 다른 묶음으로 인계가 나갈 수 있다. 수정: `current_owner_turn_in_session`의 결과 `((gate, event, loop, msg), row_id)`를 그대로 쓴다. 기존 `project_continuation`·답글·첨부 거부 조건과 오류 문구는 유지한다.
    - 기술 부채(기록만): `origin/main` 단독에 이미 있는 실패 29개는 원격 변경을 낸 작업의 몫이다. 이번 통합이 새로 만든 실패는 0개다.
 6. **완료까지 남은 조건:** V-3 수정·재검증 → 푸시 승인(운영 저장소 origin main ← 통합 브랜치 최종 커밋) → 사장 관측 AT-QP-21·21b → 완료 판정·현재 명세 반영·0700 백업 정리.
+
+---
+
+## 검증 판정: HEJO-QUEUED-PROOF-20261201 / V-3 수정 (5회차)
+
+1. **판정: 부분 완료.** 코드·통합·서버 적용은 완료 조건을 충족한다. 남은 것은 푸시 승인과 사장 관측(AC-10·11, 증거 수준 4)이다.
+2. **검증 조건:** 교차 모델. 검토 대상은 운영 worktree 브랜치 `hermes-hejo-jino-queued-proof-merge-20261201`의 `28e8894c1a5a418c0ce4824753313c9d31e253a8`다.
+3. **설계 적합성:** `project_referral.hejo_propose`가 `current_owner_turn_in_session`의 묶음 `(gate, event, loop, msg)`만 쓴다. 재조회가 사라졌다. 거부 조건(인증 없음·`project_continuation`·답글·첨부)과 문구는 그대로다. AC-07을 충족한다.
+4. **직접 확인한 것:**
+   - `git show 28e8894c` diff. `grep current_hejo_turn lib`는 `plugin.py` 정의와 `hermes_owner_chat.py`만 나온다(AT-QP-07b).
+   - 시험: `QP_HEJO_SOURCE=guide-buttons-public`으로 관련 9파일을 돌렸다. 종료 0, 220 통과(새 경합 시험 2개 포함).
+   - `v3/suite-comparison.log`: origin 단독과 같은 실패 29개, 통과 5799.
+   - 계보: `git ls-remote origin refs/heads/main` = `90e7c178`이고 `28e8894c`의 조상이다(fast-forward). 운영 로컬 main은 `6774aa42` 그대로다.
+   - 서버 실행 원본과 `28e8894c`를 비교했다. 이번 11파일 중 `hermes_reply/plugin.py`·`test_owner_provenance_hejo.py`만 다르다. 이 차이는 원격의 미설치 변경(버튼 정책, 새 시험)이 합쳐진 탓이고 ops-targets에 기록했다. 이번 작업의 변경은 서버에 그대로 적용돼 있다.
+5. **지적:** V-3 해결(수락). 미해결 차단 지적은 없다.
+6. **남은 조건:**
+   - (1) 푸시 승인: 운영 저장소 origin main ← `28e8894c`. 운영 로컬 main 체크아웃은 옮기지 않는다.
+   - (2) 사장 관측 AT-QP-21·21b.
+   - (3) 완료 판정 뒤 현재 명세 반영과 0700 백업 정리.

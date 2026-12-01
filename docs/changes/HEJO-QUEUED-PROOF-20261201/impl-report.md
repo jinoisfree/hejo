@@ -64,3 +64,11 @@
 - 최종 통합 후보는 `1c17f6d40226c783779d2b16b9b97fca62e39eae`다. 마지막 커밋은 `ops-targets.md` 한 파일만 담는다. 실행 원본과 SHA-256이 다른 기존 파일 27개와 서버에 없는 원격 신규 파일 6개를 나눠 기록했다. 운영 로컬 main을 통합본으로 옮기면 자동 수집에서 미설치 원격 변경이 되돌아갈 수 있어 그대로 뒀다. 각 변경의 설치 작업에서 해당 실행 원본과 운영 로컬 main을 맞춘다.
 - 최종 후보는 운영 main과 읽기로 확인한 원격 tip을 모두 포함한다. 서버의 배포 파일 11개 해시는 적용 때와 일치하고 운영 로컬 main은 `6774aa42`다. 이 단계의 증거는 수준 2다. 기존 서버 적용 증거 수준 3은 유지한다. 원격 쓰기와 서버 변경은 미실행이다.
 - 증거 폴더는 통합 worktree의 `.build/queued-proof/merge/`다. `merge.log`, `parents.log`, `auto-merge-lineage.log`, `remote-installation.tsv`, `referral-fixture-check.log`, `assertions.log`, `origin-suite.log`, `merged-suite.log`, `suite-comparison.log`, `airport-final.log`, `live-preserved.log`, `remote-final.log`, `ops-doc-commit.log`를 보존했다.
+
+## V-3 인계 소비처 보완
+
+- `project_referral.hejo_propose`는 `current_owner_turn_in_session`이 함께 반환한 게이트·event·루프·원본만 사용한다. 원본 확인 실패와 `project_continuation` 거부 문구, 답글·첨부 거부 조건과 문구를 유지했다.
+- `test_project_hejo_referral.py`에 등록부 삭제와 다른 게이트·event로 교체하는 경합 한 시험을 두 사례로 추가했다. 실제 시험 게이트의 원본 질의가 끝난 뒤 등록부를 바꾼다. 확인에 쓴 게이트의 인계 대상 질의와 승인 제안만 관측하며, 교체 게이트의 호출과 승인 전 전달은 0회다. 제품 수정 전에는 두 사례가 실패했다(`race-before.log`). 수정 뒤 수락 시험 53개를 포함한 집중 시험 62개가 모두 통과했다(`focused.log`).
+- `grep -rn current_hejo_turn hermes/plugin-store/team-kit/lib`의 세 줄은 `plugin.py` 정의와 `hermes_owner_chat.py` import·호출뿐이다(`current-hejo-turn.log`). `./airport-check --snapshot "$PWD"` 종료 0(`airport.log`).
+- 같은 게이트웨이 Python, 임시 `HERMES_HOME`, hejo `guide-buttons-public` 소스와 기존 deselect 조건으로 통합본 전체를 실행했다. 종료 1, 5,799개 통과, 원격 `90e7c178` 단독과 같은 실패 29개, 신규 실패 0(`merged-suite.log`, `suite-comparison.log`). 원격 단독은 기존 `merge/origin-suite.log`의 5,744개 통과·29개 실패를 사용했다. 증거 수준 2다.
+- 두 파일만 담은 최종 후보 `28e8894c1a5a418c0ce4824753313c9d31e253a8`를 작업 브랜치 `hermes-hejo-jino-queued-proof-merge-20261201`에 커밋했다. 커밋의 두 파일 SHA-256이 시험한 바이트와 같다(`tested-sha256.txt`, `commit.log`). 운영 로컬 main은 `6774aa4255b84edd88443557771ce30222c72735`다. 서버 파일과 원격은 쓰지 않았다. 증거 폴더는 운영 worktree `.build/queued-proof/v3/`다.
