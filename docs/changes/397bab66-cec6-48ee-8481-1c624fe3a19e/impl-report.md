@@ -20,7 +20,7 @@
 ### S0.1 환경과 격리
 
 - worktree: 서버 기준 `<서버 기준 worktree>` = detached `73f31ef5c9382ef3498767f92cecf248656fd412`, 공개 기준 `<공개 기준 worktree>` = detached `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`. 둘 다 새로 만들었고 시작·종료 때 `git status --porcelain` 0건(종료 때도 0건 확인). 기존 worktree는 쓰지 않았다.
-- 실행기: 각 worktree의 `<S0 산출물>/run.sh`(새로 작성, 참조 `run-gd.sh` 미사용). `HERMES_HOME`·`TMPDIR`·pytest `--basetemp`는 실행마다 `mktemp -d /tmp/hjs0.XXXXXX`로 만들고 자기가 만든 것만 지움(실행 뒤 `/tmp/hjs0.*` 0개 확인). 경로 길이 16자(AF_UNIX 한도 안), `<S0 산출물>/*.env.used`에 기록.
+- 실행기: 각 worktree의 `<S0 산출물>/run.sh`(새로 작성, 참조 `run-gd.sh` 미사용). `HERMES_HOME`·`TMPDIR`·pytest `--basetemp`는 실행마다 `mktemp -d <짧은 임시 루트>/hjs0.XXXXXX`로 만들고 자기가 만든 것만 지움(실행 뒤 `<짧은 임시 루트>/hjs0.*` 0개 확인). 경로 길이 16자(AF_UNIX 한도 안), `<S0 산출물>/*.env.used`에 기록.
 - 환경: Hermes 시험 venv의 Python 3.14.7, pytest 9.1.1, 플러그인 anyio 4.14.2·asyncio 1.3.0(strict, 기본 loop scope function). venv·`PYTHONPATH` 실제 값은 `<S0 산출물>/env.resolved`(추적 안 함)에만 있다. 참조 `env.sh`는 source하지 않고 값만 옮겼다.
 - 결과 원본: 실행기의 pytest 플러그인(`<S0 산출물>/s0_report.py`, 시험 파일 아님)이 `pytest_runtest_logreport`마다 JSONL 한 줄(nodeid·when·outcome·wasxfail 유무·longrepr 끝줄)을 쓰고, `pytest_collectreport` 실패·수집·`--deselect` 노드도 기록한다. 노드별 최종 유형은 인계서 규칙(setup·teardown failed → error, call passed+wasxfail → xpassed, skipped+wasxfail → xfailed, 나머지는 call 결과)으로 `<S0 산출물>/analyze.py`가 계산했다. junit XML과 노드마다 대조해 `<이름>.xml-diff`에 남겼다.
 - GD 시험 입력 격리: 참조 운영 클론 전체를 `cp -a`(`.git`·추적 안 하는 파일 포함)로 실행마다 새 `mktemp -d` 아래에 복사하고 `HEJO_TEAM_KIT_LIB`를 사본 안 `hermes/plugin-store/team-kit/lib`로 줬다(서버 GD 8파일·서버 전체·공개 전체 3번 모두 같은 방식). 사전 확인(`<S0 산출물>/*.gd-input-check.txt`)은 세 번 모두 통과했다:
