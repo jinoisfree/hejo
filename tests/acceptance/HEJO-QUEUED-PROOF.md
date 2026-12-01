@@ -1,6 +1,6 @@
 # HEJO-QUEUED-PROOF 수락 시험 명세
 
-- 상태: 명세 확정(spec 3판, 계획 검증 1회차 반영) · 코드 미작성 · 미실행 · 독립 검토 대기(계획 검증)
+- 상태: 명세 확정(spec 3판, 계획 검증 1·2회차 반영) · 코드 미작성 · 미실행 · 독립 검토 대기(계획 검증)
 - 기대값 출처: [spec.md](../../docs/changes/HEJO-QUEUED-PROOF-20261201/spec.md) 2절. 기대값은 현재 권한 경계(`current_owner_message`의 기존 검사)와 실패 기록(spec 1절)에서 정했다. 새 구현에서 가져오지 않았다.
 - 코드 위치(구현 담당이 옮김): team-kit `tests/test_hejo_queued_proof.py`(새). 기대값을 바꾸지 않는다. 기존 시험의 `_HEJO_TURN` 고정값은 등록부 고정값으로 바꾸되 기대값은 그대로 둔다(AT-QP-09).
 - 공통 조건:
@@ -19,7 +19,7 @@
 | AT-QP-03 | AC-03 | AT-QP-01 상태에서 하나씩 바꿈: (1) 환경 `PLATFORM`=slack (2) `USER_ID`≠owner (3) `HERMES_CRON_SESSION=1` (4a) `CHAT_ID` 빈 값 (4b) `PROFILE`·`THREAD_ID`·`MESSAGE_ID` 각각 빈 값 (5) `MESSAGE_ID`=등록 안 된 id (6) B와 같은 msg_id를 다른 프로필로 등록하고 환경 프로필은 B의 것과 다르게 (7) 다른 스레드 (8) B event `internal=True` (9) B event `user_id`≠owner로 들어온 글(등록 안 됨) (10) 문이 None (11) 문이 다른 msg_id (12) 문이 다른 chat_id (13) 다른 thread_id (14) 빈 글 (15) 문 질의 예외 (16) 문 질의 6초 지연 (17) 도구를 문 루프 스레드 안에서 부름 (18) 문 루프 닫힘 | 모두 None. 문에 원본을 물은 횟수가 (1)~(9)·(17)·(18)에서 0((4)는 4a·4b 모두) |
 | AT-QP-04 | AC-04 | 대기 턴 B에서 `answered_employee_message(env)` | 가짜 `employee_message`가 `answer_to`(B)로 불리고 그 직원 글을 돌려줌 |
 | AT-QP-04b | AC-04 | 대기 턴 B에서 `report_status._hejo_status(home, {"state": …}, session)`(가짜 `set_reply_state`) | B의 방·스레드로 상태 변경 1회. 환경 스레드를 다른 값으로 바꾸면 기존 오류 문구 '현재 hejo 요청과 보고 대화가 일치하지 않아.' 또는 연결 확인 실패 문구, 가짜 `set_reply_state` 0회 |
-| AT-QP-04c | AC-04 | 대기 턴 B에서 `files._hejo_file_link`(임시 폴더 파일 하나, 가짜 `send_document`) | B의 `chat_id`로 보내기 1회. 환경 `THREAD_ID`(또는 `CHAT_ID`)를 B와 다르게 바꾸면 오류 결과, `send_document` 0회 |
+| AT-QP-04c | AC-04 | 대기 턴 B에서 `files._hejo_file_link`(임시 폴더 파일 하나, 가짜 `send_document`) | `send_document` 1회, 인자 `chat_id` = B의 `chat_id`, `metadata.thread_id` = B의 스레드, `metadata.hermes_profile` = B의 프로필(A의 스레드·다른 값이면 불합격). 환경 `THREAD_ID`(또는 `CHAT_ID`)를 B와 다르게 바꾸면 오류 결과, `send_document` 0회 |
 | AT-QP-05 | AC-05 | 대기 턴 B에서 `learning.hejo_source(home, session, allow_approval=True)` | `message_id` = B 행 id, `platform_message_id` = B, `text` = "승인" |
 | AT-QP-05b | AC-05 | 글 하나 턴(A만), 글 승인 턴(텍스트 "학습 1번 승인", `answer_to` 없음) | 기준 커밋과 같은 결과(기준 커밋에서 같은 시험을 돌린 로그와 비교) |
 | AT-QP-06 | AC-06 | 저장소 검사 `grep -rn "_HEJO_TURN" <team-kit>`; `grep -n "on_processing_start\|on_processing_complete" lib/hermes_reply/plugin.py` | 둘 다 0줄 |
@@ -30,7 +30,7 @@
 | AT-QP-07b | AC-07 | `grep -rn "current_hejo_turn" <team-kit>/lib` | `hermes_reply/plugin.py`(정의)와 `hermes_owner_chat.py` 안에서만 나옴. `files.py`·`report_status.py` 0 |
 | AT-QP-08 | AC-08 | AT-QP-03의 각 실패를 사장 턴 조건에서 재생하고 로그를 잡음 | 사장 턴 실패마다 `hejo_owner_proof_failed reason=<코드>` 정확히 한 줄(코드는 spec 목록 중 하나, (4b)=`missing_field`, (5)~(7)=`no_binding`, (10)=`gate_none` 등). 줄에 A·B msg_id, 방·스레드 id, 프로필, 글 내용 문자열이 없음. (1)~(3)·(4a)(빈 `CHAT_ID`, `authenticated_owner` 거짓)와 정상 성공은 0줄. `current_owner_message_in_session` 행 없음 = `row_missing` 한 줄 |
 | AT-QP-09 | AC-03·07 | team-kit 시험 전체(게이트웨이 Python) | 기준 커밋과 같은 통과 수 + 새 시험. 기존 시험 변경은 `_HEJO_TURN` 고정값 교체뿐이고 기대값 diff 0(diff를 증거로) |
-| AT-QP-10 | AC-11 | 임시 홈, 전송 스위치 hejo, 가짜 보고 기록(`platform: hejo`, `channel: room:<가짜 uuid>`, `owner: owner`, `review_version: 2`, 학습 항목 2개, `thread_ts` = 가짜 스레드), 사장 원천 `{platform: hejo, user_id: owner, chat_id: room:<같은 uuid>, thread_id: 같은 스레드}`로 `team_learn_review` 처리기(`learning_report.review`)를 `list`, `keep items=[1,2]` 순서로 | `list` 성공, `keep` 뒤 두 항목 검토 상태 = 유지, `update_status`가 hejo 갈래로 1회 시도, Slack 가짜 호출 0 |
+| AT-QP-10 | AC-11 | 임시 홈, 전송 스위치 hejo, 가짜 보고 기록(`platform: hejo`, `channel: room:<가짜 uuid>`, `owner: owner`, `review_version: 2`, 학습 항목 2개, `thread_ts` = 가짜 스레드), 사장 원천 `{platform: hejo, user_id: owner, chat_id: room:<같은 uuid>, thread_id: 같은 스레드, text: "학습 1번 승인, 학습 2번 승인"}`로 `team_learn_review` 처리기(`learning_report.review`)를 `list`, 이어서 `keep items=[1,2], user_said="학습 1번 승인, 학습 2번 승인"`(원천 글 그대로 인용) 순서로. 음성 대조: 같은 상태에서 `user_said="학습 3번 승인"`(원천에 없는 문장) | 음성 대조는 기존 인용 오류("user_said must quote the current owner message exactly …")이고 보고 기록 바이트 그대로. 정상은 `list` 성공, `keep` 뒤 두 항목 검토 상태 = 유지(보고 기록 파일에서 확인), `update_status`가 hejo 갈래로 1회 시도, Slack 가짜 호출 0 |
 | AT-QP-10b | AC-11 | 같은 입력으로 학습 스킬 확장이 꺼진 경로(`learning_report.review`의 직접 갈래) | 사장 판정 통과(이후 결과는 기준 커밋의 Slack 원천과 같은 갈래) |
 | AT-QP-11 | AC-12 | AT-QP-10에서 하나씩: (1) 전송 스위치 slack (2) hejo 원천 `user_id`=다른 값 (3) Slack 원천 + Slack 허용 사용자 아닌 id (4) `owner_report_place` 거짓인 방 (5) 다른 스레드 | (1)~(4) "Reviews require the owner's report thread (DM or report room)." (5) "Use this tool inside the daily learning report thread." 보고 기록 바이트 그대로 |
 | AT-QP-11b | AC-12 | Slack 원천 + Slack 허용 사용자 id + Slack 보고 기록 | 기준 커밋과 같은 결과(회귀) |
