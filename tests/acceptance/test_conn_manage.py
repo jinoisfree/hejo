@@ -187,6 +187,11 @@ async def test_cm24_25_actual_cli_arguments(tmp_path):
     entry.write_text('#!/usr/bin/env python3\nimport sys,json\nprint(json.dumps({"args":sys.argv[1:],"stdin":sys.stdin.read()}))\n')
     entry.chmod(0o700)
     team = TeamKit(tmp_path)
+    result = await team.run('account_disconnect', profile='alpha', connection='google-personal',
+                            options={'disconnect_mode': 'forget_account'})
+    assert result['args'] == ['account', 'disconnect', '--profile', 'alpha', '--connection',
+                              'google-personal', '--json', '--disconnect-mode', 'forget_account']
+    assert result['stdin'] == ''
     for verb in ('account_disconnect', 'account_connect', 'account_undo'):
         result = await team.run(verb, profile='alpha', connection='google-personal')
         assert result['args'] == ['account', verb.split('_')[1], '--profile', 'alpha', '--connection', 'google-personal', '--json']

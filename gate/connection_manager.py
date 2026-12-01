@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
+import time
 import uuid
 from urllib.parse import quote
 
@@ -11,8 +12,9 @@ from .connection_runtime import ActionJournal, RestartJobs, TeamKit, runtime_sna
 
 log = logging.getLogger(__name__)
 
+JOB_LIFETIME=900
 DEVICE_PROVIDERS={'nous','openai-codex','minimax-oauth','xai-oauth'}
-PUBLIC_KEYS={'schema','checked_at','agents','profile','display_name','connections','id','service','label','reason','group','state','account','scope','reconnect','capabilities','rules','connect_kind','verified_by','expires_at','actions','primary','action','outcome','check','results','saved_names','restart_required','undo_until','url','instruction','fields','guide','n','text','open_url','copy','image','field','pattern','message','secure','last_restart_at','connected','missing','next','kind','steps','needs_user','hint','pane','target','resume_key','options','disabled','multi','needs_default','other_account','account_settings','input_error','app','role_hint','bundle_id','name','scanned_at','apps','features','applescript','app_intents','url_schemes','links','route','can_do','available','tools','connection_key','progress','connected','connectable','unavailable','server_path','mac_path','status','session_id','user_code','verification_url','poll_interval','expires_in','job','select_all','selected','scope','value','required','unread','part','hidden_by_default','settings','step','committed'}
+PUBLIC_KEYS={'schema','checked_at','agents','profile','display_name','connections','id','service','label','reason','group','state','account','scope','reconnect','capabilities','rules','connect_kind','verified_by','expires_at','actions','primary','action','outcome','check','results','saved_names','restart_required','undo_until','url','instruction','fields','guide','n','text','open_url','copy','image','field','pattern','message','secure','last_restart_at','connected','missing','next','kind','steps','needs_user','hint','pane','target','resume_key','options','disabled','multi','needs_default','other_account','account_settings','input_error','app','role_hint','bundle_id','name','scanned_at','apps','features','applescript','app_intents','url_schemes','links','route','can_do','available','tools','connection_key','progress','connected','connectable','unavailable','server_path','mac_path','status','session_id','user_code','verification_url','poll_interval','expires_in','job','select_all','selected','scope','value','required','unread','part','hidden_by_default','settings','step','committed','disconnect_mode'}
 
 
 def public(value, secrets=()):
@@ -44,13 +46,13 @@ def row(identifier,label,group='account',*,state='unknown',reason='CONFIG_ONLY',
 
 
 class Connections:
-    def __init__(self, home, employees, *, admin=None, snapshot=runtime_snapshot, project=None):
+    def __init__(self, home, employees, *, admin=None, snapshot=runtime_snapshot, project=None, clock=time.monotonic):
         self.home=Path(home);self.employees=employees;self.admin=admin or AdminClient(home)
         self.secrets=SecretTransactions(home,self.admin);self.team=TeamKit(home)
         self.audit=ActionJournal(home);self.jobs=RestartJobs(home,self.admin,snapshot=snapshot)
         self.snapshot=snapshot;self.sessions={}
         self.documents={};self.input_fields={};self.app_checks={}
-        self.project=project
+        self.project=project;self.clock=clock
 
     def disconnected(self, device):
         for key in list(self.input_fields):
@@ -240,18 +242,26 @@ class Connections:
         profile,connection,verb=frame['profile'],frame['connection'],frame['action']
         if profile not in self.profiles():return {'outcome':'refused','reason':'UNKNOWN_PROFILE'}
         if verb=='job_status':return self.jobs.result(connection,device)
-        if verb in {'oauth_poll','oauth_cancel'}:
+        if verb in {'oauth_poll','oauth_cancel','account_cancel'}:
             owned=self.sessions.get(connection)
             if not owned or owned[:2]!=(device,profile):return {'outcome':'refused','reason':'UNKNOWN_JOB'}
             provider=owned[2]
             if provider == 'employee-account':
-                name=owned[4]
-                if verb == 'oauth_cancel':
+                name,job,expires=owned[4],owned[5],owned[6]
+                if self.clock()>=expires:
                     self.sessions.pop(connection,None)
-                    return public(await self.team.run('account_cancel',profile=profile,connection=name,
-                                                       options={'session':connection}))
+                    return {'status':'error','reason':'TIMEOUT'}
+                if verb in {'oauth_cancel','account_cancel'}:
+                    # One use: the handle is gone before the kit is asked, so a repeat cannot cancel twice.
+                    self.sessions.pop(connection,None)
+                    result=public(await self.team.run('account_cancel',profile=profile,connection=name,
+                                                       options={'session':job}))
+                    outcome=result.get('outcome')
+                    self.audit.append(device=device,profile=profile,connection='team:'+name,action='account_cancel',
+                                      outcome=outcome if outcome in {'done','pending','partial','unknown','timeout','failed','refused'} else 'failed')
+                    return result
                 result=await self.team.run('account_status',profile=profile,connection=name,
-                                           options={'session':connection})
+                                           options={'session':job})
                 if self.sessions.get(connection) != owned:
                     return {'status':'error'}
                 if result.get('outcome') != 'done':
@@ -324,6 +334,17 @@ class Connections:
             restart=(lambda:self.team.run('gateway_restart')) if self.team.available else None
             return await self.jobs.start(device,profile,restart=restart)
         if kind=='team':
+            options=None
+            if verb=='account_disconnect':
+                declared=item.get('disconnect_mode')
+                if declared is not None:
+                    # The kit row declares how this connection is disconnected; the app must name that same meaning.
+                    if not isinstance(declared,str) or values.get('disconnect_mode')!=declared:
+                        return {'outcome':'refused','reason':'UPDATE_REQUIRED'}
+                    options={'disconnect_mode':declared}
+            if verb in {'account_connect','account_disconnect'}:
+                for handle in [k for k,v in self.sessions.items() if len(v)>6 and v[1]==profile and v[2]=='employee-account' and v[4]==name]:
+                    self.sessions.pop(handle,None)
             if item.get('verified_by')=='employee_binding' and verb=='account_connect':
                 question = values.get('project_question')
                 if question:
@@ -335,13 +356,16 @@ class Connections:
                 result=await self.team.run(verb,profile=profile,connection=name)
                 session=result.get('session_id')
                 if result.get('outcome') == 'pending' and isinstance(session,str):
-                    self.sessions[session]=(device,profile,'employee-account',question,name)
+                    # The kit's job id never leaves the gate: the app gets a gate-issued handle bound to this device and profile.
+                    handle=str(uuid.uuid4())
+                    self.sessions[handle]=(device,profile,'employee-account',question,name,session,self.clock()+JOB_LIFETIME)
+                    result={**result,'session_id':handle}
                 return public(result)
             if verb in {'account_connect','account_disconnect','account_undo'} and values.get('resume')=='gateway_restart':
                 return await self.jobs.start(device,profile,restart=lambda:self.team.run('gateway_restart'))
             target=item.get('reconnect') or item.get('scope')
             command='reconnect_start' if verb=='oauth_connect' else verb
-            result=await self.team.run(command,profile=profile,connection=target if verb=='oauth_connect' else name,values=values if verb=='secret_set' else None)
+            result=await self.team.run(command,profile=profile,connection=target if verb=='oauth_connect' else name,values=values if verb=='secret_set' else None,**({'options':options} if options else {}))
             await self.team.run('status')
             if verb=='oauth_connect':
                 if result.get('state')=='running':

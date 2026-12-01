@@ -139,6 +139,7 @@ class RestartJobs:
 
 
 CONNECTION_NAME=re.compile(r'[a-z0-9][a-z0-9-]{0,63}')
+DISCONNECT_MODE=re.compile(r'[a-z][a-z_]{0,31}')
 
 
 def valid_connection_name(name):
@@ -169,6 +170,11 @@ class TeamKit:
         elif verb=='apps':args=['apps','--json'];seconds=30
         elif verb in {'account_connect','account_disconnect','account_undo','account_status','account_cancel'} and valid_connection_name(connection):
             args=['account',verb.split('_',1)[1],'--profile',profile,'--connection',connection,'--json'];seconds=30
+            if verb=='account_disconnect' and options and 'disconnect_mode' in options:
+                # Shape only: the meaning of the declared mode belongs to team-kit (its argparse choices).
+                mode=options['disconnect_mode']
+                if not isinstance(mode,str) or DISCONNECT_MODE.fullmatch(mode) is None:raise ConnectionFailure('invalid_action')
+                args.extend(['--disconnect-mode',mode])
             if verb in {'account_status','account_cancel'}:
                 session = (options or {}).get('session')
                 if not valid_connection_name(session):
