@@ -371,7 +371,7 @@ struct ConversationFailedSend: Identifiable {
                 return
             }
             guard let selected = members ?? room?.members, let first = selected.first else {
-                notice = "방에는 직원이 한 명 이상 있어야 해요."
+                notice = "방에는 에이전트가 한 명 이상 있어야 해요."
                 return
             }
             frame["members"] = selected

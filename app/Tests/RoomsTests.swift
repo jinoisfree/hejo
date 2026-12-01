@@ -556,7 +556,7 @@ import AppKit
     await controller.roomCommand("room_save", room: saved, members: [])
     client.resume()
     try await waitFor { controller.canSend && client.connectionEpoch >= 3 }
-    try check(controller.notice == "방에는 직원이 한 명 이상 있어야 해요." && model.groups[id] == saved &&
+    try check(controller.notice == "방에는 에이전트가 한 명 이상 있어야 해요." && model.groups[id] == saved &&
               store.settings.applied == savedSeq, "an empty roster is refused with a notice before anything is sent")
     print("ROOM_MEMBERSHIP_APP_PASS")
 }
