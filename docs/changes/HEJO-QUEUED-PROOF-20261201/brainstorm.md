@@ -39,3 +39,6 @@
 
 ## 위험도 1차 판단
 고위험(공통 4절: 보안·인증·권한). 사장 원본 확인은 승인·학습·파일 링크 등 여러 도구의 권한 경계다. 서버 게이트웨이 재시작 1회가 필요하다.
+
+## 추가(2026-12-01, 사장 두 번째 신고)
+다른 직원의 hejo 학습 보고에서 글로 "학습 1번 승인"을 써도 `team_learn_review`가 "Reviews require the owner's report thread"로 늘 거부된다. 원인은 검토 사장 판정이 hejo 사장(`owner`)을 Slack 사용자 id와 비교하는 것이다. 같은 판정을 하는 `report_review.find`만 hejo로 옮겨져 있었다. 같은 칸(team-kit 학습 검토)이고 같은 서버 적용이라 이 작업에 합치고, 판정을 `learning.py` 함수 하나로 통합한다(spec REQ-QP-05).

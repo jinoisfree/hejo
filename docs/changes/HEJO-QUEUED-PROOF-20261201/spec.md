@@ -1,8 +1,8 @@
 # HEJO-QUEUED-PROOF 명세·설계
 
-- 1판 · 상태: 초안(계획 검증 대기) · 2026-12-01
-- 결정: 사장이 2026-12-01 브레인스토밍에서 "team-kit 신원 확인 고치기"를 골랐다([brainstorm.md](brainstorm.md)).
-- 기준: 운영 저장소 main `666c1c62e3ae905642c8c91b96104a46bf3cc422`. 미러와 서버 실행 원본의 sha256이 같다(2026-12-01 확인): `lib/hermes_owner_chat.py` `f30dae7d…`, `lib/hermes_reply/plugin.py` `2df7390c…`, `lib/hermes_team_services/report_status.py` `3fa1965e…`, `lib/hermes_packs/files_docs/files.py` `8fef7405…`, `tests/test_owner_provenance_hejo.py` `e71a63fa…`, `tests/test_hejo_session_proof.py` `839171ea…`. hejo 문·앱·Hermes 본체는 바꾸지 않는다.
+- 2판 · 상태: 초안(계획 검증 대기) · 2026-12-01 · 2판: 두 번째 신고(hejo 학습 보고에서 `team_learn_review`가 늘 거부됨, REQ-QP-05)를 같은 작업에 합침
+- 결정: 사장이 2026-12-01 브레인스토밍에서 "team-kit 신원 확인 고치기"를 골랐다([brainstorm.md](brainstorm.md)). 같은 날 사장이 두 번째 문제(다른 직원의 학습 보고 승인 실패)를 신고했다. 같은 칸·같은 서버 적용이라 이 작업에 합친다(계획 담당 판단, 계획 승인 때 사장 확인).
+- 기준: 운영 저장소 main `666c1c62e3ae905642c8c91b96104a46bf3cc422`. 미러와 서버 실행 원본의 sha256이 같다(2026-12-01 확인): `lib/hermes_owner_chat.py` `f30dae7d…`, `lib/hermes_reply/plugin.py` `2df7390c…`, `lib/hermes_team_services/report_status.py` `3fa1965e…`, `lib/hermes_packs/files_docs/files.py` `8fef7405…`, `tests/test_owner_provenance_hejo.py` `e71a63fa…`, `tests/test_hejo_session_proof.py` `839171ea…`, `lib/hermes_team_services/learning_review.py` `65c9a578…`, `lib/hermes_team_services/learning_report.py` `3aed1015…`, `lib/hermes_team_services/report_review.py` `f544ad11…`, `lib/hermes_team_services/learning.py` `b2f96493…`. hejo 문·앱·Hermes 본체는 바꾸지 않는다.
 - 실제 대상(직원 id·방·스레드·로그 시각): 운영 저장소 `docs/changes/HEJO-QUEUED-PROOF-20261201/ops-targets.md`. 이 공개 저장소에는 개인값을 적지 않는다.
 - 위험도: **고위험**(공통 4절: 보안·인증·권한). 사장 원본 확인은 학습 승인·스킬 검토·보고 상태·파일 링크·진단 요청·대기 작업 같은 여러 도구의 권한 경계다. 너무 느슨하게 고치면 사장이 하지 않은 요청이 사장 요청으로 통과한다. 너무 좁게 고치면 지금처럼 정당한 승인이 막힌다. 서버 게이트웨이를 다시 시작한다(1회, 롤백 1회 추가 허가).
 
@@ -12,6 +12,7 @@
 |---|---|---|---|---|
 | hejo 현재 턴 연결(adapter·event·loop 묶음과 찾기) | 공항 시설(team-kit 공통 라이브러리) | 서버 실행 원본 `<HOME>/plugin-store/team-kit/lib/hermes_reply/plugin.py` | 개발 | 갱신 때 교체 |
 | 사장 원본 확인과 실패 진단 줄 | 공항 시설(같은 칸) | 같은 team-kit `lib/hermes_owner_chat.py` | 개발 | 갱신 때 교체 |
+| 학습 보고 검토의 사장 판정(REQ-QP-05) | 공항 시설·기본 선반(team-kit) | `lib/hermes_team_services/learning.py`(판정 함수 하나), 호출처 `learning_review.py`·`learning_report.py`·`report_review.py` | 개발 | 갱신 때 교체 |
 | 연결을 쓰는 도구(보고 상태·파일 링크) | 공항 시설·기본 선반(team-kit) | `lib/hermes_team_services/report_status.py`, `lib/hermes_packs/files_docs/files.py` | 개발 | 갱신 때 교체(호출 모양이 그대로면 고치지 않음) |
 | 사장 원본 글 | 공용 창고 | `<HOME>/shared/hejo/journal` | 문 단독 | 영구 |
 | 세션 사용자 행 | 직원 사물함 | `<직원 홈>/state.db` | 런타임 | 영구 |
@@ -35,6 +36,7 @@
 5. **[가정] 첫 턴 실패:** 11-30·12-01에는 대기 턴이 아닌 **첫 턴**의 도구 호출도 같은 오류로 실패했다. 공통점은 두 번째 누름이 도구 호출 **전에** 도착했다는 것이다. 11-25 첫 턴은 두 번째 누름 도착과 거의 같은 순간(약 0.2초 뒤) 도구를 불렀고 성공했다. 코드 읽기로는 두 번째 글 도착이 첫 턴의 `_HEJO_TURN`·세션 환경을 바꾸는 경로를 찾지 못했다. 단서: 서버 게이트웨이는 프로필 여럿을 한 프로세스에서 돌린다(`multiplex_profiles: true`). 루트 설정의 `display.busy_input_mode`는 `steer`, 해당 직원 프로필은 `queue`다. 어느 값이 hejo 대기 처리에 쓰이는지는 확인하지 못했다. 처리 중 글을 끼워 넣는 `steer`·`redirect` 경로(`gateway/run_busy.py`)는 턴 묶음(`turn.event`·`turn.ctx`)을 고친다. 이것이 원인 후보다. TASK-01이 재현으로 확인한다(3.4).
 6. 처리 중에 들어온 두 번째 글도 문 `handle_message` → team-kit 감싸개(`hermes_reply/plugin.py` `handle_message`) → Hermes 기본 `handle_message`를 지난다. 문이 여러 프로필을 한 주 문(primary)으로 받을 때도 같다(`gate/adapter.py` `receive` → `deliver` → `self.handle_message`, `source.profile`은 받는 직원).
 7. 오류 문구가 "index unavailable" 하나뿐이다. 그래서 어느 검사에서 떨어졌는지 로그로 알 수 없다.
+9. **두 번째 문제 — hejo 학습 보고의 `team_learn_review`가 늘 거부됨:** 2026-12-01 사장이 다른 직원의 11-30 학습 보고 스레드에 글로 "1,2 학습승인"과 "학습 1번 승인, 학습 2번 승인"을 썼다. `team_learn_review`(list 1회, keep 2회)가 세 번 모두 `Reviews require the owner's report thread (DM or report room).`로 거부됐다. 버튼 누름도, 대기 턴도 아니다. 원인은 `learning_review.review` 189행 근처의 `src["user_id"] != reports.owner(home)`다. hejo 원천의 `user_id`는 늘 `owner`이고, `reports.owner(home)`(= `learning_report.owner`)는 Slack 허용 사용자 id다. 그래서 hejo에서는 이 검사가 늘 참이 된다. 도구 실패 경로(`learning_report.review` 751행 근처, 학습 스킬 확장이 꺼졌을 때)도 같은 비교다. 같은 판정을 하는 `report_review.find`(68행)는 이미 `'owner' if native else base.owner(home)`로 hejo를 처리한다. 그래서 고객 응대 직원의 `instagram_dm_review`·`team_skill_review`는 이 검사를 통과한다. 보고 기록(`state/team-learning-reports.json`)은 `platform: hejo`, `channel: room:…`, `owner: owner`, `review_version: 2`다. 검사 뒤의 보고 찾기(`thread_ts`·`channel`·`owner` 비교)와 머리글 갱신(`update_status`, `native` 갈래)은 이미 hejo를 지원한다. 영향: hejo로 옮긴 모든 직원의 학습 항목 번호별 승인·수정·삭제(NOTE: "학습 N번만 승인/거절 = team_learn_review")가 막혀 있다. 실제 사례는 ops-targets.md.
 8. 범위 밖 관찰: 11-25 첫 턴의 `team_skill_review`는 다른 이유("새 검토 버튼이 있는 원래 보고 스레드에서 사용해 줘")로 거부됐다. 이 작업은 장소 판정을 바꾸지 않는다. 직원 기억(사물함)에 "버튼 승인은 실패한다"는 메모가 있다. 이것도 바꾸지 않는다.
 
 ## 2. 요구와 수락 기준
@@ -56,6 +58,11 @@
 **REQ-QP-04 서버에 적용된다.**
 - AC-09: 서버 실행 원본에 후보를 교체하고 게이트웨이를 1회 다시 시작한다. 그 뒤 모든 플랫폼이 연결되고, `hermes-plugin-store --check`가 종료 0이다. 직원 `errors.log`에 새 줄이 없다(재시작 때마다 나오는 기존 줄은 제외하고 근거를 적는다).
 - AC-10(사장 관측): 다음 아침 학습 보고(또는 사장이 정한 버튼 두 개짜리 글)에서 사장이 버튼 두 개를 몇 초 사이에 누른다. 두 누름이 모두 처리되고 `Current owner message index is unavailable`이 나오지 않는다. 실패하면 `hejo_owner_proof_failed reason=…` 줄로 원인 자리를 기록하고 계획 담당에게 돌린다.
+
+**REQ-QP-05 hejo 학습 보고 스레드에서 `team_learn_review`가 사장 요청을 받는다.**
+- AC-11(정상): hejo가 전송 스위치인 공항(`delivery.platform(home) == 'hejo'`)에서, 사장 원본이 확인된 hejo 턴(원천 `platform: hejo`, `user_id: owner`)이 학습 보고 스레드(보고 기록의 `thread_ts`·`channel`·`owner: owner`와 일치)에서 `team_learn_review`의 `list`·`keep`·`correct`·`forget`·`reject`·`defer`를 부르면 사장 판정을 통과한다. 이후 동작(보고 찾기, 기록, `update_status`)은 기존 hejo 갈래 그대로다. Slack 호출은 0이다.
+- AC-12(실패 차단): (1) 원천 `platform: hejo`인데 공항 전송 스위치가 slack이면 거부한다(`report_review.find`와 같은 뜻). (2) hejo 원천의 `user_id`가 `owner`가 아니면 거부한다. (3) Slack 원천은 지금처럼 `owner(home)`(Slack 허용 사용자)과 비교한다. (4) 보고 장소(`owner_report_place`)가 아니면 지금처럼 거부한다. (5) 다른 스레드면 지금처럼 "Use this tool inside the daily learning report thread."다. 거부 문구는 지금 문구를 유지한다.
+- AC-13(판정 한 곳): "검토 요청자가 그 보고의 사장인가"의 판정은 `learning.py`의 함수 하나에 둔다. `learning_review.review`, `learning_report.review`, `report_review.find`가 이 함수를 부른다. 세 곳에 남아 있던 인라인 비교는 지운다. `report_review.find`의 결과·문구는 바뀌지 않는다.
 
 NFR-QP-01: 등록·찾기는 문 이벤트 루프를 막는 입출력을 하지 않는다(메모리 사전만 쓴다). 사장 원본 질의의 5초 한도·스레드 안전 호출(`run_coroutine_threadsafe`)은 그대로다.
 
@@ -80,6 +87,12 @@ NFR-QP-01: 등록·찾기는 문 이벤트 루프를 막는 입출력을 하지 
   - 원인이 Hermes 본체·hejo 문·설정이면 고치지 않는다. 멈추고 원인·선택지를 `result`(보류)로 보고한다.
   - 재현되지 않으면 `[미재현]`으로 적고 대기 턴 수정만 진행한다. 첫 턴 실패가 다시 나면 AC-08 진단 줄이 원인 자리를 남기고, AC-10이 그것을 잡는다.
 
+### 3.4b 학습 검토 사장 판정(REQ-QP-05)
+- `learning.py`에 함수 하나를 둔다(예: `report_reviewer(home, src, slack_owner) -> bool`). 내용은 `report_review.find`의 기존 판정 그대로다. 원천이 hejo이면 공항 전송 스위치가 hejo여야 하고 `user_id == 'owner'`여야 한다. 그 밖이면 `user_id == slack_owner(home)`이어야 한다. 그리고 `owner_report_place(home, src)`가 참이어야 한다.
+- 이유: 같은 판정을 세 곳에 따로 두다가 한 곳만 hejo로 옮겨져 이번 고장이 났다. 판정 원본을 하나로 합친다(통합).
+- `org_review`·`starter_plugins`의 `'owner' if native else R.owner(home)`는 사장 판정이 아니라 기록 주인 값을 정하는 다른 책임이라 이번 범위 밖이다(유지).
+- `report_status`의 Slack 갈래(`src.get('user_id') != base.owner(home)`)는 hejo가 이미 `_hejo_status`로 먼저 갈라지므로 유지한다.
+
 ### 3.5 대안(기각)
 - (가) 문 클래스에 `on_processing_start`를 정의해 Hermes가 대기 턴에도 훅을 부르게 함: Hermes 내부 판정(`type(adapter)` 비교)에 기대고, 공개판 문을 바꿔야 하며, 첫 턴 실패를 못 고칠 수 있다.
 - (나) team-kit이 문 **클래스**의 훅을 바꿔 붙임: 같은 클래스의 모든 인스턴스(주 문·프로필별 문)에 영향이 번지고, 역시 Hermes 내부 판정에 기댄다.
@@ -94,6 +107,8 @@ NFR-QP-01: 등록·찾기는 문 이벤트 루프를 막는 입출력을 하지 
 | `current_owner_message`의 event·환경·문 결과 검사 | 유지 | 권한 경계 |
 | `current_owner_message_in_session`의 `state.db` 행 검사 | 유지 + 실패 진단 | 권한 경계 |
 | 소비처(`answered_employee_message`·`_hejo_status`·`_hejo_file_link`·learning·진단·대기 작업 등) | 유지 | 호출 모양이 같다 |
+| `learning_review.review`·`learning_report.review`의 Slack 전용 사장 비교 | 통합 → `learning.py` 판정 함수 | hejo에서 늘 거부(1절 9) |
+| `report_review.find`의 인라인 사장 판정 | 통합 → 같은 함수(결과 같음) | 판정 원본 하나 |
 | 시험의 `_HEJO_TURN.set` 고정값(`test_owner_provenance_hejo.py` 등) | 교체 → 등록부 고정값 | 기대값은 바꾸지 않는다 |
 
 ## 4. 운영·롤백(TASK-02)
@@ -113,3 +128,4 @@ HEJO-APPROVE-RESULT TASK-02 순서를 따른다.
 - TASK-01: 2(가짜 문·임시 홈 대역 통합) + 원인 재현 기록. 실제 Hermes 함수(`_followup_processing_hooks_apply`, 가능하면 기본 어댑터 바쁜 경로)를 부른 부분은 그대로 적는다.
 - TASK-02: 3(서버 실제 게이트웨이에 적용·재시작·연결 확인).
 - AC-10: 4(사장의 실제 버튼 두 번 누름 관측). 이 관측 전에는 최대 "부분 완료"다.
+- REQ-QP-05: TASK-01 = 2(임시 홈·가짜 보고 기록), 사장 관측 = 4(다음 hejo 학습 보고에서 "학습 N번 승인" 글 → 반영). TASK-02 뒤 사장이 원하면 11-30 그 직원의 보고 스레드에서 다시 승인해도 된다(도구가 스레드·항목 상태를 다시 확인하므로 별도 소급 처리 없음).

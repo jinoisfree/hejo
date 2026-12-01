@@ -1,6 +1,6 @@
 # HEJO-QUEUED-PROOF 수락 시험 명세
 
-- 상태: 명세 확정(spec 1판) · 코드 미작성 · 미실행 · 독립 검토 대기(계획 검증)
+- 상태: 명세 확정(spec 2판) · 코드 미작성 · 미실행 · 독립 검토 대기(계획 검증)
 - 기대값 출처: [spec.md](../../docs/changes/HEJO-QUEUED-PROOF-20261201/spec.md) 2절. 기대값은 현재 권한 경계(`current_owner_message`의 기존 검사)와 실패 기록(spec 1절)에서 정했다. 새 구현에서 가져오지 않았다.
 - 코드 위치(구현 담당이 옮김): team-kit `tests/test_hejo_queued_proof.py`(새). 기대값을 바꾸지 않는다. 기존 시험의 `_HEJO_TURN` 고정값은 등록부 고정값으로 바꾸되 기대값은 그대로 둔다(AT-QP-09).
 - 공통 조건:
@@ -29,5 +29,11 @@
 | AT-QP-07 | AC-07 | `current_hejo_turn()` 인자 없이 호출, 반환 모양 | 등록 있음: `(adapter, event, loop)` 튜플. 없음: None |
 | AT-QP-08 | AC-08 | AT-QP-03의 각 실패를 사장 턴 조건에서 재생하고 로그를 잡음 | 사장 턴 실패마다 `hejo_owner_proof_failed reason=<코드>` 정확히 한 줄(코드는 spec 목록 중 하나, (4)=`missing_field`, (5)~(7)=`no_binding`, (10)=`gate_none` 등). 줄에 A·B msg_id, 방·스레드 id, 프로필, 글 내용 문자열이 없음. (1)~(3)과 정상 성공은 0줄. `current_owner_message_in_session` 행 없음 = `row_missing` 한 줄 |
 | AT-QP-09 | AC-03·07 | team-kit 시험 전체(게이트웨이 Python) | 기준 커밋과 같은 통과 수 + 새 시험. 기존 시험 변경은 `_HEJO_TURN` 고정값 교체뿐이고 기대값 diff 0(diff를 증거로) |
+| AT-QP-10 | AC-11 | 임시 홈, 전송 스위치 hejo, 가짜 보고 기록(`platform: hejo`, `channel: room:<가짜 uuid>`, `owner: owner`, `review_version: 2`, 학습 항목 2개, `thread_ts` = 가짜 스레드), 사장 원천 `{platform: hejo, user_id: owner, chat_id: room:<같은 uuid>, thread_id: 같은 스레드}`로 `team_learn_review` 처리기(`learning_report.review`)를 `list`, `keep items=[1,2]` 순서로 | `list` 성공, `keep` 뒤 두 항목 검토 상태 = 유지, `update_status`가 hejo 갈래로 1회 시도, Slack 가짜 호출 0 |
+| AT-QP-10b | AC-11 | 같은 입력으로 학습 스킬 확장이 꺼진 경로(`learning_report.review`의 직접 갈래) | 사장 판정 통과(이후 결과는 기준 커밋의 Slack 원천과 같은 갈래) |
+| AT-QP-11 | AC-12 | AT-QP-10에서 하나씩: (1) 전송 스위치 slack (2) hejo 원천 `user_id`=다른 값 (3) Slack 원천 + Slack 허용 사용자 아닌 id (4) `owner_report_place` 거짓인 방 (5) 다른 스레드 | (1)~(4) "Reviews require the owner's report thread (DM or report room)." (5) "Use this tool inside the daily learning report thread." 보고 기록 바이트 그대로 |
+| AT-QP-11b | AC-12 | Slack 원천 + Slack 허용 사용자 id + Slack 보고 기록 | 기준 커밋과 같은 결과(회귀) |
+| AT-QP-12 | AC-13 | `grep -n "reports.owner(home)\|!= owner(home)" learning_review.py learning_report.py`, `report_review.find`의 인라인 `'owner' if native else base.owner(home)` 비교 | 사장 판정용 인라인 비교 0, 세 곳 모두 `learning.py` 함수 호출. `test_report_review.py`·`test_review55_hejo.py` 기대값 diff 0 |
 | AT-QP-20 | AC-09 | (TASK-02, 서버) 교체·재시작 뒤 | `hermes-plugin-store --check` 종료 0, `gateway.log`에 모든 플랫폼 연결, 직원 `errors.log` 새 team-kit 예외 0, 게이트웨이 Python으로 실행 원본 `hermes_reply.plugin`·`hermes_owner_chat` 불러오기 성공 |
+| AT-QP-21b | AC-11 | (사장 관측) 다음 hejo 학습 보고(고객 응대 직원이 아닌 직원)에서 "학습 N번 승인" 글 | 반영 답글, 직원 로그에 "Reviews require the owner's report thread" 0 |
 | AT-QP-21 | AC-10 | (사장 관측) 다음 학습 보고에서 버튼 두 개를 몇 초 사이에 누름 | 두 누름 모두 처리, 직원 로그에 `Current owner message index is unavailable` 0, `hejo_owner_proof_failed` 0 |
