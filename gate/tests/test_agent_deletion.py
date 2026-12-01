@@ -116,6 +116,9 @@ async def test_preserved_deletion_resumes_after_quiescence(gate, client, airport
     assert gate.journal.rooms[room["id"]]["lead"] == "beta"
     archived = gate.journal.rooms[solo["id"]]
     assert archived["archived"] and archived["members"] == [] and archived["lead"] is None
+    assert next(item for item in opened["rooms"] if item["id"] == solo["id"]) == {
+        **archived, "revision": gate.journal.room_revisions[solo["id"]],
+    }
     assert (root / "gateway.parked").exists() and (root / "state.db").read_bytes() == before
     assert (root / "memory.txt").read_text() == "personal fixture"
     assert gate.journal.message(source.message_id)["text"] == "kept fixture"
@@ -126,6 +129,14 @@ async def test_preserved_deletion_resumes_after_quiescence(gate, client, airport
     assert same_name["status"] == "saved" and same_name["profile"] != "alpha"
     assert gate.journal.message(source.message_id)["employee"] == "alpha"
     assert not (airport / "profiles" / same_name["profile"] / "memory.txt").exists()
+    await ws.close()
+    await gate.disconnect()
+    assert await gate.connect()
+    replay, reopened = await client.open(token=welcome["token"], features=FEATURES, since=0)
+    frames = await client.until(replay, "sync_done")
+    assert gate.journal.head == reopened["head_seq"] == frames[-1]["through"] == head
+    assert [frame["room"] for frame in frames
+            if frame["type"] == "room" and frame["room"]["id"] == solo["id"]] == [solo, archived]
 
 
 @pytest.mark.asyncio

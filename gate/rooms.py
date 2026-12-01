@@ -8,6 +8,8 @@ from .journal import HejoJournalError
 
 log = logging.getLogger(__name__)
 ROOM_MEMBERSHIP = 'room_membership'
+# The gate keeps a saved room role when a room edit leaves the description out.
+ROOM_DESCRIPTION_PRESERVE = 'room_description_preserve'
 
 
 def recipients(text, room, employees, journal, thread):
@@ -40,23 +42,18 @@ class RoomCommands:
     def room_save_record(self, frame, identifier, existing=None, *, membership=False):
         known = {entry['id'] for entry in self.employees()}
         members, title, lead = frame['members'], frame['title'].strip(), frame['lead']
-        if not title or len(set(members)) != len(members):
+        if not title or not members or len(set(members)) != len(members):
             raise ValueError('invalid_room')
         if not set(members) <= known:
             raise ValueError('unknown_employee')
-        if membership and existing:
-            if not members and (lead is not None or not existing['members']):
-                raise ValueError('invalid_room')
-            if members and existing['lead'] not in members:
-                lead = next((member for member in existing['members'] if member in members), members[0])
-        if not members:
-            if not membership or not existing:
-                raise ValueError('invalid_room')
-        elif lead not in members or (not membership and len(members) < 2):
+        if membership and existing and existing['lead'] not in members:
+            lead = next((member for member in existing['members'] if member in members), members[0])
+        if lead not in members or (not membership and len(members) < 2):
             raise ValueError('invalid_room')
         room = {**(existing or {}), 'id': identifier, 'title': title,
-                'description': frame.get('description', ''), 'members': members, 'lead': lead,
-                'archived': not members or (existing or {}).get('archived', False),
+                'description': frame.get('description', (existing or {}).get('description', '')),
+                'members': members, 'lead': lead,
+                'archived': (existing or {}).get('archived', False),
                 'picture': (existing or {}).get('picture')}
         return {'v': 1, 'type': 'room', 'room': room}
 

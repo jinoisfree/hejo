@@ -274,7 +274,7 @@ class LocalIngress:
         a = self.adapter
         async with self.lock, a.files.lock, a._publish_lock:
             try:
-                record = a.room_save_record(data, str(uuid.uuid4()))
+                record = a.room_save_record(data, str(uuid.uuid4()), membership=a.server.room_membership_writes)
             except ValueError as exc:
                 raise Rejected(str(exc)) from None
             matches = [r for r in a.journal.rooms.values() if r['title'] == record['room']['title']]
@@ -288,6 +288,8 @@ class LocalIngress:
                     raise Rejected('room_conflict', 409, **details(previous))
                 return web.json_response({'room': previous['id'], 'created': False})
             a._validate_frame(record)
+            if len(record['room']['members']) == 1 and not a.journal.has_compact_rooms:
+                await a.server.close_legacy_room_peers()
             saved = await a.journal.append(record)
             await a.server.broadcast(saved)
             return web.json_response({'room': record['room']['id'], 'created': True})

@@ -24,7 +24,7 @@ from .journal import HejoJournalError
 from .history import HistorySession, HistoryError, encoded, PAGE_BYTES
 from .history_queries import HistoryQueries, stamp
 from .history_search import available as history_search_available
-from .rooms import ROOM_MEMBERSHIP
+from .rooms import ROOM_DESCRIPTION_PRESERVE, ROOM_MEMBERSHIP
 from hermes_constants import get_hermes_home
 
 SEND_TIMEOUT = 5.0
@@ -872,6 +872,8 @@ class GateServer:
                         welcome['features'] = [ROOM_MEMBERSHIP] if room_peer and self.room_membership_writes else []
                         if AGENT_MANAGEMENT in features:
                             welcome['features'].append(AGENT_MANAGEMENT)
+                        if 'rooms' in features:
+                            welcome['features'].append(ROOM_DESCRIPTION_PRESERVE)
                     if paired:
                         welcome['token'] = token
                     if AGENT_CLEANUP in features and cleanup:

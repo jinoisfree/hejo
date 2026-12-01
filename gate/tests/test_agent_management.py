@@ -27,7 +27,7 @@ async def test_agent_and_question_features_share_history_welcome(gate, client):
         features=FEATURES + ["question_opinion", "agent_cleanup", "agent_cleanup_pages", "history-v1"],
     )
     assert welcome["question_opinion"] is True
-    assert set(welcome["features"]) == {"room_membership", "agent_management"}
+    assert set(welcome["features"]) == {"room_membership", "agent_management", "room_description_preserve"}
     assert welcome["history"]["through"] == welcome["head_seq"]
     assert (await request(client, ws, "inspect"))[-1]["status"] == "unsupported"
     await ws.close()

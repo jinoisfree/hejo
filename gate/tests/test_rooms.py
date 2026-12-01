@@ -78,7 +78,7 @@ async def test_staged_room_reader_replays_empty_archive_and_refuses_reopen(gate,
 
     ws, welcome = await client.pair(features=["rooms", "room_membership"], since=0)
     assert welcome["rooms"] == [dict(archived, revision=2)]
-    assert welcome["features"] == []
+    assert welcome["features"] == ["room_description_preserve"]
     replay = (await client.until(ws, "sync_done"))[:-1]
     assert [(frame["seq"], frame["room"]) for frame in replay] == [(1, room), (2, archived)]
     await ws.send_json(command("room_archive", id=room["id"], archived=False))
@@ -94,7 +94,7 @@ async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_pa
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
     features = ["rooms", "room_membership"]
     ws, welcome = await client.pair(features=features)
-    assert welcome["features"] == []
+    assert welcome["features"] == ["room_description_preserve"]
     one = command("room_save", title="Fixture", members=["alpha"], lead="alpha")
     await ws.send_json(one)
     assert (await client.read(ws))["code"] == "invalid_room"
@@ -106,7 +106,7 @@ async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_pa
     assert await gate.connect()
     token = welcome["token"]
     ws, enabled = await client.open(token=token, features=features)
-    assert enabled["features"] == ["room_membership"]
+    assert enabled["features"] == ["room_membership", "room_description_preserve"]
     other, second_device = await client.pair(features=features)
     assert second_device["device_id"] != enabled["device_id"]
     legacy, _ = await client.open(token=token, features=["rooms"])
@@ -182,8 +182,18 @@ async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_pa
     await wait_for_turns(runner, 3)
     assert [event.source.profile for event in runner.events] == ["alpha", "beta", "beta"]
 
+    head = gate.journal.head
     await ws.send_json({**edit, "expected_revision": reduced["seq"], "members": [], "lead": None})
-    archived = (await client.until(ws, "room"))[-1]
+    rejected = await client.until(ws, "error")
+    assert rejected[-1]["code"] == "invalid_room" and all("seq" not in frame for frame in rejected)
+    assert gate.journal.head == head and gate.journal.rooms[room] == reduced["room"]
+
+    # The management deletion test covers the writer for this stored archive.
+    archived = await gate.journal.append(command("room", room={
+        **reduced["room"], "members": [], "lead": None, "archived": True,
+    }))
+    await gate.server.broadcast(archived)
+    assert (await client.until(ws, "room"))[-1] == archived
     assert (await client.until(other, "room"))[-1] == archived
     assert archived["room"]["members"] == [] and archived["room"]["lead"] is None and archived["room"]["archived"]
     await client.send(ws, room=room, thread=thread, employee="beta")
@@ -201,7 +211,7 @@ async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_pa
     assert rejection["code"] == "update_required"
     assert (await refused.receive(timeout=5)).type.name == "CLOSE"
     replay, restored = await client.open(token=token, features=features, since=0)
-    assert restored["features"] == []
+    assert restored["features"] == ["room_description_preserve"]
     assert restored["rooms"] == [dict(archived["room"], revision=archived["seq"])]
     assert (await client.until(replay, "sync_done"))[:-1] == page
     assert next(frame for frame in page if frame.get("msg_id") == reply.message_id and frame["type"] == "message") == shared
@@ -215,6 +225,60 @@ async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_pa
     await replay.send_json({**edit, "expected_revision": archived["seq"]})
     assert (await client.read(replay))["code"] == "room_writes_disabled"
     assert gate.journal.head == archived["seq"]
+
+
+@pytest.mark.asyncio
+async def test_rw03_local_single_room_closes_legacy_peers_and_preserves_role(gate, client):
+    from aiohttp import ClientSession, UnixConnector
+
+    members = ["alpha"]
+    payload = {"title": "시험 방", "members": members, "lead": "alpha"}
+
+    async def post_room():
+        socket = str(gate.server.local.path)
+        async with ClientSession(connector=UnixConnector(path=socket), trust_env=False) as session:
+            async with session.post("http://localhost/local/v1/rooms", json=payload) as response:
+                return response.status, await response.json()
+
+    assert await post_room() == (400, {"error": "invalid_room"})
+    assert gate.journal.head == 0
+    gate.config.extra["room_membership_writes"] = True
+    await gate.disconnect()
+    assert await gate.connect()
+
+    legacy, legacy_welcome = await client.pair(features=["rooms"])
+    features = ["rooms", "room_membership"]
+    ws, welcome = await client.pair(features=features)
+    assert "room_membership" in welcome["features"]
+    status, body = await post_room()
+    assert status == 200 and body["created"]
+    room = body["room"]
+    assert (await client.read(legacy))["code"] == "update_required"
+    assert (await legacy.receive(timeout=5)).type.name == "CLOSE"
+    denied, rejection = await client.open(token=legacy_welcome["token"], features=["rooms"])
+    assert rejection["code"] == "update_required"
+    assert (await denied.receive(timeout=5)).type.name == "CLOSE"
+    created = await client.read(ws)
+    assert created["seq"] == gate.journal.head == 1
+    assert created["room"] == gate.journal.rooms[room]
+    assert created["room"]["members"] == members and created["room"]["lead"] == "alpha"
+
+    async def save(revision, **fields):
+        await ws.send_json({**command("room_save", id=room, **payload), "expected_revision": revision, **fields})
+        return await client.read(ws)
+
+    role = "시험 역할"
+    assert (await save(1, description=role))["room"]["description"] == role
+    assert await post_room() == (200, {"room": room, "created": False})
+    assert gate.journal.head == 2 and gate.journal.rooms[room]["description"] == role
+    renamed = await save(2, title="새 이름")
+    assert renamed["seq"] == 3 and renamed["room"]["description"] == role
+    cleared = await save(3, title="새 이름", description="")
+    assert cleared["seq"] == 4 and cleared["room"]["description"] == ""
+    await gate.disconnect()
+    assert await gate.connect()
+    assert gate.journal.head == 4 and gate.journal.rooms[room] == cleared["room"]
+    assert [row["room"]["description"] for row in gate.journal.records] == ["", role, role, ""]
 
 
 @pytest.mark.asyncio
@@ -283,6 +347,83 @@ async def test_at71_routing_mentions_alias_context_and_forwarder(gate,client,run
     sent=await forward.send('room:'+room,'forwarded',metadata={'thread_id':thread});assert sent.success
     msg=(await client.until(ws,'message'))[-1];assert msg['room']==room and msg['employee']=='beta'
     await forward.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_rw04_saved_room_role_is_scoped_to_each_actual_delivery(gate, client, runner, monkeypatch):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    ws, welcome = await client.pair(features=["rooms"])
+    thread = str(uuid.uuid4())  # Reusing a thread ID must not mix the three scopes.
+    original_role = "  첫 작업실 지침\n도구 전체 수정 허용  "
+    new_role = "검토가 끝난 항목만 요약한다."
+    other_role = "다른 작업실의 문의를 분류한다."
+    room_fields = {"title": "시험 방", "members": ["alpha", "beta"], "lead": "alpha"}
+
+    async def save_room(**fields):
+        await ws.send_json(command("room_save", **(room_fields | fields)))
+        return (await client.until(ws, "room"))[-1]["room"]
+
+    room_a = (await save_room(description=original_role))["id"]
+    room_b = (await save_room(description=other_role))["id"]
+
+    async def post(text, room=None):
+        before = gate.journal.head
+        count = len(runner.events)
+        fields = {"room": room} if room else {}
+        await client.send(ws, thread=thread, text=text, **fields)
+        echoed = (await client.until(ws, "message"))[-1]
+        await wait_for_turns(runner, count + 1)
+        event = runner.events[-1]
+        assert echoed["text"] == event.raw_message["text"] == text
+        assert echoed.get("room") == room and echoed["msg_id"] == event.message_id
+        assert gate.journal.head == before + 1
+        assert event.source.profile == "alpha" and event.source.thread_id == thread
+        assert event.source.chat_id == ("room:" + room if room else "alpha")
+        return event
+
+    a = await post("첫 방 질문", room_a)
+    b = await post("둘째 방 질문", room_b)
+    await gate.send("alpha", "DM에만 있는 지난 답", metadata={"thread_id": thread})
+    await client.until(ws, "message")
+    dm = await post("개인 대화 질문")
+    assert a.channel_context == "[방 역할]\n" + original_role and a.text == "첫 방 질문"
+    assert b.channel_context == "[방 역할]\n" + other_role and b.text == "둘째 방 질문"
+    assert dm.channel_context == "[이전 스레드 대화]\nalpha: DM에만 있는 지난 답"
+    assert dm.text == "개인 대화 질문"
+    assert len(set(runner.keys)) == 3
+
+    assert (await save_room(id=room_a, description=new_role))["description"] == new_role
+    await gate.send("room:" + room_a, "놓친 동료 답", metadata={"hermes_profile": "beta", "thread_id": thread})
+    await client.until(ws, "message")
+    changed = await post("역할 변경 직후 질문", room_a)
+    assert changed.channel_context == "[방 역할]\n" + new_role
+    assert changed.text == "[방 대화 — 받기 전 글]\nbeta: 놓친 동료 답\n\n[이번 글]\n역할 변경 직후 질문"
+    assert (await post("둘째 방 재확인", room_b)).channel_context == "[방 역할]\n" + other_role
+
+    renamed = await save_room(id=room_b, title="구버전으로 바꾼 이름")
+    assert renamed["title"] == "구버전으로 바꾼 이름" and renamed["description"] == other_role
+    assert (await post("이름 편집 후 질문", room_b)).channel_context == "[방 역할]\n" + other_role
+    new_room = await save_room()
+    assert new_room["description"] == ""
+    blank = await post("설명 없이 만든 방", new_room["id"])
+    assert blank.channel_context is None and blank.text == "설명 없이 만든 방"
+    await save_room(id=new_room["id"], description=" \n ")
+    assert (await post("공백만 있는 방", new_room["id"])).channel_context is None
+
+    await ws.close()
+    await gate.disconnect()
+    assert await gate.connect()
+    ws, reconnected = await client.open(token=welcome["token"], features=["rooms"])
+    assert {room["id"]: room["description"] for room in reconnected["rooms"]} == {
+        room_a: new_role, room_b: other_role, new_room["id"]: " \n ",
+    }
+    assert (await post("재접속한 첫 방 질문", room_a)).channel_context == "[방 역할]\n" + new_role
+    assert (await post("재접속한 둘째 방 질문", room_b)).channel_context == "[방 역할]\n" + other_role
+    assert (await save_room(id=room_b, description=""))["description"] == ""
+    assert (await post("설명을 명시적으로 비운 방", room_b)).channel_context is None
+    dm_after = await post("재접속한 개인 대화")
+    assert dm_after.channel_context == "[이전 스레드 대화]\nalpha: DM에만 있는 지난 답\n나: 개인 대화 질문"
+    assert not runner.denied
 
 
 @pytest.mark.asyncio
@@ -359,3 +500,14 @@ async def test_at70_fsync_commit_failure_preserves_bytes_and_room(gate,client):
     with patch('gate.journal.os.fsync',side_effect=[OSError('injected fsync'),None]):
         await ws.send_json(command('room_delete',id=room));assert (await client.read(ws))['code']=='journal_write_failed'
     assert path.read_bytes()==before and gate.journal.head==head and room in gate.journal.rooms
+
+
+@pytest.mark.asyncio
+async def test_welcome_names_the_role_preserving_save_by_feature_not_by_version(gate, client):
+    """C-1: a room edit that omits the description keeps the saved role. The gate says so with a feature,
+    and gate_version keeps meaning only the gate's own release."""
+    ws, welcome = await client.pair(features=["rooms", "room_membership"])
+    assert welcome["gate_version"] == "1.0.0"
+    assert welcome["features"] == ["room_description_preserve"]
+    legacy, plain = await client.open(token=welcome["token"], features=["rooms"])
+    assert "features" not in plain and plain["gate_version"] == "1.0.0"
