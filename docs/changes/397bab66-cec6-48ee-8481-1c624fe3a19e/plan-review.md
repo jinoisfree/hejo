@@ -42,3 +42,7 @@
 |---|---|---|---|
 | R14 XML로는 xpassed를 못 가림 | 수용 | 검토자가 든 pytest junitxml 동작(비엄격 XPASS의 통과 보고서가 `append_pass`로 가서 XPASS 표지가 남지 않음)과 4판 절차(⑤ XML만으로 결과표 계산)를 대조했다. 이 절차로는 "예상 밖 xpassed는 차이" 기준을 판정할 수 없다 | 결과 원본을 실행기의 pytest 플러그인(`-p`, `<S0 산출물>`에 둠, 저장소 시험 무변경)이 남기는 보고 기록 JSONL로 바꿨다. 기록 항목은 nodeid·when·outcome·wasxfail·longrepr 첫 줄과 수집 실패다. 최종 유형 규칙을 명시했다. XML과는 노드별로 대조하고, XPASS로 설명되지 않는 불일치는 실행기 결함으로 보고 멈춘다. 8절 ⓒ도 고쳤다 |
 | R15 GD 기대값 출처 표현 | 수용 | 참조 로그 6행이 280노드 수집이다. 맨 끝 요약은 `12 failed, 268 passed`이고, 8파일 밖 `test_google_disconnect.py`가 포함돼 있다. 268 − 11 = 257 passed로 검토자 계산과 같다 | E_GD를 "9파일 참조 실행에서 8파일 노드를 먼저 거른 결과(269노드: passed 257, failed 12), 그다음 시간 제약 제외"로 고쳤다. 추출 결과는 `e_gd.expected`로 남긴다 |
+
+## 5회차 · APPROVED (planHash `2a93df9d…46ad`)
+
+대상: `handoff-s0.md` 5판(커밋 `ed0ec53`). 지적은 0건이다. 계획을 바꾸지 않고 그대로 유지하며, 예약된 구현 담당이 S0을 시작한다. 1~4회차 지적 R1~R15는 모두 수용했고 5판에 반영돼 있다.
