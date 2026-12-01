@@ -1,6 +1,6 @@
 import AppKit
 
-private final class PicturePickerFixture:NSOpenPanel {
+final class PicturePickerFixture:NSOpenPanel {
     var chosen:URL?
     override var url:URL? {chosen}
 }

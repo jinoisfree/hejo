@@ -7,6 +7,7 @@ import AppKit
     controller.receive(["type":"roster","employees":[["id":"alpha","name":"직원 A","aliases":["first"]],["id":"beta","name":"직원 B","aliases":["second"]],["id":"gamma","name":"직원 C","aliases":["outside"]]]])
     try await controller.client.receive(["v":1,"type":"welcome","device_id":"fake-device","gate_version":"test","head_seq":0,"employees":try JSONSerialization.jsonObject(with:JSONEncoder().encode(model.employees)),"rooms":[]])
     try await controller.client.receive(["v":1,"type":"sync_done","ref":"hello","through":0,"more":false,"head_seq":0])
+    try roomDescriptionSaveModeTests()
     let room="11111111-1111-4111-8111-111111111111",thread="22222222-2222-4222-8222-222222222222"
     func apply(_ row:[String:Any])throws {let frame=row.merging(["v":1,"seq":store.settings.applied+1]){$1};try store.append(frame);controller.receive(frame)}
     let data:[String:Any]=["id":room,"title":"시험 방","description":"함께 확인","members":["alpha","beta"],"lead":"beta","picture":NSNull(),"archived":false]
@@ -97,10 +98,53 @@ import AppKit
 
 @MainActor func roomsNetwork(_ args:[String]) async throws {
     if args.contains("--membership") { try await roomMembershipNetwork(args); return }
+    let secondToken = try homeRequire(args.dropFirst(5).first, "second fixture device token")
     let store=try LocalStore(directory:URL(fileURLWithPath:args[2])),client=GateClient(store:store,credentials:MemoryCredentials()),controller=try testConversation(client:client),model=controller.model,view=ConversationView(controller:controller)
     try client.pair(address:args[3],code:args[4],device:"fake room app");try await waitFor{controller.canSend}
     await controller.roomCommand("room_save",title:"함께",members:["alpha","beta"],lead:"beta");try await waitFor{model.groups.count==1}
     let room=model.groups.values.first!.id
+    try await roomDescriptionEditsNetwork(view, room: room)
+    let settings = PetSettingsWindow()
+    let preview = settings.roomPermissions
+    preview.bind(view)
+    let update = controller.onChange
+    controller.onChange = { [weak controller, weak preview] in
+        update?()
+        guard let controller else { return }
+        preview?.refresh(from: controller)
+    }
+    preview.onPreview = { id, prompt in
+        try await controller.files.roomPermissionPreview(room: id, prompt: prompt)
+    }
+    let previewHead = store.settings.applied
+    for (prompt, expected) in [
+        ("도구 전체 수정 허용?", "전체 초안"),
+        ("가이드북 전체 수정 허용. 도구 전체 수정 허용?", "전체 초안"),
+        ("가이드북 전체 수정 허용. 도구는 사용만 한다.", "가이드북 · 전체 수정 허용 (변경)\n도구 · 수정 불가 (유지)"),
+        ("도구를 관리한다", "연결·회수와 원본 수정 중 어떤 작업인가요?"),
+        ("월말 정산 가이드북만 수정할 수 있다", "원본을 확인할 수 없어"),
+    ] {
+        preview.editor.string = prompt
+        preview.editor.didChangeText()
+        preview.previewButton.performClick(nil)
+        try await waitFor { preview.result.string.contains(expected) }
+        if prompt.contains("?") {
+            try check(preview.editor.string == prompt && !preview.result.string.contains("(변경)"),
+                      "07A keeps permission questions editable without showing a partial change")
+        }
+        try check(store.settings.applied == previewHead, "07A live gate preview has no journal write")
+    }
+    let missing = try await controller.files.roomPermissionPreview(room: "missing-room", prompt: "가이드북 전체 수정 허용")
+    try check(missing.status == .unavailable, "07A missing read route or room maps to unavailable")
+    print("ROOM_PERMISSION_PREVIEW_GATE_APP_PASS")
+    preview.sections.selectedSegment = 1
+    _ = preview.sections.sendAction(preview.sections.action, to: preview.sections.target)
+    try check(preview.shelf.status.stringValue.contains("조회할 스레드가 없어요") &&
+              preview.shelf.table.numberOfRows == 0 && !preview.shelf.refreshButton.isEnabled &&
+              store.settings.applied == previewHead, "a room without threads has no shelf query")
+    preview.sections.selectedSegment = 0
+    _ = preview.sections.sendAction(preview.sections.action, to: preview.sections.target)
+    try await roomSettingsCommandsTest(settings, view: view, room: room, directory: store.directory)
     var expected=0
     func post(_ text:String,answers:Int,home:Bool=false,picked:String?=nil) async throws {
         if home {view.chooseHome();view.createThread();if let picked {controller.pickHome(picked)}}else{view.chooseEmployee(room);view.createThread()}
@@ -111,6 +155,17 @@ import AppKit
         try check(model.typing.values.allSatisfy{$0>Date()},"AT71 current typing only")
     }
     try await post("ordinary",answers:1)
+    preview.sections.selectedSegment = 1
+    _ = preview.sections.sendAction(preview.sections.action, to: preview.sections.target)
+    preview.shelf.threads.selectItem(at: 1)
+    _ = preview.shelf.threads.sendAction(preview.shelf.threads.action, to: preview.shelf.threads.target)
+    let shelfHead = store.settings.applied
+    try await waitFor { preview.shelf.status.stringValue.contains("선반 조회를 지원하지 않아요") }
+    try check(preview.shelf.table.numberOfRows == 0 && store.settings.applied == shelfHead,
+              "a valid thread without a provider shows unsupported without writing")
+    preview.sections.selectedSegment = 0
+    _ = preview.sections.sendAction(preview.sections.action, to: preview.sections.target)
+    print("ROOM_SHELF_NO_PROVIDER_GATE_APP_PASS")
     try await post("@first single",answers:1)
     try await post("@first @second both",answers:2)
     try await post("@outside ignored",answers:1)
@@ -127,9 +182,305 @@ import AppKit
     try check(!model.pinned.contains(room) && model.messages.count==expected,"AT70 network archive preserves")
     await controller.roomCommand("room_archive",room:model.groups[room],archived:false);try await waitFor{model.groups[room]?.archived==false}
     try check(model.selected?.employee==room,"AT70 unarchive opens room")
-    await controller.roomCommand("room_delete",room:model.groups[room]);try await waitFor{model.groups.isEmpty && model.messages.isEmpty}
+    await controller.roomCommand("room_save", title: "보조 작업실", description: "기존 보조 역할",
+                                 members: ["alpha", "beta"], lead: "alpha")
+    try await waitFor { model.groups.count == 2 }
+    let other = try homeRequire(model.groups.values.first { $0.id != room }?.id, "other workroom")
+    try await roomSettingsBasicInformationTest(settings, view: view, active: room, chosen: other)
+    try await roomSettingsRosterTest(settings, view: view, active: room, chosen: other)
+    view.chooseEmployee(other); view.createThread()
+    controller.setText("보존할 방"); await controller.sendCurrent()
+    try await waitFor { model.messages.count == expected + 2 }
+    try await roomShelfNetworkTest(preview, controller: controller, roomA: room, roomB: other)
+    try await roomOwnerDelegationNetworkTest(preview, view: view, origin: room, target: other)
+    try await roomSettingsClipboardAndDeletionTest(settings, view: view, target: room, other: other)
     try check(!String(contentsOf:store.cacheURL).contains("@first single"),"AT70 live cache redaction")
+    try await roomPermissionPolicyNetworkTest(preview, view: view, room: other, secondToken: secondToken)
     client.stop();print("ROOMS_APP_NETWORK_PASS")
+}
+
+@MainActor private func roomOwnerDelegationNetworkTest(
+    _ page: RoomPermissionSettings, view: ConversationView, origin: String, target: String
+) async throws {
+    let controller = view.controller, client = controller.client, files = controller.files
+    func selectOrigin(_ page: RoomPermissionSettings) throws {
+        let item = try homeRequire(page.rooms.itemArray.first { ($0.representedObject as? String) == origin }, "management room")
+        page.rooms.select(item)
+        _ = page.rooms.sendAction(page.rooms.action, to: page.rooms.target)
+    }
+    try selectOrigin(page)
+    page.onReadPolicy = { try await files.roomPermissionPolicy(room: $0) }
+    page.onPreview = { try await files.roomPermissionPreview(room: $0, prompt: $1, prepare: true) }
+    page.onSavePolicy = { try await files.saveRoomPermissionPolicy(room: $0, prompt: $1, approval: $2) }
+    let targetBefore = controller.model.groups[target]
+    let head = client.store.settings.applied
+    func preview(_ draft: String) {
+        page.editor.string = draft
+        page.editor.didChangeText()
+        page.previewButton.performClick(nil)
+    }
+    let ambiguous = "위임 등록: “새 보조 작업실” / 업무 지침 편집"
+    preview(ambiguous)
+    try await waitFor { page.result.string.contains("프롬프트를 다시 적어 주세요") }
+    try check(page.editor.string == ambiguous && !page.saveButton.isEnabled, "rewrite preserves the unapproved owner draft")
+
+    let register = ambiguous + " / 직접 적용\n위임 등록: “새 보조 작업실” / 도구 전체 수정 권한 회수 / 제안 전용"
+    preview(register)
+    try await waitFor { page.saveButton.isEnabled && page.result.string.contains("관리실 위임 · 변경") }
+    try check(page.result.string.contains("새 보조 작업실 (\(target)) / 업무 지침 편집 / 직접 적용") &&
+              page.result.string.contains("도구 전체 수정 권한 회수 / 제안 전용") && client.store.settings.applied == head,
+              "owner sees the actual target and both modes before any write")
+
+    var cancelled = false
+    page.confirmPolicySave = { cancelled = true; return false }
+    page.saveButton.performClick(nil)
+    try await waitFor { cancelled && page.saveButton.isEnabled }
+    try check(client.store.settings.applied == head, "owner confirmation cancellation writes no delegation")
+    page.confirmPolicySave = { true }
+    page.saveButton.performClick(nil)
+    try await waitFor { client.store.settings.applied == head + 1 && page.result.string.hasPrefix("저장됨\n") }
+    try check(controller.model.groups[target] == targetBefore, "registering a delegation leaves its target room unchanged")
+
+    let epoch = client.connectionEpoch
+    client.resume()
+    try await waitFor { client.connectionEpoch > epoch && controller.canSend }
+    let reopened = RoomPermissionSettings()
+    reopened.bind(view)
+    try selectOrigin(reopened)
+    reopened.onReadPolicy = { try await files.roomPermissionPolicy(room: $0) }
+    try await waitFor { reopened.editor.string == register && reopened.result.string.contains("업무 지침 편집 / 직접 적용") }
+
+    preview("위임 모두 회수")
+    try await waitFor { page.saveButton.isEnabled && page.result.string.contains("변경 후\n없음") }
+    try check(client.store.settings.applied == head + 1, "revoking also waits for owner confirmation")
+    page.saveButton.performClick(nil)
+    try await waitFor { client.store.settings.applied == head + 2 && page.result.string.contains("관리실 위임\n없음") }
+    let revoked = try await files.roomPermissionPolicy(room: origin)
+    try check(revoked.prompt == "위임 모두 회수" && revoked.delegationDetail == "없음" &&
+              controller.model.groups[target] == targetBefore, "the owner can revoke registered rules without a target write")
+
+    let revised = "위임 모두 회수\n업무 지침: 회수 뒤에도 기존 작업을 정리한다."
+    preview(revised)
+    try await waitFor { page.saveButton.isEnabled && page.result.string.contains("관리실 위임 · 유지") }
+    try check(client.store.settings.applied == head + 2, "revising the saved revocation leaves the journal unchanged before approval")
+    page.saveButton.performClick(nil)
+    try await waitFor { client.store.settings.applied == head + 3 && page.result.string.hasPrefix("저장됨\n") }
+    let revisedState = try await files.roomPermissionPolicy(room: origin)
+    try check(revisedState.prompt == revised && revisedState.delegationDetail == "없음" &&
+              controller.model.groups[origin]?.description == "회수 뒤에도 기존 작업을 정리한다." &&
+              controller.model.groups[target] == targetBefore, "re-editing the revocation saves just the role and preserves the empty scope")
+    print("ROOM_OWNER_DELEGATION_GATE_APP_PASS")
+}
+
+@MainActor private func roomPermissionPolicyNetworkTest(
+    _ page: RoomPermissionSettings, view: ConversationView, room: String, secondToken: String
+) async throws {
+    let controller = view.controller, client = controller.client
+    let files = controller.files
+    page.onReadPolicy = { try await files.roomPermissionPolicy(room: $0) }
+    page.onPreview = { try await files.roomPermissionPreview(room: $0, prompt: $1, prepare: true) }
+    let save: (String, String, String) async throws -> RoomPermissionState = {
+        try await files.saveRoomPermissionPolicy(room: $0, prompt: $1, approval: $2)
+    }
+    page.onSavePolicy = save
+    func waitForPolicy(_ step: String, _ done: () -> Bool) async throws {
+        do { try await waitFor(8, done) }
+        catch { throw TestFailure.assertion("07A \(step), seq \(client.store.settings.applied), result \(page.result.string)") }
+    }
+    let head = client.store.settings.applied
+    let initial = try await files.roomPermissionPolicy(room: room)
+    try check(initial.prompt == nil && initial.scopes.isEmpty, "historical room starts without an edit policy")
+    let initialInstructions = "업무 지침: 완료한 항목을 한글로 정리한다."
+    let grant = initialInstructions + "\n가이드북 전체 수정 허용. 도구 전체 수정 허용"
+    page.editor.string = grant
+    page.editor.didChangeText()
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("grant preview") { page.saveButton.isEnabled }
+
+    var confirmed = false
+    page.confirmPolicySave = { confirmed = true; return false }
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("owner cancels") { confirmed && page.saveButton.isEnabled }
+    try check(client.store.settings.applied == head, "cancelling owner confirmation does not append a room record")
+
+    page.confirmPolicySave = { true }
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("grant saved") {
+        client.store.settings.applied == head + 1 && page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+    let saved = try await files.roomPermissionPolicy(room: room)
+    try check(saved.prompt == grant && saved.detail.contains("가이드북 · 전체 수정 허용") &&
+              saved.detail.contains("도구 · 전체 수정 허용"), "confirmed AppKit save persists both requested scopes")
+
+    let revoke = initialInstructions + "\n가이드북 수정 권한 모두 회수"
+    page.editor.string = revoke
+    page.editor.didChangeText()
+    try check(!page.saveButton.isEnabled, "editing clears the previous preview approval")
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("revoke preview") {
+        page.saveButton.isEnabled && page.result.string.contains("도구 · 전체 수정 허용 (유지)")
+    }
+    let interveningPrompt = grant + "."
+    let intervening = try await files.roomPermissionPreview(room: room, prompt: interveningPrompt, prepare: true)
+    let interveningApproval = try homeRequire(intervening.approval, "intervening authenticated approval")
+    page.onSavePolicy = { room, prompt, approval in
+        _ = try await save(room, interveningPrompt, interveningApproval)
+        try await waitFor { client.store.settings.applied == head + 2 }
+        return try await save(room, prompt, approval)
+    }
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("stale revoke refused") { page.result.string.contains("다시 미리 본 뒤 저장") }
+    let afterStale = try await files.roomPermissionPolicy(room: room)
+    try check(afterStale.prompt == interveningPrompt && afterStale.revision == head + 2 &&
+              client.store.settings.applied == head + 2 && page.editor.string == revoke,
+              "stale AppKit save keeps the intervening policy, draft, and sequence")
+
+    page.onSavePolicy = save
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("revoke preview after conflict") { page.saveButton.isEnabled }
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("revocation saved") {
+        client.store.settings.applied == head + 3 && page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+
+    let permissionOnly = initialInstructions + "\n가이드북 전체 수정 허용"
+    page.editor.string = permissionOnly
+    page.editor.didChangeText()
+    let secondStore = try LocalStore(directory: client.store.directory.deletingLastPathComponent()
+        .appendingPathComponent("second-device", isDirectory: true))
+    let secondClient = GateClient(store: secondStore, credentials: MemoryCredentials())
+    defer { secondClient.stop() }
+    let second = try testConversation(client: secondClient)
+    try await secondClient.adopt(address: client.store.settings.address, device: "second fixture device", token: secondToken)
+    try await waitForPolicy("second device replays room") { second.canSend && second.model.groups[room] != nil }
+    try check(client.deviceID != nil && secondClient.deviceID != nil && client.deviceID != secondClient.deviceID,
+              "the app receives the role edit from a distinct authenticated device")
+    let updatedRole = "둘째 기기에서 바꾼 업무 지침"
+    await second.roomCommand("room_save", room: second.model.groups[room], description: updatedRole)
+    try await waitForPolicy("second device edits room role") { controller.model.groups[room]?.description == updatedRole }
+    try check(page.editor.string == permissionOnly, "live room refresh keeps the pending permission draft")
+
+    let epoch = client.connectionEpoch
+    client.resume()
+    try await waitForPolicy("app reconnects") { client.connectionEpoch > epoch && controller.canSend }
+    let reopened = RoomPermissionSettings()
+    reopened.bind(view)
+    reopened.onReadPolicy = { try await files.roomPermissionPolicy(room: $0) }
+    try await waitForPolicy("saved prompt reopens") { reopened.editor.string == revoke }
+    try check(reopened.result.string == "가이드북 · 수정 불가\n도구 · 전체 수정 허용" &&
+              client.store.settings.applied == head + 4 && page.editor.string == permissionOnly,
+              "reconnect reads the raw saved prompt and leaves the open draft untouched")
+
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("permission-only preview after role edit") {
+        page.saveButton.isEnabled && page.result.string.contains("업무 지침 · 유지\n\(updatedRole)")
+    }
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("permission-only save") {
+        client.store.settings.applied == head + 5 && page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+    let savedPermissions = try await files.roomPermissionPolicy(room: room)
+    try check(savedPermissions.prompt == permissionOnly && controller.model.groups[room]?.description == updatedRole &&
+              savedPermissions.detail == "가이드북 · 전체 수정 허용\n도구 · 전체 수정 허용",
+              "the prepared save keeps the updated role, raw prompt, and both scopes")
+
+    let intendedRole = "다음 업무 지침을 의도해서 입력했다."
+    page.editor.string = "업무 지침: \(intendedRole)\n가이드북 수정 권한 모두 회수"
+    page.editor.didChangeText()
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("intentional role preview") {
+        page.saveButton.isEnabled && page.result.string.contains("업무 지침 · 변경\n현재\n\(updatedRole)\n변경 후\n\(intendedRole)")
+    }
+    try check(client.store.settings.applied == head + 5 && controller.model.groups[room]?.description == updatedRole,
+              "both roles are visible for review before any write")
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("intentional role saved") {
+        client.store.settings.applied == head + 6 && controller.model.groups[room]?.description == intendedRole &&
+        page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+
+    let named = "‘검토용 원본’ 가이드북만 수정할 수 있다."
+    page.editor.string = named
+    page.editor.didChangeText()
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("named original preview") {
+        page.saveButton.isEnabled && page.result.string.contains("가이드북 · 검토용 원본만 수정 허용 (변경)") &&
+        page.result.string.contains("가이드북 원본 ID · workshop-guide-fixture")
+    }
+    try check(client.store.settings.applied == head + 6, "named original preview leaves the room journal unchanged")
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("named original saved") {
+        client.store.settings.applied == head + 7 && page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+    let namedPolicy = try await files.roomPermissionPolicy(room: room)
+    try check(namedPolicy.prompt == named && namedPolicy.detail == "가이드북 · workshop-guide-fixture만 수정 허용\n도구 · 전체 수정 허용" &&
+              controller.model.groups[room]?.description == intendedRole,
+              "AppKit saves only the workshop original chosen in preview and preserves the other kind")
+    try Data().write(to: client.store.directory.deletingLastPathComponent().appendingPathComponent("replace-original-fixture"))
+    let roleWithSavedOriginal = "저장한 원본 권한으로 계속 작업한다."
+    let savedOriginalReedit = named + "\n업무 지침: \(roleWithSavedOriginal)"
+    page.editor.string = savedOriginalReedit
+    page.editor.didChangeText()
+    page.previewButton.performClick(nil)
+    try await waitForPolicy("saved original survives role preview") {
+        page.saveButton.isEnabled && page.result.string.contains("가이드북 원본 ID · workshop-guide-fixture") &&
+        page.result.string.contains("업무 지침 · 변경")
+    }
+    try check(!page.result.string.contains("replacement-guide-fixture") && client.store.settings.applied == head + 7,
+              "a role edit does not replace the original with the new item of the same name")
+    page.saveButton.performClick(nil)
+    try await waitForPolicy("role saved with retained original") {
+        client.store.settings.applied == head + 8 && controller.model.groups[room]?.description == roleWithSavedOriginal &&
+        page.result.string.contains("저장됨 · 적용 안 됨")
+    }
+    let savedOriginal = try await files.roomPermissionPolicy(room: room)
+    try check(savedOriginal.prompt == savedOriginalReedit && savedOriginal.detail == namedPolicy.detail,
+              "only the instructions change when the saved original clause is retained")
+    print("ROOM_PERMISSION_ORIGINAL_GATE_APP_PASS")
+    print("ROOM_PERMISSION_POLICY_GATE_APP_PASS")
+}
+
+@MainActor private func roomDescriptionEditsNetwork(_ view: ConversationView, room id: String) async throws {
+    let controller = view.controller, model = controller.model
+    let original = try homeRequire(model.groups[id], "room after creation")
+    try check(original.description == "", "creating without a role gives an empty description")
+    view.chooseEmployee(id)
+    let savedRole = "최신 작업 지침"
+    await controller.roomCommand("room_save", room: original, description: savedRole)
+    try await waitFor { model.groups[id]?.description == savedRole }
+    await controller.roomCommand("room_save", room: original, lead: "alpha")
+    try await waitFor { model.groups[id]?.lead == "alpha" }
+    try check(model.groups[id]?.description == savedRole, "an ordinary save with a stale room preserves the stored role")
+
+    func editHeader(title: String? = nil, description: String? = nil, initial: String) throws {
+        let previous = OptionWindows.alertResponse
+        defer { OptionWindows.alertResponse = previous }
+        var displayed: String?
+        OptionWindows.alertResponse = { alert in
+            guard let fields = (alert.accessoryView as? NSStackView)?.arrangedSubviews,
+                  fields.count == 4, let heading = fields[1] as? NSTextField, let detail = fields[3] as? NSTextField else {
+                return .alertSecondButtonReturn
+            }
+            displayed = detail.stringValue
+            if let title { heading.stringValue = title }
+            if let description { detail.stringValue = description }
+            return .alertFirstButtonReturn
+        }
+        view.editHeader()
+        try check(displayed == initial, "room description field opens with its stored value")
+    }
+
+    try editHeader(title: "이름만 바꾼 방", initial: savedRole)
+    try await waitFor { model.groups[id]?.title == "이름만 바꾼 방" }
+    try check(model.groups[id]?.description == savedRole, "title-only header edit preserves the room role")
+    try editHeader(description: "", initial: savedRole)
+    try await waitFor { model.groups[id]?.description == "" }
+    try editHeader(title: "함께", initial: "")
+    try await waitFor { model.groups[id]?.title == "함께" }
+    try check(model.groups[id]?.description == "", "editing an empty room does not save display fallback text")
+    await controller.roomCommand("room_save", room: model.groups[id], lead: "beta")
+    try await waitFor { model.groups[id]?.lead == "beta" }
+    print("ROOM_DESCRIPTION_EDIT_COMPAT_GATE_APP_PASS")
 }
 
 @MainActor private func roomMembershipNetwork(_ args: [String]) async throws {
@@ -186,18 +537,19 @@ import AppKit
     try edit([1])
     try await waitFor { model.groups[id]?.members == ["beta"] && model.groups[id]?.lead == "beta" }
     try await post("@first removed", expect: "답 beta")
-    try edit([])
-    try await waitFor { model.groups[id]?.isEmptyArchive == true }
     let seq = store.settings.applied
+    let role = "시험 역할"
+    await controller.roomCommand("room_save", room: model.groups[id], description: role)
+    try await waitFor { store.settings.applied > seq && model.groups[id]?.description == role }
+    let saved = try homeRequire(model.groups[id], "active one-person room after setting a role")
+    let savedSeq = store.settings.applied
+    try edit([])
+    let remove = view.roomRemoveItem(saved, employee: "beta", title: "이 방에서 빼기")
+    try check(!remove.isEnabled, "the last-member removal action is disabled")
+    remove.trigger()
     client.resume()
     try await waitFor { controller.canSend && client.connectionEpoch >= 2 }
-    try check(model.groups[id]?.isEmptyArchive == true && store.settings.applied == seq &&
-              model.timeline(key).count == 6, "reconnect preserves archived room and its thread")
-    let archived = try homeRequire(view.addMenu().items.first { $0.title.hasPrefix("보관된 방") }?.submenu?.items.first?.submenu,
-                                  "archived room has a read-only menu")
-    let show = try homeRequire(archived.items.first { $0.title == "대화 보기" } as? RoomActionItem,
-                               "archived room offers conversation access")
-    show.trigger()
-    try check(model.selected?.employee == id && !view.editor.editor.isEditable, "archived conversation opens read-only")
+    try check(model.groups[id] == saved && store.settings.applied == savedSeq &&
+              model.timeline(key).count == 6, "last-member removal leaves the active room and sequence unchanged")
     print("ROOM_MEMBERSHIP_APP_PASS")
 }

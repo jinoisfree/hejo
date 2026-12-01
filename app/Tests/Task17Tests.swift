@@ -85,7 +85,7 @@ import AppKit
     let settings = PetSettingsWindow()
     var name = "", scale = 0.0, bubble = false
     settings.onName = { name = $0 }; settings.onScale = { scale = $0 }; settings.onBubble = { bubble = $0 }
-    try check(settings.tabs.numberOfTabViewItems == 5 && settings.tabs.tabViewItems.map(\.label) == ["일반", "화면과 펫", "연결과 동기화", "고급", "계정"] &&
+    try check(settings.tabs.tabViewItems.map(\.label) == ["일반", "화면과 펫", "연결과 동기화", "작업실", "고급", "계정"] &&
               settings.scaleSlider.minValue == 25 && settings.scaleSlider.maxValue == 200, "AT64 native settings pages and range")
     settings.nameField.stringValue = "hejo-test"
     _ = settings.nameField.sendAction(settings.nameField.action, to: settings.nameField.target)

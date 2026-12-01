@@ -5,7 +5,7 @@ import AppKit
     let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at:root) }
     let store=try LocalStore(directory:root), settings=PetSettingsWindow()
-    try check(settings.tabs.tabViewItems.map(\.label)==["일반","화면과 펫","연결과 동기화","고급","계정"],"AT93 tabs exclude clipboard and drop")
+    try check(settings.tabs.tabViewItems.map(\.label)==["일반","화면과 펫","연결과 동기화","작업실","고급","계정"],"AT93 tabs include workrooms and exclude clipboard and drop")
     settings.fit(to:CGRect(x:10,y:20,width:1000,height:500))
     try check(settings.window.contentView!.bounds.width==620 && settings.window.frame.height==468 && settings.window.frame.midX==510 && settings.window.frame.midY==270,"AT93 fit small pointer screen with sixteen point margins")
     for item in settings.tabs.tabViewItems {
@@ -51,6 +51,7 @@ import AppKit
     try check(home==room.id && settings.homePicker.itemTitles==["기본(홈 방 기본)","#가짜 방"],"AT93 existing home choice through real popup")
     settings.refreshHome(rooms:[],selected:room.id)
     try check(settings.homePicker.indexOfSelectedItem==0,"AT93 unavailable home shows fallback without overwriting saved choice")
+    try await roomPermissionSettingsTests(settings)
     let candidate=Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("hejo.app/Contents/Resources/Pet")
     let resource=FileManager.default.fileExists(atPath:candidate.path) ? candidate:URL(fileURLWithPath:"app/.build/hejo.app/Contents/Resources/Pet")
     let pet=PetController(store:store,atlas:try SpriteAtlas(resourceDirectory:resource))

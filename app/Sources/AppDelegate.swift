@@ -85,7 +85,7 @@ import AppKit
             bubbleTimer=Timer(timeInterval:0.25,repeats:true){ [weak self] _ in Task { @MainActor in self?.refreshPetActivity(); self?.calendar.refresh() } }
             RunLoop.main.add(bubbleTimer!,forMode:.common)
             let previousChange = conversation.onChange
-            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.petSettings?.refreshHome(rooms:self.conversation.model.rooms,selected:self.conversation.model.home.settings.channel);self.petSettings?.discordSection.refresh();self.petSettings?.ownerProfile.refresh() } }
+            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.petSettings?.refreshHome(rooms:self.conversation.model.rooms,selected:self.conversation.model.home.settings.channel);self.petSettings?.discordSection.refresh();self.petSettings?.ownerProfile.refresh();self.refreshRoomPermissionSettings() } }
             conversationView.onUnread = { [weak self] count in self?.pet.pet.unreadCount = count }
             conversationView.onSidebarWidth = { [weak self] delta in
                 guard let self, let current = self.pet.placementTarget else { return }
@@ -115,6 +115,7 @@ import AppKit
             }
             client.onStatus = { [weak self] status in
                 self?.pet.pet.statusLabel.stringValue = status.text; self?.petSettings?.updateConnection(status.text);self?.petSettings?.ownerProfile.refresh(); self?.connection.update(status); self?.conversationView.refresh()
+                self?.refreshRoomPermissionSettings()
                 self?.refreshPetActivity()
                 if status == .wrongCode || status == .revoked { self?.connection.present() }
             }
@@ -398,6 +399,19 @@ import AppKit
             let settings = PetSettingsWindow(previewName:profile?.name ?? "hejo",palette:{[weak conversation] dark in conversation?.palette(profile?.id ?? "",dark:dark) ?? CharacterPalette.make(hue:nil,dark:dark)})
             settings.discordSection.bind(client.discord)
             settings.ownerProfile.bind(conversation)
+            settings.roomPermissions.bind(conversationView)
+            settings.roomPermissions.onPreview = { [weak self] room, prompt in
+                guard let self else { throw GateFailure.notConnected }
+                return try await self.conversation.files.roomPermissionPreview(room: room, prompt: prompt, prepare: true)
+            }
+            settings.roomPermissions.onReadPolicy = { [weak self] room in
+                guard let self else { throw GateFailure.notConnected }
+                return try await self.conversation.files.roomPermissionPolicy(room: room)
+            }
+            settings.roomPermissions.onSavePolicy = { [weak self] room, prompt, approval in
+                guard let self else { throw GateFailure.notConnected }
+                return try await self.conversation.files.saveRoomPermissionPolicy(room: room, prompt: prompt, approval: approval)
+            }
             settings.onName = { [weak self] value in self?.setPetName(value) }
             settings.onScale = { [weak self] value in self?.setPetScale(value) }
             settings.onBubbleReply={ [weak self] enabled in
@@ -425,12 +439,16 @@ import AppKit
         petSettings?.discordSection.refresh()
         petSettings?.ownerProfile.refresh()
         petSettings?.refreshHome(rooms:conversation.model.rooms,selected:conversation.model.home.settings.channel)
+        refreshRoomPermissionSettings()
         petSettings?.bubbleReplyCheck.state=store.settings.bubbleReplyEnabled != false ? .on:.off
         petSettings?.updateThreeTap(threeTap)
         refreshUpdates()
         petSettings?.present(name: store.settings.petName, percent: store.settings.petScalePercent ?? 100,
                              bubble: store.settings.bubbleAlwaysShown ?? false, account: currentAccount, status: client.status.text)
         if focusingOwner { petSettings?.focusOwnerProfile() }
+    }
+    private func refreshRoomPermissionSettings() {
+        petSettings?.roomPermissions.refresh(from: conversation)
     }
     func applicationDidBecomeActive(_ notification: Notification) { conversation?.model.memberState.activate();calendar?.refresh(force:true);petSettings?.refreshLogin(LoginLaunchPresentation.resolve(LoginLaunch.state,installed:LoginLaunch.isInstalled(),failed:loginChangeFailed));updateConnectionsLevel();OptionWindows.updateLevels(active:true) }
     func configureUpdates(_ updates: AppUpdate) {

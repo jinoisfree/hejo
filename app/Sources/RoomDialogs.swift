@@ -43,7 +43,7 @@ import AppKit
         alert.addButton(withTitle:room == nil ? "만들기":"초대");alert.addButton(withTitle:"취소");if room != nil {alert.buttons[0].isEnabled=picks.boxes.contains{$0.1.isEnabled}};alert.window.initialFirstResponder=room==nil ? field:picks
         if editing {
             alert.messageText = "구성원 편집"
-            alert.informativeText = "선택한 에이전트가 이 방에 참여해요. 모두 빼면 방은 보관되고 글은 남아요."
+            alert.informativeText = "선택한 에이전트가 이 방에 참여해요. 한 명 이상 남겨 주세요."
             alert.buttons[0].title = "저장"
         }
         return (alert,picks,field,lead)
@@ -68,29 +68,61 @@ import AppKit
     static func renameRoom(_ old:String)->String? {
         let field=NSTextField(frame:CGRect(x:0,y:0,width:320,height:24));field.stringValue=old;field.setAccessibilityLabel("새 방 이름")
         while true {let alert=NSAlert();alert.messageText="#"+old+" 이름 바꾸기";alert.accessoryView=field;alert.addButton(withTitle:"바꾸기");alert.addButton(withTitle:"취소");alert.window.initialFirstResponder=field
-            guard present(alert) == .alertFirstButtonReturn else{return nil};let name=name(field.stringValue)
+            guard present(alert) == .alertFirstButtonReturn else{return nil}
+            field.validateEditing()
+            let name=name(field.stringValue)
             if !name.isEmpty{return name};let warning=NSAlert();warning.messageText="방 이름을 넣어 주세요";warning.informativeText="글자나 숫자가 들어간 이름이어야 해요.";_=present(warning)
         }
+    }
+    static func pinTitle(_ slot: Int) -> String {
+        slot == 1 ? "맨 위에 고정" : "\(slot)번째 자리에 고정"
+    }
+    static func confirmArchive(_ room: Room) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "#\(room.title) 방을 보관할까요?"
+        alert.informativeText = "글은 그대로 남고, 작업실 설정이나 방 목록의 ‘보관된 방’에서 다시 꺼낼 수 있어요."
+        alert.addButton(withTitle: "보관")
+        alert.addButton(withTitle: "취소")
+        return present(alert) == .alertFirstButtonReturn
+    }
+    static func confirmPastedPicture(_ png: Data, in room: Room) -> Bool {
+        guard let image = NSImage(data: png) else { return false }
+        let preview = NSImageView(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
+        preview.image = image
+        preview.imageScaling = .scaleProportionallyUpOrDown
+        preview.setAccessibilityLabel("붙여넣을 방 사진 미리보기")
+        let alert = NSAlert()
+        alert.messageText = "‘\(room.title)’의 사진을 바꿀까요?"
+        alert.accessoryView = preview
+        alert.addButton(withTitle: "바꾸기")
+        alert.addButton(withTitle: "취소")
+        return present(alert) == .alertFirstButtonReturn
     }
     static func invite(_ people:[Employee],room:Room)->[String]? {
         let (alert,picks,_,_)=dialog(people:people,room:room)
         return OptionWindows.runModal(alert) == .alertFirstButtonReturn && !picks.chosen.isEmpty ? room.members+picks.chosen:nil
     }
-    static func editMembers(_ people:[Employee],room:Room)->[String]? {
-        let (alert,picks,_,_) = dialog(people:people,room:room,editing:true)
+    static func editMembers(_ people: [Employee], room: Room) -> [String]? {
+        let (alert, picks, _, _) = dialog(people: people, room: room, editing: true)
         guard present(alert) == .alertFirstButtonReturn else { return nil }
         let selected = picks.chosen
         let members = room.members.filter { selected.contains($0) } + selected.filter { !room.members.contains($0) }
-        return members == room.members ? nil : members
+        return members.isEmpty || members == room.members ? nil : members
     }
-    static func header(title:String,description:String)->(NSAlert,NSTextField,NSTextField) {
+    static func header(title:String,description:String,isRoom:Bool = false)->(NSAlert,NSTextField,NSTextField) {
         let heading=NSTextField(string:title),detail=NSTextField(string:description)
-        heading.setAccessibilityLabel("대화 제목");detail.setAccessibilityLabel("대화 설명")
-        let stack=NSStackView(views:[NSTextField(labelWithString:"제목"),heading,NSTextField(labelWithString:"설명"),detail])
+        let titleLabel = isRoom ? "방 이름" : "제목"
+        let descriptionLabel = isRoom ? "업무 역할" : "설명"
+        heading.setAccessibilityLabel(isRoom ? titleLabel : "대화 제목")
+        detail.setAccessibilityLabel(isRoom ? descriptionLabel : "대화 설명")
+        let stack=NSStackView(views:[NSTextField(labelWithString:titleLabel),heading,NSTextField(labelWithString:descriptionLabel),detail])
         stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=6;stack.frame=CGRect(x:0,y:0,width:320,height:110)
         for field in [heading,detail] {field.widthAnchor.constraint(equalToConstant:320).isActive=true}
-        let alert=NSAlert();alert.messageText="대화 제목과 설명";alert.informativeText="hejo에 표시할 글이에요.";alert.accessoryView=stack
-        for title in ["저장","취소","기본값 복원"] {alert.addButton(withTitle:title)}
+        let alert=NSAlert();alert.messageText=isRoom ? "방 이름과 업무 역할" : "대화 제목과 설명"
+        alert.informativeText=isRoom ? "이 역할은 이 방의 요청과 함께 에이전트에게 전달돼요." : "hejo에 표시할 글이에요."
+        alert.accessoryView=stack
+        for title in isRoom ? ["저장","취소"] : ["저장","취소","기본값 복원"] {alert.addButton(withTitle:title)}
         alert.window.initialFirstResponder=heading
         return (alert,heading,detail)
     }
@@ -105,22 +137,141 @@ extension ConversationView {
     func memberMenu(_ employee:String)->NSMenu? {
         let model=controller.model
         guard let room=model.isHome ? model.homeChannel:model.selected.flatMap({model.groups[$0.employee]}),room.members.contains(employee) else{return nil}
-        let menu=NSMenu()
-        if controller.client.canEditRoomMembers { menu.addItem(membershipMenuItem(room)); return menu }
-        let item=RoomActionItem("이 방에서 빼기"){[weak self] in Task{await self?.controller.roomCommand("room_save",room:room,members:room.members.filter{$0 != employee})}}
-        item.isEnabled=room.members.count>2 && room.lead != employee
-        item.toolTip=room.lead==employee ? "대표 에이전트를 먼저 바꿔 주세요.":room.members.count<=2 ? "에이전트는 2명 이상이어야 해요.":nil
-        menu.addItem(item);return menu
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(roomRemoveItem(room, employee: employee, title: "이 방에서 빼기"))
+        return menu
+    }
+
+    private typealias RosterChange = (members: [String]?, lead: String?)
+
+    private func roomRosterAction(
+        _ original: Room, isCurrent: @escaping () -> Bool,
+        change: @escaping (Room, [Employee]) -> RosterChange?
+    ) -> () -> Void {
+        let epoch = controller.client.connectionEpoch
+        func currentRoom(_ controller: ConversationController) -> Room? {
+            guard isCurrent(), controller.canSend, controller.client.connectionEpoch == epoch,
+                  let room = controller.model.groups[original.id], room.archived == original.archived,
+                  room.archived != true || original.isEmptyArchive,
+                  room.members == original.members, room.lead == original.lead else { return nil }
+            return room
+        }
+        return { [weak self] in
+            guard let controller = self?.controller, let room = currentRoom(controller),
+                  let proposed = change(room, controller.model.employees) else { return }
+            Task {
+                guard let room = currentRoom(controller) else { return }
+                let staff = Set(controller.model.employees.map(\.id))
+                let members = proposed.members ?? room.members
+                guard !members.isEmpty, members.allSatisfy(staff.contains) else { return }
+                await controller.roomCommand("room_save", room: room, members: proposed.members, lead: proposed.lead)
+            }
+        }
+    }
+
+    func roomInviteItem(_ room: Room, isCurrent: @escaping () -> Bool = { true }) -> RoomActionItem {
+        RoomActionItem("에이전트 추가…", action: roomRosterAction(room, isCurrent: isCurrent) { current, staff in
+            guard let members = RoomDialogs.invite(staff, room: current) else { return nil }
+            return (members, nil)
+        })
+    }
+
+    func roomLeadItem(_ room: Room, isCurrent: @escaping () -> Bool = { true }) -> NSMenuItem {
+        let item = NSMenuItem(title: "대표 에이전트 바꾸기", action: nil, keyEquivalent: "")
+        let choices = NSMenu()
+        for person in controller.model.employees where room.members.contains(person.id) {
+            let action = roomRosterAction(room, isCurrent: isCurrent) { current, _ in
+                guard current.lead != person.id else { return nil }
+                return (nil, person.id)
+            }
+            let choice = RoomActionItem(person.name, action: action)
+            choice.state = room.lead == person.id ? .on : .off
+            choices.addItem(choice)
+        }
+        item.submenu = choices
+        return item
+    }
+
+    func roomRemoveItem(
+        _ room: Room, employee: String, title: String, isCurrent: @escaping () -> Bool = { true }
+    ) -> RoomActionItem {
+        let canEditMembers = controller.client.canEditRoomMembers
+        let minimum = canEditMembers ? 1 : 2
+        let reason = room.members.count <= minimum ? "에이전트는 \(minimum)명 이상이어야 해요." :
+            (!canEditMembers && room.lead == employee ? "대표 에이전트를 먼저 바꿔 주세요." : nil)
+        let action = roomRosterAction(room, isCurrent: isCurrent) { current, _ in
+            guard reason == nil, current.members.contains(employee) else { return nil }
+            return (current.members.filter { $0 != employee }, nil)
+        }
+        let item = RoomActionItem(title, action: action)
+        item.isEnabled = reason == nil
+        item.toolTip = reason
+        return item
     }
     func createRoom(){if let choice=RoomDialogs.create(controller.model.employees,allowSingle:controller.client.canEditRoomMembers){Task {await controller.roomCommand("room_save",title:choice.title,members:choice.members,lead:choice.lead)}}}
-    func membershipMenuItem(_ room:Room)->NSMenuItem {
-        let edit = controller.client.canEditRoomMembers
-        return RoomActionItem(edit ? "구성원 편집…" : "에이전트 추가…"){[weak self] in
-            guard let self else { return }
-            let people = self.controller.model.employees
-            let choice = edit ? RoomDialogs.editMembers(people,room:room) : RoomDialogs.invite(people,room:room)
-            guard let choice else { return }
-            Task { await self.controller.roomCommand("room_save",room:room,members:choice) }
+    func membershipMenuItem(_ room: Room) -> RoomActionItem {
+        guard controller.client.canEditRoomMembers else { return roomInviteItem(room) }
+        return RoomActionItem("구성원 편집…", action: roomRosterAction(room, isCurrent: { true }) { current, staff in
+            guard let members = RoomDialogs.editMembers(staff, room: current) else { return nil }
+            return (members, nil)
+        })
+    }
+    func renameGroupRoom(_ id: String) {
+        let epoch = controller.client.connectionEpoch
+        guard controller.canSend, let room = controller.model.groups[id], room.archived != true,
+              let title = RoomDialogs.renameRoom(room.title), title != room.title else { return }
+        Task {
+            guard controller.client.connectionEpoch == epoch, let current = controller.model.groups[id],
+                  current.archived != true, current.title == room.title else { return }
+            await controller.roomCommand("room_save", room: current, title: title)
+        }
+    }
+    func editGroupHeader(_ id: String, isCurrent: @escaping () -> Bool = { true }) {
+        let epoch = controller.client.connectionEpoch
+        guard let original = controller.model.groups[id], original.archived != true else { return }
+        let role = original.description ?? ""
+        let (alert, name, detail) = RoomDialogs.header(title: original.title, description: role, isRoom: true)
+        guard OptionWindows.runModal(alert) == .alertFirstButtonReturn else { return }
+        name.validateEditing()
+        detail.validateEditing()
+        let title = name.stringValue == original.title ? nil : name.stringValue
+        let description = detail.stringValue == role ? nil : detail.stringValue
+        guard title != nil || description != nil else { return }
+        Task {
+            guard isCurrent(), controller.client.connectionEpoch == epoch,
+                  let room = controller.model.groups[id], room.archived != true,
+                  title == nil || room.title == original.title,
+                  description == nil || (room.description ?? "") == role else { return }
+            await controller.roomCommand("room_save", room: room, title: title, description: description)
+        }
+    }
+    func setGroupArchived(_ id: String, archived: Bool) {
+        let epoch = controller.client.connectionEpoch
+        guard controller.canSend, let room = controller.model.groups[id], (room.archived == true) != archived,
+              !archived || RoomDialogs.confirmArchive(room) else { return }
+        Task {
+            guard controller.client.connectionEpoch == epoch, let current = controller.model.groups[id],
+                  (current.archived == true) != archived else { return }
+            await controller.roomCommand("room_archive", room: current, archived: archived)
+        }
+    }
+    func clearGroupPicture(_ id: String) {
+        let epoch = controller.client.connectionEpoch
+        Task {
+            guard controller.canSend, controller.client.connectionEpoch == epoch,
+                  let room = controller.model.groups[id], room.archived != true, room.picture != nil else { return }
+            _ = await controller.changePicture(kind: "room", id: id, png: nil)
+        }
+    }
+    func deleteGroupRoom(_ id: String) {
+        let epoch = controller.client.connectionEpoch
+        guard controller.canSend, let room = controller.model.groups[id],
+              RoomDialogs.present(RoomDialogs.deletion(room)) == .alertFirstButtonReturn else { return }
+        Task {
+            guard controller.client.connectionEpoch == epoch,
+                  let current = controller.model.groups[id], current.title == room.title else { return }
+            await controller.roomCommand("room_delete", room: current)
         }
     }
     func groupMenu(_ room:Room)->NSMenu {
@@ -128,22 +279,15 @@ extension ConversationView {
         if model.homeChannel?.id != room.id {menu.addItem(RoomActionItem("고정 방으로 지정"){[weak self] in self?.changeHomeChannel(room.id)});menu.addItem(.separator())}
         appendPinMenu(menu,room:room.id);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(room.id) ? "알림 켜기":"알림 끄기"){model.toggleMute(room.id)});menu.addItem(.separator())
-        menu.addItem(RoomActionItem("이름 바꾸기…"){[weak self] in
-            guard let self,let name=RoomDialogs.renameRoom(room.title) else{return};Task{await self.controller.roomCommand("room_save",room:room,title:name)}
-        })
+        menu.addItem(RoomActionItem("이름 바꾸기…"){[weak self] in self?.renameGroupRoom(room.id)})
         menu.addItem(pictureMenu(kind:"room",id:room.id,name:room.title))
-        if room.picture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task{_ = await self?.controller.changePicture(kind:"room",id:room.id,png:nil)}})}
+        if room.picture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in self?.clearGroupPicture(room.id)})}
         menu.addItem(.separator())
         menu.addItem(membershipMenuItem(room))
-        let lead=NSMenuItem(title:"대표 에이전트 바꾸기",action:nil,keyEquivalent:""),choices=NSMenu()
-        for person in model.employees where room.members.contains(person.id) {let item=RoomActionItem(person.name){[weak self] in Task{await self?.controller.roomCommand("room_save",room:room,lead:person.id)}};item.state=room.lead==person.id ? .on:.off;choices.addItem(item)}
-        lead.submenu=choices;menu.addItem(lead)
+        menu.addItem(roomLeadItem(room))
         menu.addItem(RoomActionItem("목록에서 빼기"){model.hide(room.id)})
-        menu.addItem(RoomActionItem("보관…"){[weak self] in
-            let alert=NSAlert();alert.alertStyle = .warning;alert.messageText="#"+room.title+" 방을 보관할까요?";alert.informativeText="글은 그대로 남고, 방 목록 아래 ‘방 추가’의 ‘보관된 방’에서 다시 꺼낼 수 있어요.";alert.addButton(withTitle:"보관");alert.addButton(withTitle:"취소")
-            if OptionWindows.runModal(alert) == .alertFirstButtonReturn {Task{await self?.controller.roomCommand("room_archive",room:room,archived:true)}}
-        })
-        menu.addItem(RoomActionItem("삭제…"){[weak self] in if OptionWindows.runModal(RoomDialogs.deletion(room)) == .alertFirstButtonReturn {Task{await self?.controller.roomCommand("room_delete",room:room)}}})
+        menu.addItem(RoomActionItem("보관…"){[weak self] in self?.setGroupArchived(room.id,archived:true)})
+        menu.addItem(RoomActionItem("삭제…"){[weak self] in self?.deleteGroupRoom(room.id)})
         return menu
     }
 

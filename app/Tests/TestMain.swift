@@ -208,6 +208,14 @@ final class MemoryCredentials: GateCredentialStore {
                     let lock = try InstanceLock(directory: URL(fileURLWithPath: args[2])); withExtendedLifetime(lock) { }
                 } else if args.count > 4 && args[1] == "--rooms-network" {
                     try await roomsNetwork(args)
+                } else if args.count == 5 && args[1] == "--room-shelf-legacy" {
+                    try await roomShelfLegacyNetwork(args)
+                } else if args.count == 5 && args[1] == "--room-shelf-process" {
+                    try await roomShelfProcessNetwork(args)
+                } else if args.count == 6 && args[1] == "--room-approval-network" {
+                    try await roomApprovalNetwork(args)
+                } else if args.count == 9 && args[1] == "--room-description-versions" {
+                    try await roomDescriptionVersionsNetwork(args)
                 } else if args.count > 3 && args[1] == "--task21-capture" {
                     NSApp.appearance=NSAppearance(named:.aqua)
                     try await roomsTests(resourceDirectory:URL(fileURLWithPath:args[2]),outputDirectory:URL(fileURLWithPath:args[3]))

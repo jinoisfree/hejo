@@ -2,11 +2,12 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// Native settings controls. Persistence and device registration remain with the caller.
-@MainActor final class PetSettingsWindow: NSObject, NSTabViewDelegate {
+@MainActor final class PetSettingsWindow: NSObject, NSTabViewDelegate, NSWindowDelegate {
     let window: NSWindow
     let tabs = NSTabView(frame: CGRect(x: 0, y: 0, width: 620, height: 640))
     let discordSection = DiscordSettingsSection()
     let ownerProfile = OwnerProfileSection()
+    let roomPermissions = RoomPermissionSettings()
     let nameField = NSTextField(string: "")
     let nameHint = NSTextField(labelWithString: "1~20자 · 저장하면 모든 화면에 적용됩니다.")
     let scaleSlider = NSSlider(value: 100, minValue: 25, maxValue: 200, target: nil, action: nil)
@@ -46,7 +47,7 @@ import UniformTypeIdentifiers
     init(previewName:String,palette:@escaping(Bool)->CharacterPalette) {
         window = NSWindow(contentRect: tabs.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
-        window.title = "hejo 설정"; window.isReleasedWhenClosed = false
+        window.title = "hejo 설정"; window.isReleasedWhenClosed = false; window.delegate = self
         window.contentView = tabs; tabs.autoresizingMask = [.width, .height]
         func note(_ text: String) -> NSTextField {
             let label = NSTextField(wrappingLabelWithString: text)
@@ -116,6 +117,7 @@ import UniformTypeIdentifiers
         page("연결과 동기화", [[discordSection], [button(NSButton(title: "에이전트 연결…", target: nil, action: nil), #selector(openConnections))],
             [button(hooksButton, #selector(showHooks))], [homeTitle, homePicker], [button(syncLayout, #selector(synchronizeLayout))],
             [note("이 Mac의 섹션·순서·접힘·숨김·사진을 다른 Mac에도 적용합니다. 다른 Mac에만 있는 배치·사진은 지웁니다.")]])
+        page("작업실", [[roomPermissions]])
         page("고급", [[button(previewButton, #selector(preview))], [button(pointerButton, #selector(previewPointer))], [button(tapCopyButton, #selector(copyTapRequest))]])
         tapCopyButton.isHidden = true
         accountName.frame = CGRect(x: 24, y: 0, width: 312, height: 22)
@@ -144,6 +146,7 @@ import UniformTypeIdentifiers
         window.setFrameOrigin(CGPoint(x: visible.midX-window.frame.width/2, y: visible.midY-window.frame.height/2)); scrollToTop()
     }
     func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) { scrollToTop() }
+    func windowWillClose(_ notification: Notification) { roomPermissions.resetDraft() }
     func scrollToTop() {
         guard let scroll = tabs.selectedTabViewItem?.view as? NSScrollView, let document = scroll.documentView else { return }
         scroll.layoutSubtreeIfNeeded(); document.scroll(.zero)

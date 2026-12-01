@@ -1,6 +1,19 @@
 import Foundation
 
 enum GateFailure: Error { case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected }
+enum RoomDescriptionSaveMode {
+    case unverified, preserveOnOmission
+    /// The welcome feature with which a gate promises that a save without a role keeps the saved role.
+    static let feature = "room_description_preserve"
+
+    init(welcome: [String: Any]) {
+        // The gate says so itself by feature; its version string is never read.
+        guard welcome["rooms"] is [[String: Any]],
+              (welcome["features"] as? [String])?.contains(Self.feature) == true
+        else { self = .unverified; return }
+        self = .preserveOnOmission
+    }
+}
 enum ConnectionStatus: Equatable {
     case disconnected(Int), connecting, connected, wrongCode, revoked, tooLarge, storageError, updateRequired, appUpdateRequired
     var text: String {
@@ -83,6 +96,7 @@ struct ReconnectDelay {
     private(set) var historyDeferSupported = false
     private(set) var questionOpinionSupported = false
     private(set) var loginEpoch = 0
+    private(set) var roomDescriptionSaveMode: RoomDescriptionSaveMode = .unverified
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
     var onStatus: ((ConnectionStatus) -> Void)?
@@ -152,6 +166,7 @@ struct ReconnectDelay {
         backoff.reset(); welcomed = false; syncing = false; replayComplete = false; canEditRoomMembers = false
         cleanupTransfer = nil
         supportsAgentManagement = false; deviceID = nil; agentManagement.disconnected()
+        roomDescriptionSaveMode = .unverified
     }
     private func connectLoop(run: Int) async {
         if pairCode == nil && signInFields == nil {
@@ -165,6 +180,7 @@ struct ReconnectDelay {
             knownHead = nil
             historySession = nil
             historyDeferSupported = false; questionOpinionSupported = false
+            roomDescriptionSaveMode = .unverified
             status = .connecting; welcomed = false; syncing = false; replayComplete = false; canEditRoomMembers = false
             cleanupTransfer = nil
             supportsAgentManagement = false; deviceID = nil
@@ -200,7 +216,7 @@ struct ReconnectDelay {
             } catch {
                 guard run == generation, !Task.isCancelled else { return }
                 knownHead = nil
-                welcomed = false; questionOpinionSupported = false; historySession = nil; discord.reset(); agentManagement.disconnected(); cleanupTransfer = nil
+                welcomed = false; canEditRoomMembers = false; roomDescriptionSaveMode = .unverified; questionOpinionSupported = false; historySession = nil; discord.reset(); agentManagement.disconnected(); cleanupTransfer = nil
                 if error as? HistoryFailure == .updateRequired { status = .updateRequired; return }
                 if socket?.closeCode.rawValue == 1009 { status = .tooLarge }
                 if error is GateFailure { // Durable storage/protocol failures must not spin on reconnect.
@@ -280,6 +296,7 @@ struct ReconnectDelay {
             canEditRoomMembers = (frame["features"] as? [String])?.contains(Self.roomMembership) == true
             supportsAgentManagement = (frame["features"] as? [String])?.contains(Self.agentManagementFeature) == true
             deviceID = frame["device_id"] as? String
+            roomDescriptionSaveMode = RoomDescriptionSaveMode(welcome: frame)
             welcomed = true; connectionEpoch += 1; replayComplete = store.historyMode; backoff.reset(); status = .connected
         case "pair_rejected": knownHead = nil; pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":

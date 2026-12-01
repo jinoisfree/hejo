@@ -471,7 +471,7 @@ import UniformTypeIdentifiers
     }
     func appendPinMenu(_ menu:NSMenu,room:String){
         let model=controller.model
-        for slot in 1...5 {menu.addItem(RoomActionItem((slot==1 ? "맨 위에 고정":"\(slot)번째 자리에 고정")+(model.sidebar.pins[room]==slot ? " ✓":"")){model.pin(room,slot:slot)})}
+        for slot in 1...5 {menu.addItem(RoomActionItem(RoomDialogs.pinTitle(slot)+(model.sidebar.pins[room]==slot ? " ✓":"")){model.pin(room,slot:slot)})}
         if model.pinned.contains(room){menu.addItem(.separator());menu.addItem(RoomActionItem("고정 해제"){model.pin(room,slot:nil)})}
     }
     func homeMenu()->NSMenu {
@@ -482,13 +482,16 @@ import UniformTypeIdentifiers
         for room in model.groups.values.filter({$0.archived != true}).sorted(by:{$0.title<$1.title}) {let choice=RoomActionItem("#"+room.title){[weak self] in self?.changeHomeChannel(room.id)};choice.state=model.homeChannel?.id==room.id ? .on:.off;channels.addItem(choice)}
         item.submenu=channels;menu.addItem(item)
         menu.addItem(pictureMenu(kind:"room",id:model.homeChannel?.id ?? HomeRoom.pictureID,name:model.homeChannel?.title ?? model.name(HomeRoom.id)))
-        if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task {if let room=model.homeChannel {_=await self?.controller.changePicture(kind:"room",id:room.id,png:nil)}else{await self?.clearHomePicture()}}})}
+        if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in
+            if let room=model.homeChannel {self?.clearGroupPicture(room.id)}
+            else {Task {await self?.clearHomePicture()}}
+        })}
         menu.addItem(.separator())
-        if let room=model.homeChannel {menu.addItem(membershipMenuItem(room));menu.addItem(.separator())}
+        if let room=model.homeChannel {menu.addItem(roomInviteItem(room));menu.addItem(.separator())}
         let recipient=NSMenuItem(title:"기본 받을 에이전트",action:nil,keyEquivalent:""),choices=NSMenu()
         for person in model.home.members {let choice=RoomActionItem(person.name){model.configureHome{$0.recipient=person.id}};choice.state=model.home.defaultRecipient==person.id ? .on:.off;choices.addItem(choice)}
         recipient.submenu=choices;menu.addItem(recipient)
-        menu.addItem(RoomActionItem(model.home.settings.muted==true ? "알림 켜기":"알림 끄기"){model.configureHome{$0.muted = $0.muted != true}})
+        menu.addItem(RoomActionItem(model.home.settings.muted==true ? "알림 켜기":"알림 끄기"){model.toggleMute(HomeRoom.id)})
         return menu
     }
     func changeHomeChannel(_ id:String?){
@@ -560,7 +563,7 @@ import UniformTypeIdentifiers
                     entry.submenu = actions; list.addItem(entry)
                 } else {
                     list.addItem(RoomActionItem("#"+room.title+" 보관 해제"){[weak self] in
-                        Task { await self?.controller.roomCommand("room_archive",room:room,archived:false) }
+                        self?.setGroupArchived(room.id,archived:false)
                     })
                 }
             }
@@ -582,10 +585,10 @@ import UniformTypeIdentifiers
     }
     func editHeader() {
         guard controller.model.selected != nil else{return};let employee=controller.model.selectionIdentity
+        if controller.model.groups[employee] != nil { editGroupHeader(employee); return }
         let value=controller.model.header(employee)
         let (alert,heading,detail)=RoomDialogs.header(title:value.title,description:value.description)
         let result=OptionWindows.runModal(alert)
-        if let room=controller.model.groups[employee] {if result == .alertFirstButtonReturn {Task {await controller.roomCommand("room_save",room:room,title:heading.stringValue,description:detail.stringValue)}};return}
         switch result {
         case .alertFirstButtonReturn: let name=heading.stringValue.trimmingCharacters(in:.whitespacesAndNewlines);controller.model.saveHeader(employee,title:name.isEmpty ? value.title:name,description:detail.stringValue.trimmingCharacters(in:.whitespacesAndNewlines))
         case .alertThirdButtonReturn: controller.model.saveHeader(employee,title:"",description:"")

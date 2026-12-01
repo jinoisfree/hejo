@@ -224,6 +224,62 @@ enum OutgoingFileProblem:Error,Equatable {
         if kind=="owner" {try checkOwner(response)} else {try check(response)}
         return try JSONDecoder().decode(PictureResponse.self, from:result)
     }
+    func roomPermissionPreview(room: String, prompt: String, prepare: Bool = false) async throws -> RoomPermissionPreview {
+        guard prompt.utf8.count <= 8192 else {
+            return RoomPermissionPreview(status: .rewrite, detail: "프롬프트를 줄인 뒤 다시 미리 보세요.")
+        }
+        var request = try client.authorizedRequest(components: ["v1", "rooms", room, "permission-preview"])
+        request.httpMethod = "POST"
+        request.timeoutInterval = 8
+        var body: [String: Any] = ["prompt": prompt]
+        if prepare { body["prepare"] = true }
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await session.data(for: request)
+        if (response as? HTTPURLResponse)?.statusCode == 404 {
+            return RoomPermissionPreview(status: .unavailable, detail: "이 방의 권한 미리보기를 사용할 수 없어요. 적용 준비 중이에요.")
+        }
+        try check(response)
+        return try JSONDecoder().decode(RoomPermissionPreview.self, from: data)
+    }
+    func roomPermissionPolicy(room: String) async throws -> RoomPermissionState {
+        let request = try client.authorizedRequest(components: ["v1", "rooms", room, "permission-policy"])
+        let (data, response) = try await session.data(for: request)
+        try check(response)
+        return try JSONDecoder().decode(RoomPermissionState.self, from: data)
+    }
+    func saveRoomPermissionPolicy(room: String, prompt: String, approval: String) async throws -> RoomPermissionState {
+        var request = try client.authorizedRequest(components: ["v1", "rooms", room, "permission-policy"])
+        request.httpMethod = "PUT"
+        request.timeoutInterval = 8
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["prompt": prompt, "approval": approval, "reauth": true])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (data, response) = try await session.data(for: request)
+        try check(response)
+        return try JSONDecoder().decode(RoomPermissionState.self, from: data)
+    }
+    func roomShelf(_ scope: RoomShelfScope) async throws -> RoomShelfLookup {
+        struct Catalog: Decodable {
+            struct Item: Decodable {
+                let id: String
+                let kind: RoomShelfItem.Kind
+                let title: String
+            }
+            let items: [Item]
+        }
+        var request = try client.authorizedRequest(
+            components: ["v1", "rooms", scope.roomID, "threads", scope.threadID, "shelf", scope.employeeID]
+        )
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 8
+        let (data, response) = try await session.data(for: request)
+        if let status = (response as? HTTPURLResponse)?.statusCode, status == 404 || status == 501 { return .unsupported }
+        try check(response)
+        let catalog = try JSONDecoder().decode(Catalog.self, from: data)
+        return .items(catalog.items.map {
+            RoomShelfItem(id: $0.id, kind: $0.kind, title: $0.title, pinned: nil, lastUsed: nil)
+        })
+    }
     nonisolated static func prepareUploads(_ urls:[URL]) throws ->[Int] {
         try urls.map {url in
             guard let values=try? url.resourceValues(forKeys:[.isRegularFileKey,.fileSizeKey]),values.isRegularFile==true,let size=values.fileSize else {throw OutgoingFileProblem.missing(url.lastPathComponent)}
