@@ -619,7 +619,7 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 | `test_conn_manage.py`(수락, 새 판) | 23 | 23 | 0 | 0 |
 
   방 묶음 시험은 3파일 합계 27노드(`room_bundle_harness.py`는 도우미라 수집 노드 없음)이고 모두 passed로 V-1 기록(27 통과)과 같다. 방 묶음·`test_reference_photo_integration.py` 모두 skipped가 아니다(입력 정상).
-- 회귀 근거 확인: `test_install.py::test_at_hf_28_uninstall_restores_both_profiles_including_comments`와 `test_at_hf_72_*` 전부(31노드) passed → 서버 uninstall 순서 유지가 공개 install 시험을 깨지 않는다.
+- 회귀 근거 확인: `test_install.py::test_at_hf_28_uninstall_restores_both_profiles_including_comments`와 `test_at_hf_72_*` 전부(33노드, 합 34노드) passed → 서버 uninstall 순서 유지가 공개 install 시험을 깨지 않는다.
 - `--durations=0`에서 2초 이상 걸린 목록 밖 노드 20건(`full.durations-2s.tsv`): 판정은 S0과 같다. 가짜 시계 시험(`test_room_request_v2`·`test_room_button_turns` 6건), `test_google_bundle` 파일 작업 7건·`test_room_bundle_*` 서브프로세스 작업 6건(모두 `sleep`·시간 비교 없음 `grep` 확인)과 `test_large_deletions_page_hub_and_offline_replay` 1건. 실제 시간을 기다리는 `sleep`(1초 이상)은 발견하지 못했다(S0.6과 같은 후보 판정, 계획 담당 확정 필요).
 
 ### S1.5 결함 주입 2건(실행 뒤 되돌림)
