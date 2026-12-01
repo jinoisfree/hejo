@@ -677,18 +677,21 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         actual_chat = "room:" + room if room else message.get("employee")
         if not profile or chat_id != actual_chat:
             return None
+        metadata = message.get("_meta", {})
         delivery = _project_delivery.get()
         carried = (delivery is not None and (profile, chat_id, thread_id, msg_id) ==
                    (delivery["target"], delivery["chat"], delivery["thread"], delivery["message"]))
         if room:
             if (room not in self.journal.rooms or room in self.journal.deleted_rooms
-                    or (profile not in message.get("_meta", {}).get("recipients", []) and
+                    or (profile not in metadata.get("recipients", []) and
                         not (carried and profile in self.journal.rooms[room]["members"]))):
                 return None
         elif message.get("employee") != profile and not carried:
             return None
         return {"msg_id": message["msg_id"], "text": message["text"], "chat_id": actual_chat,
-                "thread_id": message["thread"], "answer_to": message.get("answer_to"), "ts": message["ts"]}
+                "thread_id": message["thread"], "answer_to": message.get("answer_to"), "ts": message["ts"],
+                "files": [{key: entry[key] for key in ("path", "mime", "name")}
+                          for entry in metadata.get("files", [])]}
 
     async def employee_message(self, profile, chat_id, thread_id, msg_id):
         """Read one live post written by this employee in the specified conversation."""

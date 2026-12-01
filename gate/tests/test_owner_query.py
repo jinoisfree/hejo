@@ -16,7 +16,7 @@ async def test_owner_message_reads_original_and_rejects_foreign_deleted_and_empl
     await wait_for_turns(runner, 1)
     mid = row['msg_id']
     expected = dict(msg_id=mid, text='original owner request', chat_id='alpha', thread_id=thread,
-                    answer_to=None, ts=row['ts'])
+                    answer_to=None, ts=row['ts'], files=[])
     assert await gate.owner_message('alpha', 'alpha', thread, mid) == expected
     copy = await gate.owner_message('alpha', 'alpha', thread, mid)
     copy['text'] = 'forged'
