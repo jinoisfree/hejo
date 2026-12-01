@@ -1,0 +1,1036 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:hejo:room-request:v2",
+  "title": "hejo workshop room request CLI v2",
+  "description": "The gate starts <HERMES_HOME>/bin/hermes-room-request with no arguments. One UTF-8 JSON request is sent on stdin and one JSON response on stdout. Successful protocol responses, including explicit errors, exit 0. The version method is read-only. The CLI must validate the version, method and input before any effect, even if the gate has negotiated the version. Only dispatch may perform an effect. The CLI must authenticate the caller and verify the recorded owner approval, current authority, plan and version against their existing sources before dispatch. Request fields and effect keys identify records and confer no authority. Version 2 adds one change: the approved draft bytes travel with submit_referrals, and an approved revocation is a new effect. The gate negotiates the version before it starts a request: it sends the version method with version 2. A version 2 CLI answers with the versions it speaks. A version 1 CLI answers unsupported_version and the gate then speaks version 1 for that request. Proposals and drafts are recorded by the gate alone; the CLI has no method that proposes. Nothing here lets a request field confer authority.",
+  "x-limits": {
+    "message_bytes": 524288,
+    "change_bytes": 65536
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/request"
+    },
+    {
+      "$ref": "#/$defs/response"
+    }
+  ],
+  "$defs": {
+    "version": {
+      "type": "integer",
+      "const": 2
+    },
+    "method": {
+      "enum": [
+        "version",
+        "discover",
+        "current",
+        "lookup",
+        "dispatch"
+      ]
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "method",
+        "params"
+      ],
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "params": {
+          "type": "object"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "version"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "maxProperties": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "discover"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/origin"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "current"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/current"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "lookup"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/key"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "dispatch"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "params": {
+                "$ref": "#/$defs/dispatch"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "method"
+      ],
+      "properties": {
+        "version": {
+          "$ref": "#/$defs/version"
+        },
+        "method": {
+          "$ref": "#/$defs/method"
+        },
+        "result": {},
+        "error": {
+          "enum": [
+            "unsupported_version",
+            "unavailable"
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "result"
+          ]
+        },
+        {
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "version"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/versions"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "discover"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/proposal"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "current"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/preparedSelection"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "lookup"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "$ref": "#/$defs/effectResult"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "method": {
+                "const": "dispatch"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "result": {
+                "allOf": [
+                  {
+                    "$ref": "#/$defs/effectResult"
+                  },
+                  {
+                    "properties": {
+                      "receipt": {
+                        "$ref": "#/$defs/receipt"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "origin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "room_id",
+        "thread_id",
+        "employee_id"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "room_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "thread_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "employee_id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "recipient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "id"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "room",
+            "employee"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "scope",
+        "version"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "scope": {
+          "$ref": "#/$defs/identifier"
+        },
+        "version": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "referral": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination",
+        "recipient",
+        "materials"
+      ],
+      "properties": {
+        "destination": {
+          "const": "workshop"
+        },
+        "recipient": {
+          "$ref": "#/$defs/recipient"
+        },
+        "materials": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/material"
+          }
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "capability",
+        "referrals"
+      ],
+      "properties": {
+        "step_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "capability": {
+          "$ref": "#/$defs/identifier"
+        },
+        "referrals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/referral"
+          }
+        }
+      }
+    },
+    "current": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request",
+        "plan"
+      ],
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/origin"
+        },
+        "plan": {
+          "$ref": "#/$defs/plan"
+        }
+      }
+    },
+    "key": {
+      "description": "The effect key of a lookup, and for a run_original effect the time its start was approved (null for every other effect).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_key",
+        "start_approved_at"
+      ],
+      "properties": {
+        "effect_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "start_approved_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/approvedAt"
+            }
+          ]
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request",
+        "purpose",
+        "round",
+        "plan",
+        "executor"
+      ],
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/origin"
+        },
+        "purpose": {
+          "enum": [
+            "referral",
+            "start_original",
+            "revoke"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "plan": {
+          "$ref": "#/$defs/plan"
+        },
+        "executor": {
+          "type": "null"
+        }
+      }
+    },
+    "dispatch": {
+      "description": "Dispatch with the recorded approval and effect key. The publisher binds publication to the approved change and version. submit_referrals carries the approved bytes in change; their digest must equal the material version. revoke_referrals revokes one assignment at the stated generation. The performer conditionally executes on the supplied item and revision with current access. Repeated keys must resolve against the original effect receipt.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_key",
+        "effect",
+        "approval",
+        "referral",
+        "prepared_revision",
+        "prepared_workshop_item",
+        "change",
+        "start_approved_at"
+      ],
+      "properties": {
+        "effect_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "effect": {
+          "enum": [
+            "submit_referrals",
+            "run_original",
+            "revoke_referrals"
+          ]
+        },
+        "approval": {
+          "$ref": "#/$defs/approval"
+        },
+        "referral": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/referral"
+            },
+            {
+              "$ref": "#/$defs/revokeReferral"
+            }
+          ]
+        },
+        "prepared_revision": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/identifier"
+            }
+          ]
+        },
+        "prepared_workshop_item": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/material"
+            }
+          ]
+        },
+        "change": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/change"
+            }
+          ]
+        },
+        "start_approved_at": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/approvedAt"
+            }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "effect": {
+                "const": "submit_referrals"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "approval": {
+                "properties": {
+                  "purpose": {
+                    "const": "referral"
+                  }
+                }
+              },
+              "referral": {
+                "$ref": "#/$defs/referral"
+              },
+              "prepared_revision": {
+                "type": "null"
+              },
+              "prepared_workshop_item": {
+                "type": "null"
+              },
+              "change": {
+                "$ref": "#/$defs/change"
+              },
+              "start_approved_at": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "effect": {
+                "const": "run_original"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "approval": {
+                "properties": {
+                  "purpose": {
+                    "const": "start_original"
+                  }
+                }
+              },
+              "referral": {
+                "type": "null"
+              },
+              "prepared_revision": {
+                "$ref": "#/$defs/identifier"
+              },
+              "prepared_workshop_item": {
+                "$ref": "#/$defs/material"
+              },
+              "change": {
+                "type": "null"
+              },
+              "start_approved_at": {
+                "$ref": "#/$defs/approvedAt"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "effect": {
+                "const": "revoke_referrals"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "approval": {
+                "properties": {
+                  "purpose": {
+                    "const": "revoke"
+                  }
+                }
+              },
+              "referral": {
+                "$ref": "#/$defs/revokeReferral"
+              },
+              "prepared_revision": {
+                "type": "null"
+              },
+              "prepared_workshop_item": {
+                "type": "null"
+              },
+              "change": {
+                "type": "null"
+              },
+              "start_approved_at": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "preparedResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "step_id",
+        "output",
+        "input_version"
+      ],
+      "properties": {
+        "step_id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "output": {
+          "$ref": "#/$defs/material"
+        },
+        "input_version": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "prepared",
+        "remaining",
+        "blocked_reason"
+      ],
+      "properties": {
+        "prepared": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/preparedResult"
+          }
+        },
+        "remaining": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "blocked_reason": {
+          "$ref": "#/$defs/identifier"
+        }
+      }
+    },
+    "delivery": {
+      "description": "The publisher and the effective employee assignment are independently observed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request",
+        "referral",
+        "published",
+        "assigned"
+      ],
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/origin"
+        },
+        "referral": {
+          "$ref": "#/$defs/referral"
+        },
+        "published": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/material"
+            }
+          ]
+        },
+        "assigned": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/material"
+            }
+          ]
+        }
+      }
+    },
+    "preparation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request",
+        "item_available",
+        "access_allowed",
+        "revision",
+        "workshop_delivery"
+      ],
+      "properties": {
+        "request": {
+          "$ref": "#/$defs/origin"
+        },
+        "item_available": {
+          "type": "boolean"
+        },
+        "access_allowed": {
+          "type": "boolean"
+        },
+        "revision": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/identifier"
+            }
+          ]
+        },
+        "workshop_delivery": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/delivery"
+            }
+          ]
+        }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "plan",
+        "preparation",
+        "progress"
+      ],
+      "properties": {
+        "plan": {
+          "$ref": "#/$defs/plan"
+        },
+        "preparation": {
+          "$ref": "#/$defs/preparation"
+        },
+        "progress": {
+          "$ref": "#/$defs/progress"
+        }
+      }
+    },
+    "preparedSelection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "plan",
+        "preparation"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "eligible",
+            "no_candidate",
+            "unavailable",
+            "forbidden"
+          ]
+        },
+        "plan": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/plan"
+            }
+          ]
+        },
+        "preparation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/preparation"
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "eligible"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "plan": {
+            "$ref": "#/$defs/plan"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "plan": {
+            "type": "null"
+          },
+          "preparation": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    "usage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_key",
+        "request",
+        "item",
+        "verified_result"
+      ],
+      "properties": {
+        "effect_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "request": {
+          "$ref": "#/$defs/origin"
+        },
+        "item": {
+          "$ref": "#/$defs/material"
+        },
+        "verified_result": {
+          "type": "boolean"
+        }
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "executor",
+        "detail",
+        "usage"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "done",
+            "no_effect",
+            "unknown"
+          ]
+        },
+        "executor": {
+          "type": "null"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "usage": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/usage"
+            }
+          ]
+        }
+      }
+    },
+    "effectResult": {
+      "description": "Echo the exact effect key. Lookup may return a null receipt only for authoritative absence. A lost, ambiguous or unavailable outcome never means absence.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "effect_key",
+        "receipt"
+      ],
+      "properties": {
+        "effect_key": {
+          "$ref": "#/$defs/identifier"
+        },
+        "receipt": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/receipt"
+            }
+          ]
+        }
+      }
+    },
+    "versions": {
+      "description": "Result of the version method. The gate speaks version 2 only when this is exactly [1, 2].",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "versions"
+      ],
+      "properties": {
+        "versions": {
+          "type": "array",
+          "const": [
+            1,
+            2
+          ]
+        }
+      }
+    },
+    "change": {
+      "description": "The approved draft, byte for byte. Its sha256 digest is the version of the single material in the approved plan. The kind is the material scope and the id is the material id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "bytes_b64"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "guidebook",
+            "tool"
+          ]
+        },
+        "bytes_b64": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$",
+          "maxLength": 87384
+        }
+      }
+    },
+    "revokeReferral": {
+      "description": "A revocation of one published item from one employee. The recipient is the employee whose assignment is revoked and expected_generation is the assignment generation the owner saw.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "destination",
+        "recipient",
+        "materials",
+        "expected_generation"
+      ],
+      "properties": {
+        "destination": {
+          "const": "workshop"
+        },
+        "recipient": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id"
+          ],
+          "properties": {
+            "kind": {
+              "const": "employee"
+            },
+            "id": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "materials": {
+          "type": "array",
+          "uniqueItems": true,
+          "minItems": 1,
+          "maxItems": 1,
+          "items": {
+            "$ref": "#/$defs/material"
+          }
+        },
+        "expected_generation": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "approvedAt": {
+      "description": "When the owner approved the start of the original work, as ISO 8601 with a time zone. The gate records it once, when the click is recorded, and never changes it. It is the point the operations side counts its start-binding limit from.",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$"
+    }
+  }
+}
