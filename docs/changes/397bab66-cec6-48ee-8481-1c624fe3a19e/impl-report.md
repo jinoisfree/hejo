@@ -508,3 +508,138 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 ### S0.9 산출물 위치
 
 `<서버 기준 worktree>/<S0 산출물>/`: 실행기(`run.sh`·`drive.sh`·`prep_clone.sh`·`s0_report.py`·`analyze.py`), `env.resolved`, `timebound.txt`·`timebound-spec.tsv`, 서버 기준 결과 `ops-gd.*`·`ops-full.*`·`ops-collect.*`, `e_gd.expected`(+`.all`)·`e_pub.expected`·`ops-full.hops.expected`, 분류 표 원본 `table/g1~g5.tsv`·`ac00b.tsv`·`ac00c.md`·`check_cover.py`. `<공개 기준 worktree>/<S0 산출물>/`: `public-full.*`·`public-collect.*`. 모두 `.build/`(추적 안 함).
+
+## S1 · 공개 tip 위 서버 전용 층 이식
+
+작업 ID `397bab66-cec6-48ee-8481-1c624fe3a19e` · 인계서 `handoff-s1.md` 1판 · 구현·자체 시험 담당 보고. 경로는 자리표시자(`<S1 worktree>`·`<S1 산출물>`·`<S0 산출물>`·`<참조 운영 클론>`)만 쓴다. 수락은 계획 담당이 판정한다.
+
+### S1.0 결과 한눈에
+
+| AC | 결과 | 한 줄 |
+|---|---|---|
+| 01a 설치 4파일 | 충족 | `git diff --quiet 64a20c7 HEAD -- <4파일>` 종료 0, blob 4개가 64a20c7과 같음 |
+| 01b 시험·문서 이식 | 충족 | 16파일 blob이 지정 판과 모두 같음(S1.2 표) |
+| 01c 첨부 `files` | 충족 | 시험 3파일 6노드 통과 |
+| 01d 해제 선언·작업 손잡이 | 충족 | 수락 시험 2파일 SHA 대조 후 그대로 넣음, 계약 1~7 구현, 21+23노드 통과 |
+| 01e 회귀 | 충족 | 비통과 16쌍이 B_OPS와 노드·유형까지 같음(차이 0), 1546수집 = 1521 + 25, skipped 0 |
+| 01f 정적·공개 | 충족 | `scan_private` 출력이 c0fda0d와 정렬 diff 0, `git grep google-personal`(gate, 시험 제외) 0줄, 보고서 절대 경로 0 |
+| 결함 주입 2건 | 실행·복구 | 선언 검사 제거 → 8노드 실패, `files` 제거 → 4노드 실패, 둘 다 되돌려 50 passed |
+
+### S1.1 worktree와 커밋
+
+- `<S1 worktree>` = 이 저장소의 새 worktree, 브랜치 `hejo-server-line-20261202`, 시작 `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`(배정 worktree는 쓰지 않음). 시작 때 `git status` 0건. 최종 HEAD = `393c5d091485b17ce2bc84e44ba3b00111debb74`, 종료 때 `git status` 0건. 푸시하지 않았다.
+- 커밋(묶음별, `git commit --only`):
+
+| 커밋 | 내용 |
+|---|---|
+| `50ae444` S1-1 | 설치 4파일 64a20c7 바이트 |
+| `3fc925d` S1-2 | GD 시험 7(64a20c7)·`test_google_legacy.py`(a609eb3)·`HEJO-GOOGLE-DISCONNECT.md`(73f31ef) |
+| `c7bc73d` S1-3 | 방 묶음 시험 4파일(64a20c7) |
+| `e5f5dc2` S1-4 | `owner_message` `files` 코드와 시험 3파일(a609eb3) |
+| `393c5d0` S1-5 | 해제 선언 집행·작업 손잡이 코드, 수락 시험 2파일 |
+
+- 제품 코드 변경은 `gate/adapter.py`(+5 −2), `gate/connection_manager.py`, `gate/connection_runtime.py`(+6)뿐이다(`git diff --stat c0fda0d HEAD -- gate` 6파일 +205 −14, 나머지는 시험 파일). `app/`·`docs/spec/current`·wire·history·local 스키마는 바꾸지 않았다(`git diff c0fda0d HEAD --stat -- app docs/spec` 0줄).
+- 커밋 하나씩 시험 통과 확인은 S1-4(첨부 6 passed)와 S1-5(수락 시험 포함 61 passed)에서 따로 했고, S1-1~3은 전체 회귀(HEAD)에서 한꺼번에 확인했다. S1-2 시점에는 해제 선언 코드가 없어 GD 시험 12쌍이 이미 B_OPS 12쌍과 같은 형태로 실패한다.
+
+### S1.2 이식 blob 대조(AC-01a·01b)
+
+`git rev-parse HEAD:<파일>` = `git rev-parse <판>:<파일>` 앞 7자리로 대조했고 모두 같았다.
+
+| 파일 | 판 | blob |
+|---|---|---|
+| `install/check_google_compat.py` | 64a20c7 | 8c1268d |
+| `install/google-connection-support.json` | 64a20c7 | d394893 |
+| `install/hejo-install` | 64a20c7 | 1f3fd34 |
+| `install/hejo-release` | 64a20c7 | 9e734a8 |
+| `tests/acceptance/test_google_release.py` | 64a20c7 | 293fe7f |
+| `tests/acceptance/test_google_deployment.py` | 64a20c7 | 9888535 |
+| `tests/acceptance/test_google_legacy_disconnect.py` | 64a20c7 | 52bbaef |
+| `tests/acceptance/test_google_legacy_disconnect_edges.py` | 64a20c7 | 57b8312 |
+| `tests/acceptance/test_google_legacy_disconnect_mutations.py` | 64a20c7 | 7add036 |
+| `tests/acceptance/test_google_bundle.py` | 64a20c7 | d27758c |
+| `tests/acceptance/test_google_bundle_absence.py` | 64a20c7 | c398b2b |
+| `tests/acceptance/test_google_legacy.py` | a609eb3 | 1e45a39 |
+| `tests/acceptance/room_bundle_harness.py` | 64a20c7 | 78c6d49 |
+| `tests/acceptance/test_room_bundle_transition.py` | 64a20c7 | 848f729 |
+| `tests/acceptance/test_room_bundle_preservation.py` | 64a20c7 | e3c588b |
+| `tests/acceptance/test_room_bundle_general_update.py` | 64a20c7 | a99d0b4 |
+| `tests/acceptance/HEJO-GOOGLE-DISCONNECT.md` | 73f31ef | 1315ea7 |
+| `gate/tests/test_owner_query_attachments.py` | a609eb3 | bd3ef88 |
+| `gate/tests/test_reference_photo_integration.py` | a609eb3 | 655458f |
+| `gate/tests/test_owner_query.py` | a609eb3 | f15a265 |
+
+수락 시험 2파일은 계획 담당 폴더 `s1-tests/`에서 복사한 뒤 SHA-256을 대조했다: `test_google_disconnect.py` = `4914874881968ac8be9aa153cdb1189672d13ae57d285d9eaa5b761fea1a2bab`, `test_conn_manage.py` = `19121509a930622acfd209c2aec5acfb3fec907416bf1b0669092f9bb3f0cd5c`(HEAD 파일에서 다시 계산해 같음). 이식·수락 시험 바이트는 고치지 않았다.
+
+### S1.3 구현 요약(AC-01c·01d)
+
+- 첨부(01c): `HejoAdapter.owner_message`가 `_meta`를 한 번 읽어 `files=[{path,mime,name}]` 복사본을 돌려준다. 권한·방 수신자·전달자 판정 줄은 그대로다(a609eb3과 같은 결과).
+- 해제 선언(01d 계약 1~3, `connection_manager.py`·`connection_runtime.py`):
+  1. `PUBLIC_KEYS`에 `disconnect_mode` 추가(문서 투영에 그대로 나감).
+  2. `kind=='team'`의 `account_disconnect`에서 대상 행이 `disconnect_mode`를 선언하면 `values.disconnect_mode`가 같은 문자열이 아닐 때 키트를 부르지 않고 `refused/UPDATE_REQUIRED`. 재인증 검사는 앞에 그대로 있고, 선언이 없는 행은 공개 동작 그대로(옵션을 넘기지 않음).
+  3. `TeamKit.run('account_disconnect', options={'disconnect_mode': m})`은 `m`이 `[a-z][a-z_]{0,31}`일 때만 `--disconnect-mode m`을 붙이고, 모양이 틀리면 CLI 실행 전에 `ConnectionFailure('invalid_action')`.
+- 작업 손잡이(계약 4~7): `verified_by=='employee_binding'` 행의 `account_connect`가 pending이면 문이 uuid 손잡이를 발급하고 `sessions[손잡이] = (기기, 프로필, 'employee-account', 질문, 연결 이름, 키트 작업 id, 만료)`로 보관한다. 응답의 `session_id`는 손잡이로 바뀌어 키트 작업 id는 응답·감사에 나가지 않는다. `oauth_poll`·`oauth_cancel`·`account_cancel`은 기기·프로필이 같을 때만 키트를 부르고, 취소는 손잡이를 먼저 지워 1회용이며 `action=account_cancel`과 `team:<이름>` 라벨만 감사에 남긴다. 만료(`clock() >= 발급 시각 + 900`)는 `{'status':'error','reason':'TIMEOUT'}` 뒤 폐기, 모르는 손잡이는 `UNKNOWN_JOB`. 같은 프로필·연결의 새 `account_connect`·`account_disconnect`는 이전 손잡이를 모두 지운다(선언 검사를 통과한 해제만). 시계는 `Connections(..., clock=time.monotonic)`로 주입한다.
+- 문 코드에 연결 이름 목록·`google-personal` 문자열이 없다(`git grep -n "google-personal" HEAD -- gate ':!gate/tests'` 0줄).
+- 판단 한 가지: 취소·조회 모두 만료를 먼저 보므로 만료된 손잡이로 취소해도 키트를 부르지 않고 TIMEOUT을 준다(계약 5의 "만료된 손잡이" 문구를 취소에도 적용).
+
+### S1.4 AC-RSL-01e 회귀(격리 실행기)
+
+- 실행기는 S0과 같은 방식이다(`<S1 산출물>`의 `run.sh`·`prep_clone.sh`·`s0_report.py`·`analyze.py`를 S0 판에서 복사, `drive.sh`와 `env.resolved`는 S1용으로 조정: 임시 폴더 `mktemp -d /tmp/hjs0.XXXXXX`(경로 16자), 참조 운영 클론 `cp -a` 사본, 시간 제약 목록 `timebound.txt` = S0과 같은 25노드, `HEJO_V1_PREDECESSOR_TAR`·`HEJO_V1_CANDIDATE_TAR`). 사전 확인(`full.gd-input-check.txt`)은 통과했다: 사본 HEAD `5fc52892…`, status는 `hermes/bin/hermes-room-request` 한 줄, 원본·사본 파일 목록 SHA 같음(`37612610…`), 실행 뒤 원본 SHA·status 불변, 보관 파일 SHA-256 앞 20자 `9a994e5df9974770b5ed`·`6b5de6410f5b4a18f36e` 일치.
+- 대상: `pytest gate/tests tests/acceptance`(시간 제약 25노드만 `--deselect`), 로그 `full.log`, 결과 JSONL `full.report.jsonl`, 종료 코드 `full.exit` = 1(실패 16건 때문).
+
+| 항목 | 값 |
+|---|---|
+| 수집(`--collect-only`, 단계 ①) | 1546 |
+| 결과 있는 노드 | 1521 (passed 1505 · failed 16) |
+| 시간 제약 제외 | 25(목록과 일치, 목록 밖 deselected 0) |
+| 완전성 등식 | 1521 + 25 = 1546 성립, collect-only 집합 = 실행기 collected ∪ deselected |
+| 결과 없음·수집 오류 | 0·0 |
+| error·xpassed·skipped·xfailed | 0·0·0·0 |
+| junit XML 대조 | 불일치 0, XML에만 있음 0 |
+
+- **기대 집합 대조**: S0 `ops-full.nonpass.tsv`(B_OPS 16쌍)와 이 실행의 `full.nonpass.tsv`를 정렬해 `diff` → 차이 0. 16쌍 = GD 12(`test_google_bundle` 7·`test_google_legacy` 1·`test_google_legacy_disconnect` 4) + E_PUB 4(`test_native_labels_outcome_and_repeat_are_idempotent`, `test_real_gateway_progress`, `test_at_hf_22`, `test_at_sm_10_11_12_actual_gateway_scheduler`). 그 밖의 모든 노드는 passed다.
+- **이식 시험 파일별 노드 수**(`full.results.tsv`):
+
+| 파일 | 노드 | passed | failed | skipped |
+|---|---|---|---|---|
+| `test_google_release.py` | 5 | 5 | 0 | 0 |
+| `test_google_deployment.py` | 74 | 74 | 0 | 0 |
+| `test_google_legacy.py` | 64 | 63 | 1 | 0 |
+| `test_google_legacy_disconnect.py` | 64 | 60 | 4 | 0 |
+| `test_google_legacy_disconnect_edges.py` | 12 | 12 | 0 | 0 |
+| `test_google_legacy_disconnect_mutations.py` | 9 | 9 | 0 | 0 |
+| `test_google_bundle.py` | 39 | 32 | 7 | 0 |
+| `test_google_bundle_absence.py` | 2 | 2 | 0 | 0 |
+| `test_google_disconnect.py`(수락, 새 판) | 21 | 21 | 0 | 0 |
+| `test_room_bundle_transition.py` | 19 | 19 | 0 | 0 |
+| `test_room_bundle_preservation.py` | 3 | 3 | 0 | 0 |
+| `test_room_bundle_general_update.py` | 5 | 5 | 0 | 0 |
+| `test_owner_query.py` | 3 | 3 | 0 | 0 |
+| `test_owner_query_attachments.py` | 2 | 2 | 0 | 0 |
+| `test_reference_photo_integration.py` | 1 | 1 | 0 | 0 |
+| `test_conn_manage.py`(수락, 새 판) | 23 | 23 | 0 | 0 |
+
+  방 묶음 시험은 3파일 합계 27노드(`room_bundle_harness.py`는 도우미라 수집 노드 없음)이고 모두 passed로 V-1 기록(27 통과)과 같다. 방 묶음·`test_reference_photo_integration.py` 모두 skipped가 아니다(입력 정상).
+- 회귀 근거 확인: `test_install.py::test_at_hf_28_uninstall_restores_both_profiles_including_comments`와 `test_at_hf_72_*` 전부(31노드) passed → 서버 uninstall 순서 유지가 공개 install 시험을 깨지 않는다.
+- `--durations=0`에서 2초 이상 걸린 목록 밖 노드 20건(`full.durations-2s.tsv`): 판정은 S0과 같다. 가짜 시계 시험(`test_room_request_v2`·`test_room_button_turns` 6건), `test_google_bundle` 파일 작업 7건·`test_room_bundle_*` 서브프로세스 작업 6건(모두 `sleep`·시간 비교 없음 `grep` 확인)과 `test_large_deletions_page_hub_and_offline_replay` 1건. 실제 시간을 기다리는 `sleep`(1초 이상)은 발견하지 못했다(S0.6과 같은 후보 판정, 계획 담당 확정 필요).
+
+### S1.5 결함 주입 2건(실행 뒤 되돌림)
+
+| 주입 | 대상 시험 | 결과 | 되돌림 |
+|---|---|---|---|
+| ① `connection_manager.py` 선언 검사(`UPDATE_REQUIRED` 반환 두 줄) 삭제 | `test_google_disconnect.py`+`test_conn_manage.py` | 8 failed 36 passed. 실패 노드 = `test_t18_old_or_invalid_client_cannot_delete` 8개(`values0~3`×2 연결)가 해제를 키트로 보냄 | 백업으로 복구, `git status` 0건 |
+| ② `adapter.py` `owner_message`의 `files` 제거 | `test_owner_query.py`·`..._attachments.py`·`test_reference_photo_integration.py` | 4 failed 2 passed. 실패 = `test_owner_message_reads_original_and_rejects_foreign_deleted_and_employee`, 첨부 시험 2, `test_owner_message_..cctv_reference` | 백업으로 복구 |
+
+복구 뒤 같은 5파일 재실행: 50 passed(`post.log`). 커밋에는 주입이 들어가지 않았다(`git status` 0건, HEAD = `393c5d0`).
+
+### S1.6 AC-RSL-01f 정적·공개 기준
+
+- `scan_private`(Hermes 런타임 venv의 Python): c0fda0d 공개 기준 worktree(출력 180줄)와 S1 HEAD(180줄)의 정렬 diff 0, 신규 발견 0(원본 `<S1 산출물>/scan-c0fda0d.txt`·`scan-s1.txt`).
+- `git grep -n "google-personal" HEAD -- gate ':!gate/tests'` 0줄. 이 보고서와 코드 주석에 사람 이름·계정·이메일·절대 경로는 없다(시험은 `example.invalid`·가짜 홈만 씀).
+- `install/google-connection-support.json`은 64a20c7 바이트 그대로이며 운영 저장소 커밋·파일 해시를 담는다(S0.7과 같은 사실). `scan_private` 신규 0이므로 막지 않았지만 공개 줄에 둘지는 S2·공개 후속에서 확인한다.
+
+### S1.7 계획 담당이 볼 것·남은 일
+
+1. 해제 선언은 앱이 `disconnect_mode`를 보내지 않는 한 Google 해제가 `UPDATE_REQUIRED`다(현 서버와 동일). 앱 지원은 공개 후속(인계서 10절).
+2. 취소를 만료 뒤에 부르면 키트를 부르지 않고 TIMEOUT을 주는 해석을 썼다(S1.3 마지막 항목). 다르게 정하면 `connection_manager.py`의 만료 검사 위치만 바꾸면 된다.
+3. `test_google_bundle.py`의 `access` 1줄, pr12 패치 4종과 a609eb3은 건드리지 않았다(S2 결정·설치 끝까지 보존).
+4. 푸시는 하지 않았다. 후보 브랜치 `hejo-server-line-20261202` HEAD `393c5d091485b17ce2bc84e44ba3b00111debb74`(c0fda0d 위 5커밋)는 S2 격리 설치 검증과 독립 검토의 입력이다.
