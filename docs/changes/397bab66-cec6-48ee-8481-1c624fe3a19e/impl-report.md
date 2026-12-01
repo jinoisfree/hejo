@@ -492,7 +492,7 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 
 - 표·요약에서 사람 이름·직원 id·계정·이메일·주소·절대 경로·토큰을 쓰지 않았다(분류 담당 6명의 표와 이 보고서를 절대 경로·이메일 형태 검사, 0건). 개인값이 보인 (다)·(라) 행은 없었다("개인값 포함" 0).
 - `install/google-connection-support.json`에는 비공개 운영 저장소의 커밋 해시와 파일 해시가 들어 있다(이름·계정·경로·토큰은 아님). 공개 줄에 둘 수 있는지는 이식 때 `scan_private`로 확인해야 한다(S1).
-- `scan_private`(Hermes 런타임 venv) 보고서 커밋 전후 발견 줄 집합 비교: 결과는 S0.8 끝의 "커밋 뒤 확인"에 적는다.
+- `scan_private`(Hermes 런타임 venv의 Python): 보고서 커밋 전(243줄)과 커밋 `8ebe0ac` 뒤(243줄)의 출력을 정렬해 `diff`한 결과 차이 0, 신규 발견 0(종료 코드는 기존 발견 때문에 전후 모두 1). 원본은 `<S0 산출물>/scan-before.txt`·`scan-after.txt`.
 
 ### S0.8 계획 담당 판단이 필요한 쟁점과 확인하지 못한 것
 
