@@ -1,4 +1,4 @@
-[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 3판(계획 검증 R1~R10 반영, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-ROOM-SERVER-LINE S0 / 서버 쪽 차이 목록과 시험 기준선] · 4판(계획 검증 R1~R13 반영, [plan-review.md](plan-review.md))
 
 0. 기준
    - 공개 기준: `github/main` = `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`
@@ -55,24 +55,35 @@
      - 제안 판은 64a20c7이다. 다르게 고르면 이유를 적는다.
    - **AC-RSL-00d 시험 기준선(정상·환경)**
      - 9절 실행 절차로 다음을 돌린다.
-       - 서버 기준(73f31ef)과 공개 기준(c0fda0d)의 `pytest gate/tests tests/acceptance`
+       - 서버 기준(73f31ef)과 공개 기준(c0fda0d)의 `pytest gate/tests tests/acceptance`(두 기준 모두 GD와 같은 방식으로 격리한 키트 입력을 `HEJO_TEAM_KIT_LIB`로 준다)
        - 서버 기준의 GD 시험 8개
      - 결과는 노드 ID별로 남긴다. 결과 분류: passed / failed / error / skipped / xfailed / xpassed / 수집 오류 / 미실행(시간 제약) / 결과 없음(수집됐는데 결과가 없음).
      - 완전성: 기준마다 `수집 노드 = 결과 있는 노드 + 시간 제약 제외 노드`여야 하고, "결과 없음"과 수집 오류는 0이어야 한다. 0이 아니면 원인을 적는다.
-     - 독립 기대값(노드 ID 집합. 비교 대상은 failed ∪ error ∪ xpassed 집합이며, 시간 제약으로 뺀 노드는 기대 집합에서도 같이 뺀다):
-       - E_GD(서버 기준 GD 8파일) = 참조 로그 `gd-tests-ref73f31ef5.log`의 FAILED 12건(`test_google_bundle` 7, `test_google_legacy` 1, `test_google_legacy_disconnect` 4).
-       - E_PUB(공개 기준 전체) = 상위 작업 `impl-report.md` 20절 U1 표가 이름까지 같다고 기록한 환경 실패 4건이다. 이 기준선은 U4에서도 같은 집합으로 유지됐다(`verdict.md` U4).
+     - 기대값은 (노드 ID, 결과 유형) 쌍의 집합으로 비교한다. 대상은 passed·skipped·xfailed가 아닌 모든 결과(failed, error, xpassed)이며, 시간 제약으로 뺀 노드는 기대 집합에서도 같이 뺀다.
+       - 결과 유형까지 같아야 한다. 기대 노드가 failed 대신 error(예: fixture 오류)나 passed로 나오면 차이다.
+       - 기대 밖의 error·xpassed는 노드마다 별도 차이로 센다.
+     - **확정 기대값**(같은 커밋·같은 범위의 기록이 있음):
+       - E_GD(서버 기준 73f31ef의 GD 8파일 단독 실행) = 참조 로그 `gd-tests-ref73f31ef5.log`의 (노드, failed) 12쌍(`test_google_bundle` 7, `test_google_legacy` 1, `test_google_legacy_disconnect` 4).
+         - 이 로그는 같은 커밋, 같은 8파일, 같은 키트 입력(5fc52892+CLI 클론)에서 나왔다(상위 작업 `impl-report.md` V-1 절).
+         - 그 밖의 노드는 모두 passed여야 한다. skipped·xfailed가 있으면 참조 로그와 노드별로 같아야 한다.
+       - E_PUB(공개 기준 c0fda0d 전체) = 상위 작업 `impl-report.md` 20절 U1 표가 이름까지 같다고 기록한 환경 실패 4건이다. 모두 결과 유형은 failed다. 이 기준선은 U4에서도 같은 집합으로 유지됐다(`verdict.md` U4).
          - `gate/tests/test_delivery_parity.py::test_native_labels_outcome_and_repeat_are_idempotent`
          - `gate/tests/test_gateway_progress.py::test_real_gateway_progress`
          - `tests/acceptance/test_gate_delivery.py::test_at_hf_22`
          - `tests/acceptance/test_slack_move_gate.py::test_at_sm_10_11_12_actual_gateway_scheduler`
-       - E_OPS(서버 기준 전체) = E_GD ∪ (E_PUB 가운데 73f31ef에도 있는 노드)다. 네 함수는 73f31ef에도 있다(계획 담당 `git show` 확인).
-     - 수락: 기준마다 다음이 모두 성립해야 한다.
-       - ① 실측 집합 = 기대 집합(정확히 같음)
-       - ② 완전성 등식 성립
-       - ③ 수집 오류 0, 결과 없음 0
-       - ④ `.exit` 기록 있음
-     - 설명은 수락을 대신하지 않는다. 기대 집합과 다르면(새 실패·오류, 또는 기대 실패가 통과) S0은 결과를 수락으로 보고하지 않는다. 차이 노드와 원인 조사(키트 입력 사전 확인 결과, 환경)를 적고 멈춰서 보고한다. 기대 집합을 바꿀지는 계획 담당이 판정 기록으로 정한다.
+       - 수락: E_GD·E_PUB 기준마다 다음이 모두 성립해야 한다.
+         - ① 실측 (노드, 유형) 집합 = 기대 집합(정확히 같음)
+         - ② 완전성 등식 성립
+         - ③ 수집 오류 0, 결과 없음 0
+         - ④ `.exit` 기록 있음
+       - 설명은 수락을 대신하지 않는다. 다르면 S0은 결과를 수락으로 보고하지 않는다. 차이 쌍과 원인 조사(키트 입력 사전 확인 결과, 환경)를 적고 멈춰서 보고한다.
+     - **가설 기대값**(서버 기준 전체 실행은 같은 커밋·범위의 이전 기록이 없다):
+       - H_OPS(서버 기준 73f31ef 전체) = E_GD ∪ {E_PUB의 네 노드, failed}. 네 함수는 73f31ef에도 있다(계획 담당 `git show` 확인).
+       - 이 첫 측정은 S0이 수락·반려하지 않는다. S0은 다음을 보고서에 적는다.
+         - 격리 확인(입력 사전 확인, 원본 무변경)
+         - 완전성 ②~④
+         - H_OPS와 실측의 (노드, 유형) 차이 전부와 노드별 원인 조사: GD 단독 실행 결과와의 차이 여부, 환경(yaml·소켓 경로 등), 서버 전용 코드
+       - 계획 담당이 S0 판정에서 이 측정을 검토해, 서버 기준선 B_OPS(S1·S2 비교 기준)를 판정 기록으로 확정한다. 격리·완전성(②~④)이 깨졌으면 B_OPS를 확정하지 않고 해당 실행만 다시 시킨다.
      - 반려 조건: 위 ①~④ 중 하나라도 확인할 수 없음, 실행 명령을 재현할 수 없음.
    - **AC-RSL-00e 시간 제약 목록(경계)**
      - 두 기준에서 실제 시간을 기다리는 시험을 정적으로 찾아 목록으로 만든다. 목록은 실행 전에 확정한다. 판정 기준은 아래 중 하나다.
@@ -111,7 +122,7 @@
      - ⓐ 2절 독립 기대값 명령을 다시 실행해 파일 집합이 같은지 본다.
      - ⓑ (가) 행 무작위 5개, (나)·(다)·(라) 전부의 근거 위치를 열어 확인한다.
      - ⓒ junit XML에서 노드 수를 셈해 완전성 등식을 맞춰 본다.
-     - ⓓ 세 기준(E_GD, E_PUB, E_OPS)마다 실측 failed ∪ error ∪ xpassed 노드 집합과 기대 집합을 `diff`하고, `gd-input-check.txt`를 확인한다.
+     - ⓓ E_GD·E_PUB는 실측 (노드, 결과 유형) 쌍 집합과 기대 집합을 `diff`한다(차이 0이어야 수락). H_OPS는 차이 목록과 원인 조사를 검토해 B_OPS를 확정하거나 재실행을 지시한다. `gd-input-check.txt`도 확인한다.
      - ⓔ 시간 제약 목록에서 3개를 골라 근거 줄을 확인하고, `--durations` 결과에서 미분류 노드를 확인한다.
      - ⓕ `scan_private` 신규 0인지 본다.
    - 하나라도 맞지 않으면 S0을 반려하고 해당 AC만 다시 한다.
@@ -120,6 +131,7 @@
    - **worktree**: `AGENTS.local.md`의 S0 항목대로 새로 만든다. `git worktree add --detach <서버 기준 worktree> 73f31ef5…`, `git worktree add --detach <공개 기준 worktree> c0fda0d4…`. 기존 worktree는 쓰지 않는다. 시작할 때 HEAD와 `git status` 0건을 기록한다.
    - **실행기**: 새 스크립트를 각 worktree의 `<S0 산출물>/run.sh`에 만든다. 참조 실행기(`run-gd.sh`)는 재사용하거나 source하지 않는다. 실행기는 다음을 지킨다.
      - 임시 폴더(`HERMES_HOME`, `TMPDIR`, pytest `--basetemp`)는 실행마다 `mktemp -d`로 새로 만들고, 자기가 만든 폴더만 지운다. 고정 경로를 지우지 않는다.
+     - 시험이 임시 폴더 아래에 Unix 소켓을 만들기 때문에 경로 길이 한도(AF_UNIX)에 걸릴 수 있다. 상위 작업 `impl-report.md` 환경 절에 기본 경로에서 문 시험이 시작되지 않은 기록이 있다. 그래서 `--basetemp`와 `TMPDIR`는 `<짧은 임시 루트>` 바로 아래에 짧은 이름 템플릿으로 `mktemp -d` 해서 만든다. 실제 루트와 템플릿은 `AGENTS.local.md`에 있다. 실행마다 고유하게 만드는 것은 그대로 지킨다. 실제 사용한 경로 길이를 `env.resolved`에 기록한다.
      - Hermes 시험 venv의 Python과 `PYTHONPATH`는 런타임 설치 폴더에서 찾은 값을 쓴다(참고 위치는 `AGENTS.local.md`). 실제로 쓴 값은 산출물의 `env.resolved`에만 남긴다(추적하지 않는 파일).
      - **GD 시험 입력의 격리 단위는 참조 운영 저장소 클론 전체다.** 키트 `lib`만 복사하지 않는다. 이유는 두 가지다.
        - 서버 기준 `tests/acceptance/test_google_legacy.py`는 `HEJO_TEAM_KIT_LIB`의 `parents[3]`(클론 루트)에서 지원 선언의 `legacy.team.commit`을 `git archive`한다.
