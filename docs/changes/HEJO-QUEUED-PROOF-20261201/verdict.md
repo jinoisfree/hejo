@@ -94,3 +94,23 @@
 - 계획 담당이 확인한 것: `origin/main`에만 있는 다른 작업의 변경 중 서버에 설치되지 않은 파일이 27개다(`hermes_reply/plugin.py`·`button_policy.py`·`delivery.py`·`project_*`·`approval.py`·`owner_context.py`·시험·스킬 문서 등, 목록은 운영 저장소 `ops-targets.md`). 운영 저장소 `./sync --commit`은 서버 파일을 미러로 모은 뒤 main을 푸시하고, 원격과 갈라져 있으면 푸시하지 않고 멈춘다(`sync` 210~224행).
 - 되돌림 방지 조치: 합친 커밋은 운영 저장소 worktree의 새 브랜치에서만 만들고, 푸시 승인으로 `origin/main`에만 올린다. **운영 저장소 로컬 main 체크아웃은 옮기지 않는다.** 이렇게 하면 새벽 자동 기록은 지금처럼 갈라진 상태로 남아 푸시하지 않고 멈춘다. 서버에 없는 27개 파일을 서버 상태로 되돌리는 커밋이 원격에 올라가지 않는다. 로컬 main과 서버 설치를 맞추는 일은 그 변경을 낸 작업이 설치할 때 한다(`ops-targets.md`에 기록).
 - 구현 담당 지시: `origin/main`을 합치는 merge 커밋 → 충돌 정리(두 쪽 의도 모두 유지) → 전체 시험(합친 결과의 실패 노드 ⊆ `origin/main` 단독의 실패 노드) → 계획 담당 재검증 → 푸시 승인.
+
+---
+
+## 검증 판정: HEJO-QUEUED-PROOF-20261201 / 원격 통합 (4회차)
+
+1. **판정: 부분 완료.** 통합 자체는 맞게 됐다. 다만 원격에서 들어온 새 소비처 하나가 AC-07 계약을 어긴다(V-3).
+2. **검증 조건:** 교차 모델. 검토 대상은 운영 worktree 브랜치 `hermes-hejo-jino-queued-proof-merge-20261201`의 `1c17f6d40226c783779d2b16b9b97fca62e39eae`다(병합 `bc8337fc` = 부모 `6774aa42`·`90e7c178`, 후속 `f8a48a08`·`1c17f6d4`).
+3. **설계 적합성:** 통합본 `hermes_reply/plugin.py`에 이번 등록부(517행)와 원격 버튼 정책(`prepare` 397행 `hejo_guard`, `clicked` 494행 `defer_decision`)이 함께 있다. 학습 검토 판정 호출 4곳도 유지된다. 그러나 원격에서 새로 들어온 `project_referral.hejo_propose`가 사장 확인(`current_owner_message_in_session`) 뒤 `current_hejo_turn()`을 다시 부른다. 계획 검증 QP-01로 막은 "확인 뒤 재조회" 방식이 통합으로 다시 들어온 것이다.
+4. **직접 확인한 것:**
+   - 작업 트리가 깨끗하다. `origin/main` = `90e7c178`(ls-remote). `90e7c178`과 `6774aa42`가 모두 `1c17f6d4`의 조상이므로 origin 위 fast-forward로 올라간다.
+   - 운영 로컬 main은 `6774aa42` 그대로다(지시대로).
+   - `f8a48a08`은 `test_project_hejo_referral.py`의 `_HEJO_TURN` 고정값을 등록부 고정값으로 바꾼 것뿐이다(diff를 직접 확인). 저장소에 `_HEJO_TURN` 참조는 0개다.
+   - `QP_HEJO_SOURCE=guide-buttons-public`(원격 시험이 요구하는 문 소스)로 수락 시험과 관련 9개 시험 파일(queued_proof·owner_provenance_hejo·project_hejo_referral·reply_hejo·guide_buttons_policy·hejo_session_proof·review55_hejo·report_review·hejo_work_wait)을 돌렸다. 종료 0, 218 통과.
+     - hejo 저장소 문 소스로는 `test_project_hejo_referral.py`의 수집이 실패한다(원격 시험의 요구 사항).
+   - `suite-comparison.log`: origin 단독과 통합본의 실패 노드가 같은 29개이고 통과 수는 +53이다. 이 29개는 원격 쪽에 이미 있던 실패다(기준 `666c1c62`에서는 2개).
+   - `grep current_hejo_turn lib`: `hermes_owner_chat.py`·`plugin.py`(정의) 말고 `project_referral.py` 328·330행이 있다.
+5. **지적:**
+   - V-3(차단, 구현 — 통합 중 계약 위반): `lib/hermes_team_services/project_referral.py` `hejo_propose`(328~334행)가 `current_owner_message_in_session` 뒤 `live = current_hejo_turn()`으로 묶음을 다시 찾는다. 이는 AC-07과 AT-QP-07b(확인 뒤 재조회 금지, `current_hejo_turn`은 `hermes_owner_chat` 안에서만 호출)를 어긴다. 등록부 방식에서는 그 사이 축출·같은 열쇠 교체가 일어나면 확인한 글과 다른 묶음으로 인계가 나갈 수 있다. 수정: `current_owner_turn_in_session`의 결과 `((gate, event, loop, msg), row_id)`를 그대로 쓴다. 기존 `project_continuation`·답글·첨부 거부 조건과 오류 문구는 유지한다.
+   - 기술 부채(기록만): `origin/main` 단독에 이미 있는 실패 29개는 원격 변경을 낸 작업의 몫이다. 이번 통합이 새로 만든 실패는 0개다.
+6. **완료까지 남은 조건:** V-3 수정·재검증 → 푸시 승인(운영 저장소 origin main ← 통합 브랜치 최종 커밋) → 사장 관측 AT-QP-21·21b → 완료 판정·현재 명세 반영·0700 백업 정리.

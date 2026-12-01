@@ -53,3 +53,14 @@
 - 운영 main에서 `./sync`, `./airport-check`, 지정된 12경로의 `git commit --only`가 모두 종료 0이다. 운영 커밋은 `6774aa4255b84edd88443557771ce30222c72735`이다. 실행 원본·미러·커밋의 후보 파일 11개 SHA-256이 일치하며 운영 main과 후보 worktree 작업 트리는 깨끗하다.
 - 증거는 후보 worktree `.build/queued-proof/task02/`의 `idle.log`, `deploy.log`, `candidate-store.log`, `candidate-restart-command.log`, `at-qp-20-store.log`, `at-qp-20-import.log`, `gateway-warning-comparison.log`, `sync.log`, `airport-main.log`, `main-commit.log`에 있다.
 - `git ls-remote origin refs/heads/main` 종료 0, 원격은 `90e7c1786426681fdead559005894c165ae8853f`다. `git merge-base --is-ancestor` 종료 1로 운영 커밋의 원격 포함을 확인하지 못했다. 분기 수는 로컬 전용 4, 원격 전용 10이다(`remote-read.log`). 푸시는 미실행이다. AT-QP-21·21b 사장 관측과 최종 판정이 남았다.
+
+## V-2 원격 통합
+
+운영 worktree의 `hermes-hejo-jino-queued-proof-merge-20261201`에서 운영 main `6774aa4255b84edd88443557771ce30222c72735`와 읽기로 받은 `origin/main` `90e7c1786426681fdead559005894c165ae8853f`를 합쳤다.
+
+- 병합 커밋 `bc8337fc144ead47d13561c67fff524ba35fe192`. Git이 두 겹친 파일을 자동 병합했다. 글 ID 등록부·수신 등록·옛 훅 제거와 원격의 발행 버튼 정책·의견 보류 처리를 모두 유지했다. 원본 확인 시험의 등록부 고정값과 원격의 요청 접수 안내 시험이 함께 남아 있다.
+- 첫 전체 비교에서 통합본의 원격 인계 시험 7개가 삭제된 `_HEJO_TURN` 고정값을 참조해 실패했다. `test_project_hejo_referral.py`의 같은 입력을 등록부에 넣고 복원하도록 바꾼 커밋은 `f8a48a089e9bbb36cb58f5d8ee057fd1ddaad5fd`다. 제품 코드는 추가 변경하지 않았고 기존 assert 42개도 그대로다. 집중 시험은 수락 53개와 원격 인계 7개를 합쳐 60개 통과다.
+- 전체 비교 최초 실행은 기본 hejo 체크아웃에서 원격 시험이 요구하는 이력 fixture를 찾지 못해 두 번 모두 수집 단계 종료 2였다. 비교에는 두 변경본 모두 해당 fixture를 보유한 hejo `guide-buttons-public` 커밋 `851d87f3253e9faddef2cd349cfc2dc315e6188d`를 `QP_HEJO_SOURCE`로 썼다. 임시 `HERMES_HOME`과 기존 시험 한 건 deselect 조건은 유지했다. 원격 단독 종료 1, 5,744개 통과·29개 실패. 고정값 수정 뒤 통합본 종료 1, 5,797개 통과·같은 29개 실패. 비교 종료 0, 새 실패 0, 통과 +53. 최종 코드의 `./airport-check --snapshot "$PWD"` 종료 0.
+- 최종 통합 후보는 `1c17f6d40226c783779d2b16b9b97fca62e39eae`다. 마지막 커밋은 `ops-targets.md` 한 파일만 담는다. 실행 원본과 SHA-256이 다른 기존 파일 27개와 서버에 없는 원격 신규 파일 6개를 나눠 기록했다. 운영 로컬 main을 통합본으로 옮기면 자동 수집에서 미설치 원격 변경이 되돌아갈 수 있어 그대로 뒀다. 각 변경의 설치 작업에서 해당 실행 원본과 운영 로컬 main을 맞춘다.
+- 최종 후보는 운영 main과 읽기로 확인한 원격 tip을 모두 포함한다. 서버의 배포 파일 11개 해시는 적용 때와 일치하고 운영 로컬 main은 `6774aa42`다. 이 단계의 증거는 수준 2다. 기존 서버 적용 증거 수준 3은 유지한다. 원격 쓰기와 서버 변경은 미실행이다.
+- 증거 폴더는 통합 worktree의 `.build/queued-proof/merge/`다. `merge.log`, `parents.log`, `auto-merge-lineage.log`, `remote-installation.tsv`, `referral-fixture-check.log`, `assertions.log`, `origin-suite.log`, `merged-suite.log`, `suite-comparison.log`, `airport-final.log`, `live-preserved.log`, `remote-final.log`, `ops-doc-commit.log`를 보존했다.
