@@ -118,6 +118,12 @@ resolver로 넘기며 만료되면 `button_expired`다. 답장 버튼 메타가 
 해당 효과·승인 필드는 null이다. stdin과 stdout에는 기존 v1 메시지만 흐른다. 소켓 교환을 끝내지
 못한 자식의 stdout은 채택하지 않는다.
 
+새 요청은 먼저 `version`으로 판을 협상한다. v2 CLI는 [CLI v2 규격](../schemas/hejo-room-request-v2.json)을 쓰며
+v1에 에이전트 제안, 회수(`revoke_referrals`), 승인된 초안 바이트(`dispatch.change`), 시작 승인 시각
+(`start_approved_at`)을 더한다. v1 CLI와는 v1로만 동작한다. 흐름과 어댑터 공개 메서드
+(`propose_room_request`, `current_delivery`, `wake_room_request`, `deliver_start`, `room_turn_finished`)는
+[방 작업실 명세](../docs/spec/current/hejo-room-workspace.md)가 원본이다.
+
 각 효과 전 읽기 전용 판 확인을 통과해야 집행을 요청한다. CLI 누락, 미지원 판 또는 권위 조회 실패 시
 대기 중인 효과를 보류한다. 집행 이후 응답이 불명확하면 같은 키의 결과만 조회한다.
 재시작한 문은 최신 기록의 미결 효과 키로 새 조회 채널을 연다. 결과 불명 상태의 기록은
