@@ -9,7 +9,9 @@
 - base_commit: 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`(hejo 0.2.16). 개발 `main`과 이력이 다르므로 개발 `main`에서 시작하지 않는다.
 - 기준판 Hermes: `~/.hermes/hermes-agent` 커밋 `ebb026eef8`. 후보판 Hermes: 같은 저장소의 태그 `v0.23.6`(`a6d60eda2aa6`).
 - 문서: spec·design 3판(2026-12-03, 1회차 판정 [verdict.md](verdict.md) V-1에 대한 사용자 결정 반영), 승인 상태: 사용자 방향 승인(추천안 선택), 3판 계획 검증 대기.
-- 이미 끝난 것: TASK-01 구현 커밋 `8eaed11`(worktree 브랜치 `hejo-hermes-follow-public-20261202`). 다음 구현은 이 커밋 위에서 이어 간다. 운영 모드: 연합개발(교차 모델).
+- 3.2판(2026-12-03): 2회차 판정 [verdict.md](verdict.md) V-4(설치 문장 수정)·V-5(사용자 결정: 프로젝트 이어 보내기 분리, F7) 반영.
+- 이미 끝난 것: TASK-01·01b·02·03 구현 커밋 `4a8b30c`(2회차 검증으로 동작 확인). 다음 구현은 이 커밋 위에서 TASK-03b → 03c → AT-HHF-21 → 04 → 05.
+- (이전 기록) TASK-01 구현 커밋 `8eaed11`(worktree 브랜치 `hejo-hermes-follow-public-20261202`). 다음 구현은 이 커밋 위에서 이어 간다. 운영 모드: 연합개발(교차 모델).
 
 ## 1. 공식 문서
 
