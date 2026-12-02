@@ -116,3 +116,23 @@
    - 해당 페이지는 매주 보고가 붙어 하위 블록이 늘어나므로 append가 점점 더 확실히 실패한다.
 3. **부수 관측:** 작업 시작 전 노션 호출이 `team_work` 가드로 거부될 때 `notion_budget_closed_early http=0`이 남는다(정상 거부 뒤 정리 순서). 오해를 부르는 소음이지만 해롭지 않다. 노션 고침 때 함께 정리한다.
 4. **결론:** HEJO-CLICK-PROOF의 원래 결함(버튼 사장 확인)은 해결됐다. 노션 append 실패는 원인이 확정됐고, 고침은 사용자 결정 뒤 진행한다(안전 검증 동작이 바뀌기 때문).
+
+---
+
+## 검증 판정: HEJO-CLICK-PROOF-20261202 / TASK-06 노션 append 고침 후보 (7회차)
+
+1. **판정: 부분 완료.** TASK-06은 완료 조건(증거 수준 2)을 충족한다. 남은 것은 TASK-07 서버 적용(수준 3), 사장 재시도 AT-CP-55(수준 4), 현재 명세 반영, 푸시 정리다.
+2. **검증 조건:** 교차 모델. 검토 대상은 운영 worktree 브랜치 `hermes-hejo-jino-notion-append-20261203`의 `c25bd22b15a855bb6471dcc398713726ac7392ac`(부모 `e01c9c60`, 2파일: `notion/api.py` +23/-3, 새 시험 145줄)다. 작업 트리는 깨끗하다.
+3. **설계 적합성(4.2):**
+   - `prepare`의 세기 대상에서 append를 뺐다. 실행 뒤 검증은 append 갈래를 따로 두어 `attachment_count`를 부르지 않는다. 필드는 AC-18대로 채운다(before/after null, expected = `image_count`, matches = 새 블록 미디어 수 비교, loss false + 근거 주석).
+   - 새 블록 미디어 수는 삽입 증명이 확인한 id로 고른 블록(`children_diff`면 증명용 스냅샷, 아니면 PATCH 응답 앞부분)에서만 센다. 증명 실패·id 중복·기존 id와 겹침이면 null이다.
+   - update·edit·trash는 그대로이고 `attachments_expected_increase=0`이다(update·edit에서 원래 값도 0).
+   - `_append_media_count` 내부 키는 유일한 호출처(`change` 1916행)에서 바로 꺼내므로 결과에 새지 않는다.
+4. **직접 확인한 것:**
+   - `git diff e01c9c60 c25bd22b -- notion/api.py`를 읽었다. `observed`·`before`가 같은 범위에서 정의되는 것도 확인했다(1827·1838행 근처).
+   - `run-tests.sh -q test_notion_append_budget.py test_notion_append_proof.py test_notion_budget_diagnostic.py`: 종료 0, 44 통과.
+   - `suite-comparison.log`: 후보 실패 0, 신규 실패 0.
+   - 보고: 기준에서 35·200은 HTTP 100회로 거부됐고(`cause.log`), 후보에서는 1·35·200 모두 HTTP 47회로 같다.
+   - TASK-07 사전 조건: 실행 원본 sha256 앞 16자리 `e1dd50690cb413e2` = `e01c9c60` 파일.
+5. **지적:** 없음.
+6. **남은 조건:** TASK-07 → AT-CP-55 사장 재시도 → 현재 명세 반영 → 푸시 정리 → 백업 3개 삭제.
