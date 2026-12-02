@@ -88,7 +88,7 @@ def test_cli_absent_to_absent_update_is_judged_by_general_verification(world):
     assert_preserved(before, walk(home), 'general update without CLI')
 
 
-def test_cli_present_to_present_update_then_pinned_reverse_is_refused(world):
+def test_cli_present_to_present_update_then_pinned_reverse_is_still_available(world):
     policy, home = world['policy'], world['home']
     promote(world)
     installed = identity(policy, home)
@@ -103,9 +103,14 @@ def test_cli_present_to_present_update_then_pinned_reverse_is_refused(world):
     assert (home / 'plugin-store/team-kit/general-update.txt').is_file()
     assert (home / ROOM_CLI).is_file()
     assert_preserved(before, walk(home), 'general update with CLI')
-    # The home is no longer the pinned candidate, so the pinned reverse is no longer available.
-    after_update = walk(home)
-    refused(world, world['predecessor'], after_update)
+    # Only the kit folder moved; the six members are still the pinned candidate, so the pinned
+    # reverse stays available (an ordinary kit update must not strand the rollback).
+    result = policy.verify_bundle_transition(home, world['predecessor'])
+    assert result['before']['files'] == policy.TRANSITION_CANDIDATE['files']
+    assert result['after']['files'] == policy.TRANSITION_PREDECESSOR['files']
+    back = run_entry(world['released'], home, world['predecessor'], 'rollback', world['env'])
+    assert back.returncode == 0, back.stdout + back.stderr
+    assert not (home / ROOM_CLI).exists()
 
 
 def test_self_declared_cli_addition_is_refused(world):
@@ -118,12 +123,12 @@ def test_self_declared_cli_addition_is_refused(world):
     refused(world, source, walk(home))
 
 
-def test_cli_removal_from_a_state_that_is_not_the_pinned_candidate_is_refused(world):
+def test_cli_removal_to_a_source_whose_members_are_not_the_pinned_predecessor_is_refused(world):
     policy, home = world['policy'], world['home']
     promote(world)
     installed = identity(policy, home)
     source = copy_tree(world['predecessor'], world['tmp'] / 'drops-cli')
-    (source / 'plugin-store/team-kit/general-update.txt').write_text('not the pinned predecessor\n')
+    with (source / 'bin/hermes-skill-assemble').open('a') as stream: stream.write('\n# not the pinned member\n')
     seal(policy, source, installed)
     policy.verify_bundle(source)
     refused(world, source, walk(home))

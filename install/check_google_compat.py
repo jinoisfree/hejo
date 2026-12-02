@@ -249,11 +249,12 @@ def verify_bundle(root, declaration=None):
 
 # The only approved facility-bundle transitions. The two states are pinned here,
 # in the one policy file, so neither a candidate declaration nor a candidate
-# deployer can authorize itself. The predecessor kit still carries an older
-# embedded declaration that no longer matches its own bytes; that exact file is
-# tolerated only as the source of a transition from/to this predecessor.
+# deployer can authorize itself. Only the six bundle members are pinned (bytes
+# and modes, absent included). The team-kit folder around them is not: going
+# forward it must carry its own matching declaration, going back its declaration
+# is only checked for shape, and the observed folder identity is what the deployer
+# is held to.
 TRANSITION_PREDECESSOR = {
-    'kit_sha256': '028a2ac04978f6e5085d6fb2b439ef1235acd34bd2c85afd407844546e41526e',
     'files': {
         'bin/hermes-plugin-store': {'sha256': 'cfe5f17df8e47b67a7452f379845004b744fb7e7776e5418fc38aa8fe95a85c1', 'mode': 0o755},
         'bin/hermes-skill-assemble': {'sha256': '56a50400fe533f80dbe8d56b67694285412da6e246d2a1402351302f2164335b', 'mode': 0o755},
@@ -264,7 +265,6 @@ TRANSITION_PREDECESSOR = {
     },
 }
 TRANSITION_CANDIDATE = {
-    'kit_sha256': 'aa605348321444da5f38af13718c527ebb7e940ba3ce4229cb52bdea2589cfa3',
     'files': {
         'bin/hermes-plugin-store': {'sha256': 'cfe5f17df8e47b67a7452f379845004b744fb7e7776e5418fc38aa8fe95a85c1', 'mode': 0o755},
         'bin/hermes-skill-assemble': {'sha256': '56a50400fe533f80dbe8d56b67694285412da6e246d2a1402351302f2164335b', 'mode': 0o755},
@@ -274,51 +274,59 @@ TRANSITION_CANDIDATE = {
         'bin/hermes-room-request': {'sha256': 'b4118abc5673c2ca1dc8dae80452403f7864b0d3c4801ec195eebdb4bdb8fe25', 'mode': 0o755},
     },
 }
-PREDECESSOR_EMBEDDED_DECLARATION_SHA256 = '5efd7fa4ec9794e6ba7a80e9d719a7fc2fa2e9ae15648f82c4c98b9375273148'
 TRANSITIONS = ((TRANSITION_PREDECESSOR, TRANSITION_CANDIDATE), (TRANSITION_CANDIDATE, TRANSITION_PREDECESSOR))
 
 
-def _copy_identity(row):
-    return {'kit_sha256': row['kit_sha256'],
+def _observed_identity(root, row):
+    """The root's observed kit identity with the pinned six members of this state."""
+    return {'kit_sha256': kit_identity(Path(root) / 'plugin-store/team-kit'),
             'files': {name: (None if item is None else dict(item)) for name, item in row['files'].items()}}
 
 
-def _matches(root, identity):
+def _members_match(root, row):
+    """The six bundle members are exactly the pinned state (absence included). The kit folder is not looked at."""
+    root = Path(root).absolute()
+    if root.resolve() != root:
+        raise CompatibilityError('UNSAFE_BUNDLE_ROOT')
     try:
-        verify_bundle(root, identity)
+        for name, expected in row['files'].items():
+            path = root / name
+            if expected is None:
+                if path.exists() or path.is_symlink():
+                    return False
+            elif path.is_symlink() or not path.is_file() or file_identity(path) != expected:
+                return False
     except (CompatibilityError, OSError):
         return False
     return True
 
 
-def transition_versions(source, identity):
+def transition_versions(source, row):
     """Account versions the transition target supports, read from its own declaration.
 
-    The pinned predecessor's stale embedded declaration is accepted only
-    byte-for-byte, only as the source of an approved transition. Any other
-    declaration must pass the ordinary full validation; a candidate declaration
-    must also say exactly what this policy pins, but is never what authorizes.
+    Forward (the target is the candidate state) the source must pass the ordinary full
+    verification, sealed by its own declaration, and that declaration must list exactly
+    the pinned members; its recorded predecessor is not consulted. Back (the target is
+    the predecessor state) the declaration is only read after a shape check: schema,
+    component, disconnect mode and a non-empty list of positive integer versions.
     """
-    kit = Path(source) / 'plugin-store/team-kit'
-    raw = regular_bytes(kit / 'google-connection-support.json')
-    if identity is TRANSITION_PREDECESSOR:
-        if hashlib.sha256(raw).hexdigest() != PREDECESSOR_EMBEDDED_DECLARATION_SHA256:
+    root = Path(source).absolute()
+    kit = root / 'plugin-store/team-kit'
+    if row is TRANSITION_CANDIDATE:
+        declaration = verify_bundle(root)
+        if complete_files(declaration) != row['files']:
             raise CompatibilityError('GOOGLE_BUNDLE_DECLARATION_MISMATCH')
-        value = json_value(raw)
-        if (not isinstance(value, dict) or value.get('schema') != 'google-connection-support/1'
-                or value.get('component') != 'team-kit' or value.get('disconnect_mode') != 'forget_account'
-                or not isinstance(value.get('versions'), list) or not value['versions']
-                or any(type(version) is not int or version < 1 for version in value['versions'])):
-            raise CompatibilityError('INVALID_GOOGLE_SUPPORT')
-        return value['versions']
-    versions = validate_build(kit, 'team-kit')
-    declaration = bundle_declaration(kit)
-    if (declaration is None or declaration['kit_sha256'] != identity['kit_sha256']
-            or complete_files(declaration) != identity['files']
-            or declaration['predecessor']['kit_sha256'] != TRANSITION_PREDECESSOR['kit_sha256']
-            or complete_files(declaration['predecessor']) != TRANSITION_PREDECESSOR['files']):
-        raise CompatibilityError('GOOGLE_BUNDLE_DECLARATION_MISMATCH')
-    return versions
+        return validate_build(kit, 'team-kit')
+    path = kit / 'google-connection-support.json'
+    if not path.is_file() or path.is_symlink():
+        raise CompatibilityError('INVALID_GOOGLE_SUPPORT')
+    value = json_value(regular_bytes(path))
+    if (not isinstance(value, dict) or value.get('schema') != 'google-connection-support/1'
+            or value.get('component') != 'team-kit' or value.get('disconnect_mode') != 'forget_account'
+            or not isinstance(value.get('versions'), list) or not value['versions']
+            or any(type(version) is not int or version < 1 for version in value['versions'])):
+        raise CompatibilityError('INVALID_GOOGLE_SUPPORT')
+    return value['versions']
 
 
 def _normalized(row):
@@ -360,12 +368,12 @@ def _transition(home, source):
     if home == source or home.is_relative_to(source) or source.is_relative_to(home):
         raise CompatibilityError('BUNDLE_SOURCE_REQUIRED')
     for before, after in TRANSITIONS:
-        if _matches(home, before) and _matches(source, after):
+        if _members_match(home, before) and _members_match(source, after):
             versions = transition_versions(source, after)
             version = transition_version(home)
             if version is not None and version not in versions:
                 raise CompatibilityError('UNSUPPORTED_GOOGLE_VERSION')
-            return {'before': _copy_identity(before), 'after': _copy_identity(after)}, 'pinned'
+            return {'before': _observed_identity(home, before), 'after': _observed_identity(source, after)}, 'pinned'
     # Adding or removing the room CLI is only ever the pinned transition above.
     if _has_room_cli(home) != _has_room_cli(source):
         raise CompatibilityError('GOOGLE_BUNDLE_TRANSITION_UNAPPROVED')
@@ -928,7 +936,8 @@ def deploy_verified_bundle(home, source, action):
                   'after': _stage_bundle(source, after, work / 'after')}
         if verify_bundle_transition(home, staged['after']) != identities:
             raise CompatibilityError('GOOGLE_BUNDLE_TRANSITION_CHANGED')
-        runner = 'after' if after['kit_sha256'] == TRANSITION_CANDIDATE['kit_sha256'] else 'before'
+        # The deployer of the candidate state runs: the source going forward, the installed copy going back.
+        runner = 'after' if after['files'] == TRANSITION_CANDIDATE['files'] else 'before'
         deployer = staged[runner] / 'bin/hermes-team-kit-deploy'
         print('BUNDLE_DEPLOYER_START ' + runner + ' ' + str(deployer), flush=True)
         # The deployer imports Hermes modules, so the operator's module path is kept;

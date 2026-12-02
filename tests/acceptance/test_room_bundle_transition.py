@@ -1,4 +1,8 @@
-"""V-1: official bundle transition verifier and the trusted verify-then-deploy entry (AC-V1-01..06).
+"""V-1 (S2 판 A안): official bundle transition verifier and the trusted verify-then-deploy entry.
+
+The policy pins only the six bundle members of the two transition states. The team-kit folder
+itself is sealed by its own declaration (forward) and its observed identity is what the deployer
+is held to; the kit folder content may differ from the reference archives (server drift).
 
 Level 3: the released installer and checker, and the room-request candidate deployer
 supplied as a read-only archive, run against an isolated HERMES_HOME with a fake roster.
@@ -39,7 +43,7 @@ def make_world(package, team_library, tmp_path, *, patch_policy=None):
     if patch_policy is not None:
         patch_policy(released / 'install/check_google_compat.py')
     policy = load_policy(released / 'install/check_google_compat.py')
-    seal_candidate(candidate, policy)
+    seal_candidate(candidate, policy, predecessor)
     soul = team_library.parents[2] / 'bin/hermes-soul-assemble'
     home = build_airport(tmp_path, released, env, predecessor, soul, team_library)
     return dict(home=home, released=released, env=env, policy=policy, predecessor=predecessor,
@@ -165,7 +169,7 @@ def test_installed_home_drift_and_unapproved_directions_are_denied(world):
         policy.verify_bundle_transition(home, candidate)
 
 
-def test_stale_embedded_declaration_exception_is_only_for_the_pinned_transition(world):
+def test_rollback_source_declaration_is_schema_checked_not_byte_pinned(world):
     policy, home, predecessor, candidate = (world[k] for k in ('policy', 'home', 'predecessor', 'candidate'))
     declared = json.loads((predecessor / 'plugin-store/team-kit/google-connection-support.json').read_text())
     assert declared['bundle']['kit_sha256'] == STALE_DECLARATION_KIT
@@ -174,15 +178,66 @@ def test_stale_embedded_declaration_exception_is_only_for_the_pinned_transition(
     assert str(caught.value) == 'GOOGLE_BUNDLE_KIT_MISMATCH'
     policy.verify_bundle(candidate)                                  # the sealed candidate verifies by itself
     assert policy.verify_bundle_transition(home, candidate)['before']['kit_sha256'] == PREDECESSOR_KIT
-    # The exception is bound to the exact stale bytes: any other declaration in the predecessor
-    # tree used as a rollback source is checked in full and refused.
+    # A rollback source is the pinned predecessor shape by its six members. Its declaration is the
+    # server's own (stale or not); it is read for versions after a schema check, never byte-pinned.
+    installed = copy_tree(candidate, world['tmp'] / 'installed-candidate-copy')
     other = copy_tree(predecessor, world['tmp'] / 'other-predecessor')
     support = other / 'plugin-store/team-kit/google-connection-support.json'
     document = json.loads(support.read_text()); document['versions'] = [1, 2]
     support.write_text(json.dumps(document))
-    installed = copy_tree(candidate, world['tmp'] / 'installed-candidate-copy')
-    with pytest.raises(policy.CompatibilityError):
-        policy.verify_bundle_transition(installed, other)
+    result = policy.verify_bundle_transition(installed, other)
+    assert result['after']['kit_sha256'] == kit_of(world, other)
+    assert result['after']['files'] == policy.TRANSITION_PREDECESSOR['files']
+    for broken in ({'component': 'hejo'}, {'disconnect_mode': None}, {'versions': []}, {'schema': 'other/1'}):
+        bad = copy_tree(predecessor, world['tmp'] / ('bad-' + next(iter(broken))))
+        path = bad / 'plugin-store/team-kit/google-connection-support.json'
+        value = json.loads(path.read_text()); value.update(broken)
+        path.write_text(json.dumps(value))
+        with pytest.raises(policy.CompatibilityError):
+            policy.verify_bundle_transition(installed, bad)
+
+
+def test_server_like_home_with_kit_drift_promotes_and_reverses(world):
+    # The server's kit folder has moved on since the reference archive; its six members have not.
+    policy, home, released, env = world['policy'], world['home'], world['released'], world['env']
+    (home / 'plugin-store/team-kit/lib/server-drift.txt').write_text('later kit update\n')
+    drifted = kit_of(world, home)
+    assert drifted != PREDECESSOR_KIT
+    backup = copy_tree(home, world['tmp'] / 'server-kit-backup')
+    result = policy.verify_bundle_transition(home, world['candidate'])
+    assert result['before'] == {'kit_sha256': drifted, 'files': policy.TRANSITION_PREDECESSOR['files']}
+    assert result['after']['kit_sha256'] == CANDIDATE_KIT
+    ran = run_entry(released, home, world['candidate'], 'apply', env)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert 'BUNDLE_DEPLOYER_START after' in ran.stdout
+    assert kit_of(world, home) == CANDIDATE_KIT and sha(home / ROOM_CLI) == CANDIDATE_CLI
+    back = run_entry(released, home, backup, 'rollback', env)
+    assert back.returncode == 0, back.stdout + back.stderr
+    assert 'BUNDLE_DEPLOYER_START before' in back.stdout
+    assert kit_of(world, home) == drifted and not (home / ROOM_CLI).exists()
+    assert sha(home / 'bin/hermes-team-kit-deploy') == PREDECESSOR_DEPLOYER
+
+
+def test_resealed_candidate_with_other_kit_content_is_accepted_and_deployed_as_sealed(world):
+    policy, home, candidate, released, env = (world[k] for k in ('policy', 'home', 'candidate', 'released', 'env'))
+    (candidate / 'plugin-store/team-kit/newer-kit-module.txt').write_text('operator kit moved on\n')
+    with pytest.raises(policy.CompatibilityError):                  # unsealed change: the seal no longer holds
+        policy.verify_bundle_transition(home, candidate)
+    seal_candidate(candidate, policy, world['predecessor'])
+    sealed = kit_of(world, candidate)
+    assert sealed != CANDIDATE_KIT
+    result = policy.verify_bundle_transition(home, candidate)
+    assert result['after'] == {'kit_sha256': sealed, 'files': policy.TRANSITION_CANDIDATE['files']}
+    ran = run_entry(released, home, candidate, 'apply', env)
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert kit_of(world, home) == sealed and (home / 'plugin-store/team-kit/newer-kit-module.txt').is_file()
+
+
+def test_policy_pins_only_the_six_members(world):
+    policy = world['policy']
+    for row in (policy.TRANSITION_PREDECESSOR, policy.TRANSITION_CANDIDATE):
+        assert set(row) == {'files'} and set(row['files']) == set(COMPANIONS)
+    assert not hasattr(policy, 'PREDECESSOR_EMBEDDED_DECLARATION_SHA256')
 
 
 @pytest.mark.parametrize('version', [2, 'one'])

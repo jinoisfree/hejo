@@ -47,15 +47,19 @@ def load_policy(path):
     return module
 
 
-def seal_candidate(bundle, policy):
-    """The final transition declaration, written from the pinned policy; kit identity excludes it."""
+def seal_candidate(bundle, policy, predecessor):
+    """Seal a candidate tree with its own declaration (kit identity excludes the declaration file).
+
+    The kit hash is the candidate's own observed identity: the policy pins only the six bundle
+    members, so the kit folder is sealed by the team-kit side, as an operator release would be.
+    """
     path = bundle / 'plugin-store/team-kit/google-connection-support.json'
     path.write_text(json.dumps({
         'schema': 'google-connection-support/1', 'component': 'team-kit', 'versions': [1],
         'disconnect_mode': 'forget_account',
-        'bundle': {'version': 1, 'kit_sha256': policy.TRANSITION_CANDIDATE['kit_sha256'],
+        'bundle': {'version': 1, 'kit_sha256': policy.kit_identity(bundle / 'plugin-store/team-kit'),
                    'files': policy.TRANSITION_CANDIDATE['files'],
-                   'predecessor': {'kit_sha256': policy.TRANSITION_PREDECESSOR['kit_sha256'],
+                   'predecessor': {'kit_sha256': policy.kit_identity(predecessor / 'plugin-store/team-kit'),
                                    'files': policy.TRANSITION_PREDECESSOR['files']}}}, indent=2) + '\n')
     path.chmod(0o644)
 
