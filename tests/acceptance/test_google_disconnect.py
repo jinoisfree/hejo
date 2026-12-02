@@ -4,6 +4,8 @@
 그 행의 해제는 같은 값을 앱이 명시하고 재인증해야만 키트로 간다. 선언이 없는 행은 기존 동작 그대로다.
 `verified_by == 'employee_binding'` 행의 연결 작업은 문이 발급한 손잡이로만 조회·취소한다.
 """
+import asyncio
+
 import pytest
 
 from gate.connection_manager import Connections, public
@@ -188,6 +190,91 @@ async def test_t06_new_connect_and_disconnect_invalidate_prior_gate_capabilities
     before = len(manager.team.calls)
     assert (await manager.perform('other-device', frame('oauth_cancel', second['session_id'], reauth=False)))['reason'] == 'UNKNOWN_JOB'
     assert len(manager.team.calls) == before
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('replacement', ['account_connect', 'account_disconnect'])
+@pytest.mark.parametrize('pause_before_dispatch', [False, True], ids=['late-reply', 'late-document'])
+async def test_q2_only_latest_request_can_publish_a_handle(manager, monkeypatch, replacement, pause_before_dispatch):
+    opened = await manager.perform('device', frame('account_connect'))
+    unrelated = await manager.perform('device', frame('account_connect', 'team:synthetic-mail'))
+    original_run, original_document = manager.team.run, manager.document
+    old_waiting, release_old = asyncio.Event(), asyncio.Event()
+
+    async def slow_document(profile):
+        if not old_waiting.is_set():
+            old_waiting.set()
+            await release_old.wait()
+        return await original_document(profile)
+
+    async def slow_result(command, **kwargs):
+        result = await original_run(command, **kwargs)
+        if command == 'account_connect' and not old_waiting.is_set():
+            old_waiting.set()
+            await release_old.wait()
+        return result
+
+    if pause_before_dispatch:
+        monkeypatch.setattr(manager, 'document', slow_document)
+    else:
+        monkeypatch.setattr(manager.team, 'run', slow_result)
+
+    old = asyncio.create_task(manager.perform('device', frame('account_connect')))
+    try:
+        async with asyncio.timeout(3):
+            await old_waiting.wait()
+            values = {'disconnect_mode': 'forget_account'} if replacement == 'account_disconnect' else {}
+            latest = await manager.perform('other-device', frame(replacement, values=values))
+    finally:
+        release_old.set()
+        stale = await old
+
+    assert stale == {'outcome': 'refused', 'reason': 'UNKNOWN_JOB'}
+    started_before_replacement = 0 if pause_before_dispatch else 1
+    assert len(calls(manager, 'account_connect')) == 2 + started_before_replacement + (replacement == 'account_connect')
+    before = len(calls(manager, 'account_status'))
+    gone = await manager.perform('device', frame('oauth_poll', opened['session_id'], reauth=False))
+    assert gone['reason'] == 'UNKNOWN_JOB' and len(calls(manager, 'account_status')) == before
+    assert (await manager.perform('device', frame('oauth_poll', unrelated['session_id'], reauth=False)))['status'] == 'pending'
+    if replacement == 'account_connect':
+        handle = latest['session_id']
+        assert latest['outcome'] == 'pending' and 'synthetic-worker-job' not in handle
+        assert (await manager.perform('other-device', frame('oauth_poll', handle, reauth=False)))['status'] == 'pending'
+        expected = 3 if pause_before_dispatch else 4
+        # In either ordering only the last worker job for this connection can
+        # be queried. The late-document case never dispatched the old request.
+        assert calls(manager, 'account_status')[-1]['options']['session'] == f'synthetic-worker-job-{expected}'
+    else:
+        assert latest['outcome'] == 'done' and 'session_id' not in latest
+    assert 'synthetic-worker-job' not in manager.audit.path.read_text()
+
+
+@pytest.mark.asyncio
+async def test_q2_late_disconnect_cannot_invalidate_a_newer_connect(manager, monkeypatch):
+    original_document = manager.document
+    disconnect_waiting, release_disconnect = asyncio.Event(), asyncio.Event()
+
+    async def slow_document(profile):
+        if not disconnect_waiting.is_set():
+            disconnect_waiting.set()
+            await release_disconnect.wait()
+        return await original_document(profile)
+
+    monkeypatch.setattr(manager, 'document', slow_document)
+    old = asyncio.create_task(manager.perform(
+        'device', frame('account_disconnect', values={'disconnect_mode': 'forget_account'})))
+    try:
+        async with asyncio.timeout(3):
+            await disconnect_waiting.wait()
+            latest = await manager.perform('other-device', frame('account_connect'))
+    finally:
+        release_disconnect.set()
+        stale = await old
+
+    assert stale == {'outcome': 'refused', 'reason': 'UNKNOWN_JOB'}
+    assert not calls(manager, 'account_disconnect')
+    assert (await manager.perform(
+        'other-device', frame('oauth_poll', latest['session_id'], reauth=False)))['status'] == 'pending'
 
 
 @pytest.mark.asyncio

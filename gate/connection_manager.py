@@ -1,4 +1,6 @@
 """Member-scoped connection documents and owner-confirmed actions; no journal/broadcast path."""
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import json
 import logging
@@ -45,12 +47,20 @@ def row(identifier,label,group='account',*,state='unknown',reason='CONFIG_ONLY',
             'capabilities':[description] if description else [],'rules':['동작은 서버에서 실행해요. 위험한 동작은 다시 확인해요.'],'actions':list(actions)}
 
 
+@dataclass
+class _AccountRequests:
+    sequence: int = 0
+    active: int = 0
+    accepted: int = 0
+
+
 class Connections:
     def __init__(self, home, employees, *, admin=None, snapshot=runtime_snapshot, project=None, clock=time.monotonic):
         self.home=Path(home);self.employees=employees;self.admin=admin or AdminClient(home)
         self.secrets=SecretTransactions(home,self.admin);self.team=TeamKit(home)
         self.audit=ActionJournal(home);self.jobs=RestartJobs(home,self.admin,snapshot=snapshot)
         self.snapshot=snapshot;self.sessions={}
+        self._account_requests = {}
         self.documents={};self.input_fields={};self.app_checks={}
         self.project=project;self.clock=clock
 
@@ -59,6 +69,22 @@ class Connections:
             if key[0]==device:self.input_fields.pop(key,None)
 
     def profiles(self):return {p['id']:p for p in self.employees()}
+
+    @contextmanager
+    def _track_account_request(self, profile, connection, verb):
+        if not connection.startswith('team:') or verb not in {'account_connect', 'account_disconnect'}:
+            yield None
+            return
+        key = (profile, connection)
+        requests = self._account_requests.setdefault(key, _AccountRequests())
+        requests.sequence += 1
+        requests.active += 1
+        try:
+            yield requests, requests.sequence
+        finally:
+            requests.active -= 1
+            if not requests.active:
+                del self._account_requests[key]
 
     async def document(self, profile=None):
         people=self.profiles()
@@ -281,6 +307,13 @@ class Connections:
             return {'outcome':'refused','reason':'reauth_required'}
         values=frame.get('values',{})
         if not isinstance(values,dict) or len(json.dumps(values).encode())>MAX_VALUES_BYTES:return {'outcome':'refused','reason':'FORMAT_INVALID'}
+        # Order requests before document I/O, then advance the accepted order
+        # only after the fresh action and its parameters pass validation.
+        with self._track_account_request(profile, connection, verb) as account_request:
+            return await self._perform_action(device, frame, values, account_request)
+
+    async def _perform_action(self, device, frame, values, account_request):
+        profile, connection, verb = frame['profile'], frame['connection'], frame['action']
         # Fresh authoritative actions, not a client-supplied command list.
         await self.document(profile)
         item=next((r for r in self.documents[profile]['connections'] if r['id']==connection),None)
@@ -302,8 +335,9 @@ class Connections:
         if connection.startswith('key:') and verb=='secret_set': protected.add('value')
         if connection.startswith('catalog:') and verb=='catalog_install': protected.update(values)
         secrets=tuple(v for key,v in values.items() if key in protected and isinstance(v,str))
+        request_options = {'account_request': account_request} if account_request is not None else {}
         try:
-            reply=await self.execute(device,profile,connection,verb,values,item)
+            reply=await self.execute(device,profile,connection,verb,values,item,**request_options)
         except ConnectionFailure as error:
             log.warning('connections_failed type=connection_action profile=%s reason=%s',profile,error.reason)
             reply={'outcome':'failed','reason':error.reason}
@@ -321,7 +355,7 @@ class Connections:
         if reply.get('reason')=='write_partial':reply['instruction']='저장이 중간에 멈췄어요. 서버에서 이 키를 확인해 주세요'
         return server_words(public(reply,secrets))
 
-    async def execute(self, device, profile, connection, verb, values, item):
+    async def execute(self, device, profile, connection, verb, values, item, *, account_request=None):
         kind,_,name=connection.partition(':')
         if verb=='check_all':
             results=[]
@@ -342,10 +376,8 @@ class Connections:
                     if not isinstance(declared,str) or values.get('disconnect_mode')!=declared:
                         return {'outcome':'refused','reason':'UPDATE_REQUIRED'}
                     options={'disconnect_mode':declared}
-            if verb in {'account_connect','account_disconnect'}:
-                for handle in [k for k,v in self.sessions.items() if len(v)>6 and v[1]==profile and v[2]=='employee-account' and v[4]==name]:
-                    self.sessions.pop(handle,None)
-            if item.get('verified_by')=='employee_binding' and verb=='account_connect':
+            employee_connect = item.get('verified_by') == 'employee_binding' and verb == 'account_connect'
+            if employee_connect:
                 question = values.get('project_question')
                 if question:
                     original = self.project.project_connection_question(question,profile) if self.project else None
@@ -353,7 +385,17 @@ class Connections:
                         return {'outcome':'refused','reason':'PROJECT_REQUEST_CHANGED'}
                     if not original[0]:
                         question = None
+            if account_request is not None:
+                requests, sequence = account_request
+                if sequence < requests.accepted:
+                    return {'outcome': 'refused', 'reason': 'UNKNOWN_JOB'}
+                requests.accepted = sequence
+                for handle in [k for k,v in self.sessions.items() if len(v)>6 and v[1]==profile and v[2]=='employee-account' and v[4]==name]:
+                    self.sessions.pop(handle,None)
+            if employee_connect:
                 result=await self.team.run(verb,profile=profile,connection=name)
+                if account_request is not None and requests.accepted != sequence:
+                    return {'outcome': 'refused', 'reason': 'UNKNOWN_JOB'}
                 session=result.get('session_id')
                 if result.get('outcome') == 'pending' and isinstance(session,str):
                     # The kit's job id never leaves the gate: the app gets a gate-issued handle bound to this device and profile.
