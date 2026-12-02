@@ -163,3 +163,32 @@ HTTP 한도와 닫힌 한도를 가를 실제 호출 근거가 남아 있지 않
 | AT-CP-45 | 0 | hejo·슬랙 각 6개 연결, 새 오류 0, 후보 바이트코드 일치 | `at-cp-45.log`, `apply.log` |
 
 복원점은 위 백업의 `api.py`다. 적용기에는 복원본 지문 대조 → 원본 복원 → 플러그인 검사 → 승인된 서비스 재개 절차를 포함했다. 운영 저장소 수집·기본 브랜치 커밋과 푸시는 실행하지 않았다. 사장 화면의 AT-CP-22 관측은 계속 대기 중이다.
+
+## TASK-06 · 노션 붙이기 첨부 검증 후보
+
+**구현 및 자체 시험 완료(증거 수준 2).** 인계 6판의 REQ-CP-06 AC-18~20을 반영했다. 운영 기준 커밋은 `e01c9c60f3ffdcc73a780068cc9703c75caa9d2c`, 검토 대상 커밋은 `c25bd22b15a855bb6471dcc398713726ac7392ac`이다. 작업 폴더와 브랜치는 `AGENTS.local.md`의 TASK-06 줄을 따른다.
+
+기존 노션 기본 선반의 `api.py`에서 단독·일괄 붙이기의 승인·실행 준비와 실행 뒤 검증에 있던 전체 첨부 집계를 뺐다. 기존 삽입 증명이 채택한 새 블록이나 정상 변경 응답의 새 블록에서만 미디어 종류를 센다. 결과는 페이지 전체의 두 집계가 `null`이고, 기대 증가량은 요청 첨부 수다. 새 블록에서 확인한 수와 비교할 수 없으면 일치 여부도 `null`이다. 붙이기는 기존 블록을 삭제하거나 편집할 수 없어 `attachment_loss=false`로 표시한다. 삽입 증명과 수정 시각·삽입 위치 확인, 되돌리기와 기존 진단 파일은 유지했다. 갱신·편집·휴지통의 기존 첨부 집계와 경고 조건도 유지했다.
+
+기존 시험에서 첨부 필드를 직접 단정한 경우는 속성 갱신과 블록 편집이었다. 붙이기의 옛 페이지 전체 수를 직접 요구하는 기존 시험이 없어 기대값을 바꾸지 않았다. 선택 사항인 `notion_budget_closed_early http=0`은 유지했다. 현재 도구 실행 미들웨어의 `next_call` 안에서 호스트의 가드와 실제 실행이 이어진다. 이 파일에서 종료 훅만 보고 가드 거부와 HTTP 호출 전의 실제 중단을 구별할 수 있는 근거를 확인하지 못했다.
+
+| 적용 원본 지문 | SHA-256 |
+|---|---|
+| 기준 및 현재 서버 실행 원본 | `e1dd50690cb413e279530a675985c4253bfa2069f174fac475a27303fa63b180` |
+| 검토 대상 후보 | `c997161a357d957202273b641b9631502ccd4e3888ea315f2d7e46c1d10afa18` |
+
+### 자체 시험
+
+운영 작업 폴더의 `.build/notion-append/`에 증거를 보관했다. 기존 시험 실행기를 재사용했고 시험 대상 21개 파일은 `test-files.txt`에 있다. AT-CP-50 대역은 직접 하위 목록을 201개로 고정하고 그중 하위가 있는 부모를 1·35·200개로 바꿨다. 삽입 증명도 실행하도록 대역의 변경 응답은 블록 목록을 생략했다. 기준의 35·200개 경우는 HTTP 100회·가짜 경과 30.6200초에서 거부됐고 붙이기 요청은 0회였다. 후보는 세 경우 모두 HTTP 47회·가짜 경과 14.3914초, 붙이기 요청 1회로 완료됐다.
+
+| 실행 | 종료 | 관측 | 로그 |
+|---|---:|---|---|
+| `bash .build/notion-append/run-tests.sh -qs hermes/plugin-store/team-kit/tests/test_notion_append_budget.py -k 'at_cp_50 and (35 or 200)'` (기준 + 새 시험) | 1 | 두 경우 모두 HTTP 한도 오류, 쓰기 전 종료 | `cause.log` |
+| `bash .build/notion-append/run-tests.sh -qs hermes/plugin-store/team-kit/tests/test_notion_append_budget.py` (후보) | 0 | 7개 통과. 크기 사례 3개, 미디어 일치·불일치·미확인, 일괄 쓰기에서 갱신만 첨부 수 확인 | `acceptance.log` |
+| `bash .build/notion-append/notion-suite.sh` (기준 + 새 시험) | 1 | 기존 706개 통과, 새 시험 7개에서 기대한 실패 | `suite-baseline.log` |
+| `bash .build/notion-append/notion-suite.sh` (후보) | 0 | 713개 통과 | `suite-candidate.log` |
+| `python3 .build/notion-append/compare-suites.py` | 0 | 신규 실패 0개 | `suite-comparison.log` |
+| 게이트웨이 가상 환경에서 `./airport-check` | 0 | 배치와 조립 검사 통과. 기준선 변경 없음. | `airport-check.log` |
+| `git commit --only`의 `airport-check --snapshot` | 0 | 경계 검사 통과. `api.py`와 `test_notion_append_budget.py`만 커밋 | `commit.log` |
+
+실행 원본은 기준과 바이트 단위로 일치한다. 후보 독립 검토, TASK-07 서버 적용과 AT-CP-55 사장 재시도가 남아 있다.
