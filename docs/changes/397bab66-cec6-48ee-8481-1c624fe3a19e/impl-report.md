@@ -890,3 +890,90 @@ S2 이전 증거의 드라이버는 `install_e2e-before-q5.py`에 원래 SHA-256
   appcast는 `publish` 단계에서 만들어진다. 이전 P의 ZIP(`4874fccd…`)과 서명은 대체됐다(보존 폴더에 남음).
 - **푸시대상(승인은 화면에서)**: `{repository: <릴리스 작업본>(이 저장소의 worktree `hejo-release-0.2.14`, 브랜치 `hejo-release-0.2.14-src` 아님: 공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 3eb97e1d7f3980b4394d034ebd287a610376fd9c}`. 대상 커밋이 이미 원격에 있는지: `github/main` = `c0fda0d…`, P′의 조상이므로 아직 반영되지 않았다.
 - **무변경**: 푸시·`publish`·`b7e3b904` 푸시·서버·`<HOME>`·다른 세션 증거 없음. 같은 파일의 다른 세션 미커밋 절은 건드리지 않았다.
+
+## W1 · hejo 0.2.15 공개 후보(구글 해제 의미 전송 외 5건 + 버전)
+
+작성: 구현 담당 · 2026-12-02 · 인계 `handoff-w1.md` 1판 · 작업본 `<W1 작업본>`(브랜치 `hejo-followups-public-20261202`, 시작 `3eb97e1`) · 산출물 `<W1 작업본>/.build/w1/`(추적 안 함)
+
+### W1.1 결과 요약
+
+| AC | 커밋 | 결과 |
+|---|---|---|
+| a 구글 해제 의미 전송 | `6fb8ed0` | 행이 선언한 `disconnect_mode`(아는 값 `forget_account`)를 확인 문구·프레임 `values`·`reauth:true`로 보낸다. 모르는 값은 프레임 0개와 "앱을 최신 판으로 업데이트한 뒤 해제할 수 있어요." 선언이 없으면 문구·프레임 바이트 그대로(`values` 키 없음). 행 id를 고정하지 않는다. Swift 시험(실제 `perform("account_disconnect")` 경로)과 루프백 시험 통과 |
+| b 붙여넣은 방 사진 자르기 창 | `0f14d46` | `RoomSettingsActions`가 `PictureCropDialog.choose(image:)`를 쓴다. 취소 0건 업로드, 확인은 고른 자르기의 PNG를 `changePicture(kind:"room")` 1회. 공개 명세 `hejo-room-workspace.md` 문장 수정 |
+| c 방 요청 쓰기를 기록 경로로 | `cfa83a0` | 쓰기 2곳을 어댑터의 쓰기 본문으로 보낸다(W1.3). 기록 잠금 중 0건·반쪽 상태 없음·시작 전달 없음·턴 표지 정리, 디스코드 미러 적용, 디스코드 클릭은 `button_expired` 유지 |
+| d CLI 부재 시 미실행 | `149c6c5` | `RoomRequestService._run`이 호출마다 `isfile`+`os.access(X_OK)`를 확인한다. 기억하지 않는다. 없으면 프로세스 0개, 나중에 설치하면 재시작 없이 다음 글부터 1회 |
+| e 첫 message 행 색인 | `76e6cd1` | `Journal.first_message(msg_id)`(메모리 색인). 클릭 훅과 로컬 PATCH가 사용. 고침·삭제·다른 방·중복 행이 섞인 기록장에서 모든 id가 선형 탐색과 같은 행 |
+| f 버전 0.2.15(17) | `11804e5` | `Info.plist`, `test_ship.py:218`, `ShelfTests.swift:215`, `PictureCropTests.swift:174·176` |
+
+### W1.2 AC-W1-a 세부
+
+- 변경: `ConnectionModels.swift`(`disconnect_mode` 필드, `knownDisconnectModes`), `ConnectionsWindow.swift`(`perform`). 확인 문구는 `"\(직원 이름)의 \(행 이름) 계정 연결·이메일·전용 인증 정보를 지웁니다. 다른 직원과 회사 연결은 유지합니다. 다음 연결에서 계정을 다시 선택해 주세요."`. `app_disconnect`·`account_disconnect` 두 동사에 같은 규칙을 적용했다.
+- Swift 시험(`disconnectModeTests`, `AC-W1-a PASS`): 선언 알려짐 → 문구 전체·`values == {"disconnect_mode":"forget_account"}`·`reauth true`·확인 1·재인증 1; 모르는 값 → 프레임·확인·재인증 0, 알림; 선언 없음 → 이전 문구, 프레임 키가 `v,type,profile,connection,action,reauth`뿐; 확인 취소 → 프레임 0.
+- 루프백 시험 `app/Tests/disconnect_mode_loopback.py`: 앱이 실제로 만든 프레임(`app-tests --disconnect-mode-frames <경로>`가 쓴 JSON)을 클라이언트 프레임 규격으로 검증한 뒤 임시 홈의 가짜 키트(`bin/hermes-connections`)를 둔 문으로 처리한다.
+  - 공개 문(이 저장소): 선언 프레임 `done`(키트 인자에 의미 인자 없음), 구판 프레임 `done`. 공개 문이 새 프레임을 거절하지 않는다(멈춤 조건 미발생).
+  - 서버 줄 문(`9047ebc`, `HEJO_SERVER_LINE_GATE`로 경로 지정): 선언 프레임 `done`이고 키트 인자에 `--disconnect-mode forget_account`, 0.2.14 프레임(값 없음)은 `UPDATE_REQUIRED`이고 키트 호출 0.
+  - `app/scripts/test.sh` 끝에 연결했다. 공개 문 검사는 항상, 서버 줄 검사는 `HEJO_SERVER_LINE_GATE`가 있을 때만 돈다.
+- 참고: 공개 문의 `public()`은 `disconnect_mode`를 앱에 투영하지 않는다(`PUBLIC_KEYS`에 없음). 그래서 공개 문만 쓰는 공항에서는 앱이 선언을 못 보고 구판 프레임을 보낸다. 서버 줄 문(투영 포함)과 짝일 때만 새 프레임이 나간다. 이 비대칭은 "서버 층은 공개에서 제외" 결정의 결과이며 이 작업에서 고치지 않았다.
+
+### W1.3 AC-W1-c: 방 요청 흐름이 기록장에 쓰는 곳(목록)과 방식
+
+`gate/room_request_flow.py`에서 기록장에 직접 쓰던 곳은 정확히 2곳이었다(`journal.append` + `server.broadcast`).
+
+| 곳 | 하는 일 | 전 | 후 |
+|---|---|---|---|
+| `_write` (436행 부근) | 요청의 질문·보고 message, 상태 state | `journal.append`+`broadcast` | `adapter.record_held` |
+| `_close_workshop_choice` (551행 부근) | 공방 선택 질문 닫기 state | 같음 | `adapter.record_held` |
+
+- 두 곳의 호출자는 모두 `adapter._publish_lock`을 잡은 채 "확인 뒤 쓰기"를 한다(`_live`·`_latest`·`_unchanged` 확인과 쓰기가 한 덩어리). `_record`는 같은 잠금을 다시 잡는 비재진입 `asyncio.Lock`이라 그대로 부르면 교착한다. 그래서 `_record`의 본문을 `_write_record`로 떼어 `_record`(잠금 + 본문 + 잠금 밖 디스코드 통지)와 새 `record_held`(잠금을 이미 가진 호출자용: 본문 + 디스코드 통지)가 같은 본문을 쓰게 했다. 본문이 하나라 두 경로가 갈라질 수 없다. 인계서의 "`_record`로"를 이 형태로 해석했다(판단 1).
+- 본문이 해 주는 일: 기록 잠금·직원 정리 중 거부(`agent_retired`), 삭제된 방·스레드 거부, 읽기 전용 방·방 구성원 확인, 프레임 크기 검사, 기록, 전송, 디스코드 통지.
+- `seq`·메타 계약: 기록 인자는 이전과 같다(`journal.append(dict(frame, v=1), internal)`, 흐름 프레임은 이미 `v:1`이고 키 순서도 같다). 멈춤 조건에 해당하는 변화가 없었다. 방 시험 313건 통과(`test_room*.py`·`test_rooms.py`)이고 인계서가 지목한 3파일(guards·button_turns·routes) 45건도 통과.
+- 기존 시험이 `gate.room_requests._write`를 잠금 없이 직접 부른다(상태 준비용). 그래서 `record_held`에 "잠금이 잡혀 있는가" 단언을 두지 않았다. 운영 코드의 모든 호출은 잠금 안이다.
+- 새 시험 `gate/tests/test_room_request_record_path.py` 4건:
+  1. 기록 잠금(직원 정리의 history 단계) 중 시작 보류가 풀려도 기록 전·후 기록장 동일, 시작 전달 0, `start_delivery` 표지 없음, `_turns`·`_held` 비어 있음.
+  2. 같은 잠금에서 `_write`(message·state)와 `_close_workshop_choice` 세 호출이 모두 `HejoJournalError`, 기록장 동일.
+  3. 디스코드 대역(`recorded`만 가진 객체): 흐름 질문(승인·거절 단추)이 다른 직원 글과 같은 종류의 행으로 같은 방·스레드에 통지되고, 승인 뒤 닫힘 state와 다음 질문도 통지된다.
+  4. 디스코드 출처 클릭과 앱의 키 붙은 클릭 모두 `button_expired`, 기록장·요청 상태 불변.
+- 디스코드 쪽 영향: 흐름 질문이 이제 디스코드 글 묶음에도 나타나지만 단추 클릭은 승인이 되지 않는다(4번 시험). 두 승인은 앱에서만 한다.
+
+### W1.4 AC-W1-d·e 세부
+
+- d: 확인 위치는 서비스의 `_run`이다(협상·발견·조회·실행 모두 지나간다). 없을 때 `OSError("workshop CLI is not installed")`로 이전의 실행 실패(`OSError`)와 같은 처리 경로를 탄다. **기존 시험 한 건의 기대값이 바뀌었다**: `test_room_request_service.py::test_factory_holds_with_no_installed_workshop`은 "CLI가 없어도 version 질의를 띄운다"를 기대했는데, 이제 "띄우지 않는다(`capture` 0회)"로 바꿨다(인계서 AC-W1-d가 곧 이 동작을 바꾸는 요구). 새 시험 `test_room_request_cli_presence.py`: 사장 글 3건 실행 0, 실행 권한 없는 파일도 없는 것으로 취급, 설치 뒤 다음 글 1회(협상).
+- e: 색인은 `Journal._index`와 같은 지점(읽을 때 전체 재구성, 쓸 때 한 행 추가)에서 만들고 메모리에만 있다. `records`에 다른 경로로 행이 들어가면 개수가 어긋나 다시 만든다. 시험 `test_journal_first_message_index.py` 2건: 모든 id(미기록 id 포함)에서 선형 탐색과 같은 객체, 중복 message 행은 첫 행, 고침·삭제·state 행은 답이 되지 않음, 다시 읽은 기록장도 같음.
+
+### W1.5 회귀(P = `686f7effc672a66e973abc81c17533834675f48a`)
+
+- P: 부모 `3eb97e1d7f3980b4394d034ebd287a610376fd9c` 하나, 트리 `96369325421e6a4d28191332cd1900737810447d`(= 브랜치 HEAD `11804e5`의 트리), 메시지 `hejo 0.2.15`, 작성자 noreply. `refs/heads/public` = P, 작업본 detached = P, 작업 트리 변경 0건. `git ls-remote github refs/heads/main` = `3eb97e1…`이고 `merge-base --is-ancestor github/main P` 성공(빨리 감기). `git diff --stat 3eb97e1 P`: 23파일 +666 −84.
+- **pytest `gate/tests tests/acceptance`**(S0 격리 실행기·시간 제약 25노드): 수집 1233 = 결과 1208(passed 1204, failed 4) + 제외 25. 완전성 등식 성립, 수집 오류·결과 없음 0, XML 불일치 0, 종료 1(실패 4건 때문). 비통과 (노드, 유형)이 E_PUB 4쌍(`test_native_labels_outcome_and_repeat_are_idempotent`, `test_real_gateway_progress`, `test_at_hf_22`, `test_at_sm_10_11_12_actual_gateway_scheduler`)과 정확히 같다(S0 `e_pub.expected`와 APP.4 결과 둘 다 diff 0). 새 시험 3파일 7노드 모두 통과. 수집은 APP.4의 1226에서 +7.
+- `build.sh` 종료 0. `scan_private` 종료 0, 3eb97e1(APP.7의 P′) 출력 180줄과 정렬 diff 0.
+- `test.sh`(짧은 `TMPDIR`·`--basetemp`, `HEJO_SERVER_LINE_GATE`=서버 줄 작업본) 종료 0: `AT-DW SUMMARY 13/13 PASS`, `AT-DW-01 (연속 승인) PASS`, `AC-W1-a PASS`, 루프백 공개·서버 줄 모두 PASS, `APP_TEST_OK`. 방 fixture(`rooms_fixture.py`) `ROOMS_GATE_APP_FIXTURE_PASS 14`는 b 커밋 때 따로도 확인했다.
+- 결함 주입(되돌린 뒤 작업 트리 변경 0건 확인):
+
+| 주입 | 새 시험 결과 |
+|---|---|
+| a: 선언값을 프레임에서 뺀다 | Swift `AC-W1-a declared meaning crosses the wire once with reauth` 실패(종료 1), 프레임 덤프 미생성 |
+| c: 흐름 쓰기를 `3eb97e1` 판(직접 `journal.append`)으로 되돌린다 | 기록 경로 시험 4건 중 3건 실패(잠금 2건·디스코드 미러 1건), 디스코드 클릭 시험 1건은 원래 동작이라 통과 |
+| d: 실행 파일 확인을 뺀다 | `test_room_request_cli_presence` 1건과 고친 기존 시험 1건 실패 |
+
+### W1.6 `hejo-ship prepare`
+
+`install/hejo-ship prepare --output <W1 작업본>/.build/ship-0.2.15` 종료 0(P detached, 작업 트리 깨끗, 서명 신원 `AIpet Local Development`). `BuildInfo` `dirty:false`, 트리 `96369325…`. ZIP 안 `hejo.app`은 버전 0.2.15·빌드 17이고 `codesign --verify --strict` 통과.
+
+| 항목 | 값 |
+|---|---|
+| ZIP | `hejo-0.2.15-arm64.zip` · 7,300,516바이트 |
+| SHA-256 | `4523693ccccb427764a0abd78c70aba79115283c7f84c4235e2ddf0e7d69ac82` |
+| 서명(Sparkle) | `FDiCFUqnRgONL7TjkOyFsldxZnXX0OGEddfETnC8aPtj9Sv5Z3xM1UZKUSwWWklFQcnc/SzLOo7ZIWhuMyIPCA==` |
+| 공개 키 | `a829ivqwkswdmv9OZ9oGMIq1D4jV6aRRT9BSCGgG9WA=` |
+
+appcast는 `publish` 단계에서 만들어진다. 로그는 `<W1 작업본>/.build/w1/`(`pfull.*`, `logs/`)에 있다.
+
+### W1.7 판단 요청·참고
+
+1. `_record` 경유의 형태(W1.3): `record_held`. 잠금을 호출자가 가져야 하는 흐름의 구조상 `_record` 자체 호출은 불가능했다.
+2. b: 자르기 창의 "넣기/취소"가 확인을 겸하므로 기존 붙여넣기 미리보기 확인 대화상자(`RoomDialogs.confirmPastedPicture`)를 없앴다. 그 대화상자가 방 이름을 보여 주던 안전 문구는 사라졌다(자르기 창 제목은 "사진 자르기"). 기존 시험은 `PictureCropDialog.present` 주입으로 옮겼다.
+3. d가 기존 시험 한 건의 기대값을 바꿨다(W1.4).
+4. a의 비대칭(W1.2 참고)은 W2에서 서버 층을 다시 얹을 때 확인하면 된다.
+5. 푸시·`publish`·서버·`<HOME>`·서버 줄 브랜치·다른 세션 증거 변경 없음. `b7e3b904`와 0.2.14 증거도 건드리지 않았다.
+
+- **푸시대상(승인은 화면에서)**: `{repository: <W1 작업본>(공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 686f7effc672a66e973abc81c17533834675f48a}`. 이 커밋은 아직 원격에 없다(읽기 명령으로 확인).
