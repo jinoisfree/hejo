@@ -116,3 +116,29 @@ HTTP 한도와 닫힌 한도를 가를 실제 호출 근거가 남아 있지 않
 | `cmp` (운영 worktree와 설치본의 `lib/hermes_packs/notion/api.py`) | 0 | 코드 일치 | 명령 출력 없음 |
 
 1차 대역 기동에서는 가짜 도구 검색 설정이 빠졌고, 그 다음 실행에서는 닫기 주입이 사전 검사 중 실행됐다. 해당 설정과 주입 시점을 재현 스크립트에서 바로잡은 뒤 위 전체 시나리오를 검증했다. 제품이나 서버 설정은 이 과정에서 수정하지 않았다.
+
+## TASK-04 · 노션 한도 진단 줄 후보
+
+**구현 및 자체 시험 완료(증거 수준 2).** 인계 5판의 REQ-CP-05 AC-13~16에 따라 작업했다. 운영 기준 커밋은 `5a7aa76f463f9d56bfda4571e826497d0e29822b`, 검토 대상 커밋은 `e01c9c60f3ffdcc73a780068cc9703c75caa9d2c`이다. 작업 폴더와 브랜치는 `AGENTS.local.md`의 TASK-04 줄을 따른다.
+
+기본 선반 노션 코드 `hermes_packs/notion/api.py`에서 호출 한도에 단조 시계 시작 시각, 무작위 8자리 표지, 거부 보고 여부를 넣었다. 기존 한도 잠금으로 첫 거부의 기록 여부와 HTTP 횟수를 정한다. 다섯 거부 지점에서 모듈 로거에 경고를 남기며, 종료 훅이 실행 중인 한도를 먼저 꺼내는 경우 같은 표지로 조기 종료 한 줄을 기록한다. 경고에는 이유, 횟수, 경과 시간, 표지만 담기고 로거 예외는 기존 응답에 영향을 주지 않는다. 호출 한도·오류 응답·기존 추가 작업 진단 파일을 유지했다. 새 시험은 `team-kit/tests/test_notion_budget_diagnostic.py`이며 AT-CP-40~44를 가짜 시계·HTTP 대역과 기존 미들웨어 시험용 등록기로 실행한다.
+
+| 적용 원본 지문 | SHA-256 |
+|---|---|
+| 기준 및 현재 서버 실행 원본 | `55ece6a2de5e1707eb3b675aa1de86c3d47e1f8a689204977e637160a5e5d40d` |
+| 검토 대상 후보 | `e1dd50690cb413e279530a675985c4253bfa2069f174fac475a27303fa63b180` |
+
+### 자체 시험
+
+작업 폴더의 `.build/notion-diag/`에 검증 증거를 보관했다. 운영 지침의 게이트웨이 가상 환경과 두 파이썬 경로를 사용하고 시험별 임시 홈을 종료 시 제거했다. 최초 전체 시험에서 기존 교차 시험 8개가 `gate` 모듈을 가져오지 못했다. 두 최초 로그를 `suite-baseline-no-gate.log`와 `suite-candidate-no-gate.log`로 보관했다. 최종 비교는 검증된 서버 문 작업본 `4763b7238b6edb261d13d1d2fe6f2693f34f0bca`를 시험 경로에 추가해 기준과 후보에 같은 환경을 적용했다. 실행 대상 20파일은 `test-files.txt`에 있다.
+
+| 실행 | 종료 | 관측 | 로그 |
+|---|---:|---|---|
+| `bash .build/notion-diag/run-tests.sh -q hermes/plugin-store/team-kit/tests/test_notion_budget_diagnostic.py -k at_cp_40` (기준 + 새 시험) | 1 | 다섯 오류 응답은 그대로이며 경고가 없어 5개 실패 | `cause.log` |
+| `bash .build/notion-diag/notion-suite.sh` (기준 + 새 시험) | 1 | 698개 통과, 신규 진단 검증 8개만 실패 | `suite-baseline.log` |
+| `bash .build/notion-diag/notion-suite.sh` (후보) | 0 | 706개 통과, 실패 0개 | `suite-candidate.log` |
+| `python3 .build/notion-diag/compare-suites.py` | 0 | 기준의 실패 8개가 통과로 바뀌었고 신규 실패 0개 | `suite-comparison.log` |
+| 게이트웨이 가상 환경에서 `./airport-check` (기준·후보) | 각각 0 | 운영 배치와 조립 검사 통과. 기준선 변경 없음. | `airport-baseline.log`, `airport-candidate.log` |
+| `git commit --only`에 포함된 `airport-check --snapshot` | 0 | 커밋 대상 경계 검사 통과, 제품 코드와 새 시험 두 파일만 커밋 | `commit.log` |
+
+현재 실행 원본은 기준과 바이트 단위로 일치한다. 후보 독립 검토 뒤 TASK-05의 서버 적용과 AT-CP-45가 남아 있다.
