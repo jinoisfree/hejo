@@ -158,3 +158,13 @@
 **판정.** 완료 · 조건 교차 모델(구현 Sonnet, 검토 Opus).
 - 남은 것: 사용자 화면 푸시 승인(github/main ← P′), 그 뒤 사장이 직접 `hejo-ship publish --prepared`.
 - 다음은 대체되어 게시하지 않는다: 이전 P `f686dc3`, `b7e3b904`, S2.13의 앱 ZIP.
+
+### APP 게시 확인(2026-12-02)
+
+- github/main = `3eb97e1d7f3980b4394d034ebd287a610376fd9c`(사장 직접 빨리 감기 푸시)
+- 태그 `v0.2.14` = 같은 커밋
+- 릴리스 `hejo 0.2.14`: Latest, 초안 아님
+- 자산:
+  - `hejo-0.2.14-arm64.zip`: 7,300,289바이트, sha256 `fff4a438…0b3d`(prepared.json과 같음)
+  - `appcast.xml`: 972바이트
+- 판정: 완료 · 교차 모델
