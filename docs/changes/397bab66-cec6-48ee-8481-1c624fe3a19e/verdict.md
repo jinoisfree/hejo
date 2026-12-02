@@ -197,3 +197,11 @@
 **[미실행].** 실제 서버에서 해제 실물 확인. W2에서 사용자가 직접 하거나 생략한다.
 
 **판정.** 완료 · 교차 모델. 남은 것: 푸시(github/main ← P), 사장 `hejo-ship publish`, W2.
+
+### W1 게시 확인(2026-12-02)
+
+- github/main = 태그 `v0.2.15` = `686f7effc672a66e973abc81c17533834675f48a`(사장 직접 빨리 감기 푸시와 `hejo-ship publish`)
+- 릴리스 `hejo 0.2.15`: Latest, 초안 아님
+- 자산:
+  - `hejo-0.2.15-arm64.zip`: 7,300,516바이트, sha256 `4523693c…ac82`(prepared.json과 같음)
+  - `appcast.xml`: 972바이트
