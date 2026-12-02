@@ -5,16 +5,16 @@
 
 | TASK | 내용 | REQ/AC | 선행 | 상태 |
 |---|---|---|---|---|
-| TASK-01 | 비교 도구 작성, 두 판 실행 환경 준비, 정리 전(`3546d2c`) 비교 결과 측정 | REQ-HHF-03 전체, REQ-HHF-04 AC-01 | 없음 | 구현 완료(`8eaed11`), 1회차 검증 확인 |
-| TASK-01b | verdict V-2: 파일 단위 약속도 기준판에서 수집된 시험 이름을 기대 목록으로 써서, 후보판에서 빠진 시험을 `관측 못함`으로 잡는다 | REQ-HHF-03 AC-04 | TASK-01 | 대기 |
-| TASK-02 | 이동 모듈 주소 결정 한 곳 + 5곳 교체 + 두 판 수락 시험 | REQ-HHF-02(AC-04 포함) | TASK-01(측정 뒤) | 대기 |
-| TASK-03 | (3판) 앱→직원 수신 분배 한 곳 + 전달자 등록표 + 턴 주인 기준 정리, 설치 `FORWARDER` 블록과 갱신·제거 인정 | REQ-HHF-06, REQ-HHF-07 | TASK-02 | 대기 |
-| TASK-03b | verdict 2회차 V-4: 새 설치에서 보조 블록 거부 제거(바꾸기 전 값을 영수증에 남기고 교체), `tests/acceptance/test_install.py`의 `seed_existing`·AT-HF-28·38 입력 원복(기대값만 새 보조 블록), AT-HHF-24 (가)~(라) | REQ-HHF-07 AC-03 | TASK-03 | 대기 |
-| TASK-03c | 비교 도구 알려진 막힘 목록(AT-HHF-20 다 한 항목) | REQ-HHF-03 AC-07 | TASK-03b | 대기 |
-| TASK-04 | 실패·멈춤 원인 분류와 시험 정리(허용 사용자 시험·허용 목록 밖 거부 시험, 전달 시험, Discord 두 시험 verdict V-3 포함) | REQ-HHF-01(AC-05 포함), REQ-HHF-04 AC-02·05·06 | TASK-03 | 대기 |
-| TASK-05 | 최종 비교, `scripts/test.sh`, 개인값 검사, 변경 범위 확인 | REQ-HHF-04 AC-03·04, REQ-HHF-05 | TASK-04 | 대기 |
+| TASK-01 | 비교 도구 작성, 두 판 실행 환경 준비, 정리 전(`3546d2c`) 비교 결과 측정 | REQ-HHF-03 전체, REQ-HHF-04 AC-01 | 없음 | 검증 완료(4회차, `7794445`) |
+| TASK-01b | verdict V-2: 파일 단위 약속도 기준판에서 수집된 시험 이름을 기대 목록으로 써서, 후보판에서 빠진 시험을 `관측 못함`으로 잡는다 | REQ-HHF-03 AC-04 | TASK-01 | 검증 완료(4회차, `7794445`) |
+| TASK-02 | 이동 모듈 주소 결정 한 곳 + 5곳 교체 + 두 판 수락 시험 | REQ-HHF-02(AC-04 포함) | TASK-01(측정 뒤) | 검증 완료(4회차, `7794445`) |
+| TASK-03 | (3판) 앱→직원 수신 분배 한 곳 + 전달자 등록표 + 턴 주인 기준 정리, 설치 `FORWARDER` 블록과 갱신·제거 인정 | REQ-HHF-06, REQ-HHF-07 | TASK-02 | 검증 완료(4회차, `7794445`) |
+| TASK-03b | verdict 2회차 V-4: 새 설치에서 보조 블록 거부 제거(바꾸기 전 값을 영수증에 남기고 교체), `tests/acceptance/test_install.py`의 `seed_existing`·AT-HF-28·38 입력 원복(기대값만 새 보조 블록), AT-HHF-24 (가)~(라) | REQ-HHF-07 AC-03 | TASK-03 | 검증 완료(4회차, `7794445`) |
+| TASK-03c | 비교 도구 알려진 막힘 목록(AT-HHF-20 다 한 항목) | REQ-HHF-03 AC-07 | TASK-03b | 검증 완료(4회차, `7794445`) |
+| TASK-04 | 실패·멈춤 원인 분류와 시험 정리(허용 사용자 시험·허용 목록 밖 거부 시험, 전달 시험, Discord 두 시험 verdict V-3 포함) | REQ-HHF-01(AC-05 포함), REQ-HHF-04 AC-02·05·06 | TASK-03 | 검증 완료(4회차, `7794445`) |
+| TASK-05 | 최종 비교, `scripts/test.sh`, 개인값 검사, 변경 범위 확인 | REQ-HHF-04 AC-03·04, REQ-HHF-05 | TASK-04 | 검증 완료(4회차, `7794445`) |
 
-| TASK-06 | 3회차 V-6·V-7: `app/Tests/`의 Python 연동 대역(`rooms_fixture.py`, `agent_management_fixture.py`, 같은 방식의 다른 대역)이 가짜 보조 직원과 실행 중 만든 직원에게 hejo 전달자를 연결. 로그인 세션에서 `bash scripts/test.sh` 종료 0(실패 시 같은 환경 `3546d2c` 비교) | REQ-HHF-05 AC-01, AT-HHF-16 | TASK-05 | 대기 |
+| TASK-06 | 3회차 V-6·V-7: `app/Tests/`의 Python 연동 대역(`rooms_fixture.py`, `agent_management_fixture.py`, 같은 방식의 다른 대역)이 가짜 보조 직원과 실행 중 만든 직원에게 hejo 전달자를 연결. 로그인 세션에서 `bash scripts/test.sh` 종료 0(실패 시 같은 환경 `3546d2c` 비교) | REQ-HHF-05 AC-01, AT-HHF-16 | TASK-05 | 검증 완료(4회차, `7794445`) |
 
 ## 범위 밖 후속 (이 작업에서 하지 않음)
 

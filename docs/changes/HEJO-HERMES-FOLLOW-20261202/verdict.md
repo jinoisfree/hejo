@@ -87,3 +87,21 @@
 7. **미검증 범위:** `bash scripts/test.sh` 앱 단계 전체(V-6·V-7). 실물(4)은 F4다. F7은 범위 밖이다.
 8. **부분 완료 원인 분류:** 설계·계약 오류(요구 불변, 계획이 시험 장치까지 금지 범위에 넣음)와 환경 차이(V-7). 완료까지 남은 조건: V-6 대역 수정 → 로그인 세션에서 `bash scripts/test.sh` 종료 0 → 바뀐 대역의 범위 검토.
 9. **현재 명세 반영 요청:** 없음.
+
+## 검증 판정: HEJO-HERMES-FOLLOW-20261202 / 4회차 (최종)
+
+1. **판정: 완료**(이 작업 범위: hejo가 Hermes 공식 안정판을 따라가기 위한 정리). 운영 Hermes 업데이트(F3)는 범위 밖이다. F3는 F7(프로젝트 이어 보내기)과 F1(사용량 증거)이 끝나기 전까지 보류이며, 비교 도구가 알려진 막힘으로 이 보류를 자동 유지한다.
+2. **검증 조건:** 교차 모델(구현 codex/gpt-6.2-sol, 검증 Claude). 대상은 worktree 브랜치 `hejo-hermes-follow-public-20261202`이다. 코드 커밋은 `c18f2dbd1c8fc652fe7112c93b76f12ffdaf1baa`, 최종 `7794445ab14976d2630d49a6033ea4b080978ee2`(보고서만 추가)이며 작업 트리는 깨끗하다. 공개 `github/main` `3546d2c`에서 빨리 감기로 이어진다.
+3. **설계 적합성(4.2):** 3.3판 설계는 REQ-HHF-01~07과 AC를 충족한다. 프로젝트 이어 보내기(REQ-HHF-06 AC-07)는 사용자 결정대로 F7로 분리했고, 알려진 막힘 한 항목으로만 남는다. ADR-0002(Hermes 본체 우선)에 맞는다. Hermes 본체 수정은 0이다.
+4. **직접 확인한 것(검증자 실행):**
+   - 로그인 세션, 구현 담당과 같은 조건(짧은 임시 경로, 기준판 `ebb026eef8` archive, PyYAML 임시 사본, 임시 Hermes 홈)으로 `bash scripts/test.sh`를 실행했다. **종료 0**: Python 1,253 통과·하위 단언 62, `AT99_OFFICIAL_DELIVERY_PASS`, `APP_TEST_OK`, `RESULT_DONE_WIRE_PASS`. 로그는 worktree `.build/hermes-follow/verify/v4-full-login.log`이고, 임시 폴더는 지웠다.
+   - 앞선 회차의 직접 실행: 두 판 `gateway_delivery` 사례별 결과(3회차), 두 판 모듈·설치 시험 61/61(2회차), 비교 도구 자체 시험.
+   - 비교 결과 `v32-final-r3/compare.json`: 둘 다 통과 1263, 알려진 막힘 F7 1.
+   - 범위: `app/` 변경은 `app/Tests/agent_management_fixture.py`·`rooms_fixture.py`(전달자 연결만, 단언 유지)이고, `schemas/`·`hub/` 변경은 0이다. 제품 변경은 `gate/adapter.py`·`gate/buttons.py`·`gate/hermes_modules.py`·`install/hejo-install`이고, 도구는 `scripts/hermes_compare*.py`다.
+   - 검증자 첫 두 실행(긴 기본 TMPDIR, PyYAML 누락)은 환경 차이로 무효이며 판정에 쓰지 않았다.
+   - 도달 증거 수준: 3. 실물(4)은 F4다.
+5. **지적:** V-1~V-7 모두 해소. 미해결 차단 없음.
+6. **기획설계로 넘긴 것:** 현재 명세 반영(F6): `docs/spec/current/hermes-follow.md`(따라가기 절차·비교 도구·알려진 막힘), ARCHITECTURE 4절 수신 문장(전달자 처리기)과 6절 보조 블록. 이 반영은 공개 반영(푸시) 뒤에 한다.
+7. **남은 위험:** 운영 서버 문 줄에는 아직 적용되지 않았다(F4). 서버에 설치하기 전에는 보조 프로필 블록 갱신을 실물로 확인해야 한다. F7·F1·F2·F5는 후속이다.
+8. **해당 없음**(완료).
+9. **현재 명세 반영 요청:** REQ-HHF-01~07, 비교 도구 사용법, 알려진 막힘 규칙, ADR-0002 링크 → tasks F6.
