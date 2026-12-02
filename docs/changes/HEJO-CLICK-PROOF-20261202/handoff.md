@@ -57,4 +57,4 @@
 ## 인계 전 점검
 - 2026-12-02 확인: 서버 문 링크가 `a307916eaad3-room-w5`이고, 이 릴리스의 `gate/journal.py` 접기 줄이 `3546d2c`와 같다. 운영 저장소 notion `api.py`가 서버 실행 원본과 같다.
 - G1~G4: 요구·AC·시험·TASK 연결, 기준 커밋, 롤백 있음.
-- 사전 독립 검토(30-verification 3.1 계약7): 1회차 BLOCKED(차단 2·권고 1) → 2판, 2회차 BLOCKED(차단 2) → 3판. 모두 수용([plan-review.md](plan-review.md)). 3회차 판정을 받은 뒤 G3를 통과한다. 사용자 화면 승인은 검토가 아니라 운영 작업 허가로 기록한다.
+- 사전 독립 검토(30-verification 3.1 계약7): 1회차 BLOCKED(차단 2·권고 1) → 2판, 2회차 BLOCKED(차단 2) → 3판. 모두 수용([plan-review.md](plan-review.md)). 3회차 판정을 받은 뒤 G3를 통과한다. → 3회차 APPROVED, G3 통과. 사용자 화면 승인은 검토가 아니라 운영 작업 허가로 기록한다.
