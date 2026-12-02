@@ -1,0 +1,26 @@
+# HEJO-CLICK-PROOF 수락 시험 명세
+
+- 상태: 명세 확정, 코드 미작성(구현 담당이 `gate/tests/test_click_proof.py`로 옮긴다. 기대값·합격 기준의 소유는 계획 담당)
+- 원본 요구: [spec](../../docs/changes/HEJO-CLICK-PROOF-20261202/spec.md)
+- 환경: 임시 `HERMES_HOME`, 가짜 직원 명부(직원 A·B), 방 하나(구성원 A·B). 실제 홈·실제 기록장을 읽거나 쓰지 않는다.
+
+| 시험 ID | AC | 입력 | 기대값 | 기준 커밋 `3546d2c`에서 |
+|---|---|---|---|---|
+| AT-CP-01 | AC-01 | 기록장에 사장 글 줄(`_meta={"recipients":["A"],"undo":{"button_id":"x"}}`) → 같은 id의 state 줄(`_meta={"delivered":"t"}`) | `message(id)["_meta"]` == `{"recipients":["A"],"undo":{"button_id":"x"},"delivered":"t"}` | 실패(recipients·undo 없음) |
+| AT-CP-02 | AC-02 | 글 줄 `_meta={"room_request_v1":{"state":1},"recipients":["A"]}` → state 줄 `_meta={"room_request_v1":{"state":2}}` | `room_request_v1 == {"state":2}`(안쪽 합치기 없음), `recipients == ["A"]` | room_request_v1 통과, recipients 실패 |
+| AT-CP-03 | AC-02 | 글 줄 `_meta={"buttons":{"b1":{…},"b2":{…}}}` → edit 줄 `buttons=[…새 버튼…]`, `_meta={"buttons":{"b3":{…}}}` | `_meta.buttons`의 열쇠 == `{"b3"}` | 통과 |
+| AT-CP-04 | AC-03 | 글 줄 `_meta={"buttons":{…},"files":[]}` → edit 줄 `buttons=[]` | `"buttons" not in _meta`, `"files" in _meta` | 통과 |
+| AT-CP-05 | AC-03 | 글 줄 → delete 줄 / 지운 스레드의 글 / 지운 방의 글 | 모두 None | 통과 |
+| AT-CP-06 | AC-04 | AT-CP-01 기록장의 `page(0)` 출력과 파일 줄 수 | 고치기 전과 같은 출력(`_meta` 없음), 파일 줄 수 변화 0 | 통과 |
+| AT-CP-07 | AC-05 | 가짜 문으로 방 안 직원 A 글(버튼 있음)에 사장이 `승인`을 누르는 흐름(`click` 처리 → `_deliver_answer` → 전달 표시 state 줄 기록까지). 그 뒤 `owner_message("A", "room:<방>", <스레드>, <답 글 id>)` | dict, `msg_id`=답 글 id, `text`="승인", `answer_to`=원 글 id | 실패(None) |
+| AT-CP-08 | AC-06 | AT-CP-07 뒤 `owner_message("B", …)` / 다른 스레드 / `chat_id`가 다른 방 / 방을 지운 뒤 / 직원 글 id | 모두 None | 통과 |
+| AT-CP-09 | AC-05 | 1:1 대화(방 아님) 버튼 답에 같은 흐름 | dict(지금과 같음) | 통과 |
+
+## 수동·실환경 시험
+
+| 시험 ID | AC | 방법 | 합격 기준 | 증거 수준 |
+|---|---|---|---|---|
+| AT-CP-20 | AC-08 | 서버 적용 절차(handoff TASK-02) | `--check` 종료 0, 플랫폼 모두 연결, 새 오류 줄 0 | 3 |
+| AT-CP-21 | AC-09 | 재시작 뒤 기록장 사본(임시 폴더)을 설치본 코드 `Journal`로 열어 ops-targets의 버튼 답 글 id들을 `message()` | `_meta.recipients`에 해당 직원 | 3 |
+| AT-CP-22 | AC-10 | 사장이 신고 스레드에서 `승인`을 누름 | 직원 도구 성공, "index unavailable" 없음, 그 시각 `reason=gate_none` 줄 0 | 4 |
+| AT-CP-30 | AC-11·12 | 가짜 노션 재현(handoff TASK-03) | 오류를 낸 검사 하나와 HTTP 횟수·경과 시간·경로 목록을 근거와 함께 보고 | 2 |
