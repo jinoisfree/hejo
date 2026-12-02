@@ -82,3 +82,38 @@ TASK-01의 도구와 정리 전 측정을 인계한다. TASK-02의 시제품은 
 - `python scripts/test_hermes_compare.py -v`(후보판 Python) 종료 0, 시험 4개 통과. `.build/hermes-follow/tool-tests-final.log`.
 - `python3 scripts/scan_private.py --home <임시 빈 홈>` 종료 0. 트리 구조 검사를 수행했다. `.build/hermes-follow/private-scan.log`.
 - 변경 체크에서 `gate/`, `schemas/`, `app/`, `install/`, `hub/`, `tests/acceptance/`의 추적 변경 0.
+
+## 3판 구현 인계
+
+**판단: 부분 구현, AT-HHF-20 프로젝트 이어 보내기에서 보류.** 기준 커밋은 1회차 구현 `8eaed114cb763be471acf9d619b74cfa5c15b178`이다. 계획 3판은 개발 기록 `5c7afbd`다. 위험도 고위험, 요구 증거 수준 3. 공개 작업 트리 안에서 구현했고 Hermes 저장소는 지정 두 커밋의 `git archive`로만 다시 풀었다. 같은 운영 시험 Python 3.14.7을 읽기 전용으로 썼으며, 앞서 공식 잠금 파일로 만든 임시 후보 venv의 Python 3.14.8을 재사용했다. 두 판에서 기존 시험 대역용 PyYAML 6.0.3 임시 사본을 공통으로 제공했다.
+
+### 변경과 보호 계약
+
+| 단계 | 변경 | 보호 계약 |
+|---|---|---|
+| TASK-01b | `scripts/hermes_compare.py`와 자체 시험에서 파일 단위 약속의 기준판 수집 노드를 기대 목록에 명시 | 같은 약속 파일의 일부가 후보판 결과에서 빠져도 관측 못함과 종료 1 |
+| TASK-02 | `gate/hermes_modules.py`에서 네 Hermes 모듈 주소 선택, `gate/buttons.py`·`gate/adapter.py`의 직접 import 다섯 곳 교체 | 기존 버튼과 그림 동작. 새 주소 또는 그 상위 모듈 부재 때만 이전 주소로 전환 |
+| TASK-03 수신 | `gate/adapter.py`에 연결된 전달자 등록과 수신 분배 추가. 주소를 고른 어댑터가 `build_source`를 호출하고 동일 어댑터에 이벤트를 넣는다 | 후보판은 `build_source`가 붙인 실제 전송 어댑터 출처도 대조한다. 이 경계 때문에 메시지를 기본 어댑터에서 만든 뒤 전달자로 넘기는 구현은 거부됐다. 프로젝트 바쁨 판정·응답 후 진행 정리 콜백은 받는 어댑터에 귀속한다. 전달자가 없을 때는 기록장을 보존하고 기존 WebSocket 오류 프레임으로 `hejo_profile_unserved`를 보낸다 |
+| TASK-03 설치 | `install/hejo-install`과 설치 수락 시험에 보조 블록 허용 목록, 옛 값 갱신·제거, 사장 값 보존 추가 | 기존 설치 영수증의 제거용 원본과 갱신 직전 블록을 함께 보존한다. 재시도와 제거는 옛 값·새 값을 모두 hejo 값으로 인식한다. 기존 설치 시험의 복원 입력은 새 정책이 허용하는 옛 보조 블록으로 바꿨고 그대로 복원한다는 단언은 유지했다 |
+| 실제 게이트웨이 시험 | `gate/tests/gateway_delivery.py`는 기존 전달·재접속 4건, 기본 리스너 하나를 유지하고 수신·인가·분배 사례를 추가 | Hermes 자체 API의 TCP 소켓과 hejo의 실제 바인딩을 구별한다. 임시 게이트웨이와 가짜 모델만 사용 |
+
+### 관측과 변경 전후 대조
+
+- AT-HHF-19에서 두 판 모두 유효한 출입증으로 보조 직원 턴 1건과 해당 직원 표시 답장 1건이 발생했다. 같은 시험에서 무효 출입증 두 경우는 직원 턴 0이었다. 두 판 모두 직원 발신·예약 발신 4건, hejo TCP 리스너 1개, 전달자 리스너·기록장 0이었다.
+- AT-HHF-20 기준판은 방 글, 방 요청 시작, 기본 직원 글, 프로젝트 이어 보내기까지 모두 실제 턴과 답장으로 확인했다. 후보판은 앞의 세 경로를 통과했다. 프로젝트 이어 보내기는 보조 직원 어댑터 경로에 들어간 뒤 `Native admission refused: invalid_params (metadata)`가 기록됐고, 직원 답장 대기 단정에서 실패했다. 전체 출력을 두 판의 `.build/hermes-follow/v3-ingress-paths/`에 보존했다.
+- AT-HHF-22에서 전달자 미연결로 사장 글 기록 뒤 앱 오류 1건이 생겼으며 직원 턴·답장은 0건이었다. AT-HHF-26에서 기본 프로필의 허용 목록을 둔 상태로 보조 설정의 허용 목록만 빼자 두 판 모두 Hermes가 거부했고 직원 턴·답장은 0건이었다. `gate/`의 보조 허용 목록 기본값은 추가하지 않았다.
+- 업그레이드·제거는 가짜 홈에서 검증했다. 실제 운영 적용의 롤백은 기존 영수증 제거 및 이전 판 재설치이며, 운영 작업 F4에서 실물과 함께 검토한다.
+
+### 멈춘 근거
+
+후보판 `gateway/session_envelope.py:30–48,119–133`은 기본 네이티브 이벤트의 메타데이터를 닫힌 목록으로 판정한다. `gate/adapter.py`의 `deliver_project`는 이전부터 `project_continuation`과 `project_delivery`를 보내며 `allow_gateway_control=False`로 원문이 승인·정지 같은 게이트웨이 제어에 쓰이지 않도록 한다. 후보판에서도 제어 금지 필드 자체는 보존 대상이지만, 프로젝트 메타데이터가 별도로 거부됐다. 분배 적용 이후 새로 확인한 호환 범위 밖 경계다. 후속 설계는 공식 경로에서 기존 프로젝트 이어 보내기의 제어 금지, 원래 대화로 답장, 보조 직원 실행, 재시도 의미를 함께 보존할 수 있는지 확인해야 한다. 이 상태로 운영 승인하기에는 근거가 부족하다.
+
+### 자체 시험과 두 변이
+
+- 비교 도구 자체 시험 5건 종료 0. `.build/hermes-follow/v3-tool-tests.log`.
+- 모듈 주소 수락 시험 판별 5건 종료 0/0. `.build/hermes-follow/v3-modules/`.
+- 기존 전달 및 허용·허용 목록 제외·전달자 부재·보조 목록 부재 시험 종료 0/0. `.build/hermes-follow/v3-ingress-cases/`. AT-HHF-20까지 포함한 후속 시험 종료 0/1. `.build/hermes-follow/v3-ingress-paths/`.
+- 설치 시험 판별 56건 종료 0/0. `.build/hermes-follow/v3-install/`.
+- 변이 1. 격리 복사본에서 보조 어댑터 선택을 기본 어댑터로 되돌렸다. 후보판 게이트웨이 종료 1, AT-HHF-19에서 `profile_mismatch`, 직원 턴·답장 0/0. 추적 변경본에는 변이를 적용하지 않았다. `.build/hermes-follow/v3-mutation-routing-000.log`.
+- 변이 2. 시험에서 보조 허용 목록만 빼자 기본 프로필 목록을 둔 상태에서도 두 판 모두 Hermes 인가 거부 및 직원 턴·답장 0/0. 정상을 입증한 시험과 별개인 실행으로 확인했다. `.build/hermes-follow/v3-ingress-cases/`의 `forwarder_allowlist_missing`.
+- 도달한 증거 수준 3은 위 실험에서 실제 소스의 게이트웨이·설치 경로를 실행한 범위다. AT-HHF-21의 두 동시 턴·중지 시험은 미실행이다. TASK-04 시험 정리와 TASK-05 전체 비교·기준판 기존 시험·앱 시험은 미실행이며, 비교 도구에 신규 세부 약속 결과를 연결하는 작업도 남았다. 운영 설정, 실제 설치와 외부 메시지 전송은 수행하지 않았다.

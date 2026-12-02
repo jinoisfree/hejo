@@ -43,6 +43,21 @@ class ComparisonTests(unittest.TestCase):
                     self.assertEqual(unproven, [node] if expected_exit else [])
                     self.assertEqual(warnings, [extra] if title == "non-promise failure" else [])
 
+    def test_missing_case_from_promised_file_blocks_candidate(self):
+        file = "gate/tests/test_progress.py"
+        kept = file + "::test_kept"
+        missing = file + "::test_missing"
+        baseline = {file: {"nodes": {kept: compare.PASS, missing: compare.PASS}, "exit_code": 0}}
+        candidate = {file: {"nodes": {kept: compare.PASS}, "exit_code": 0}}
+        rows = compare.comparison([file], baseline, candidate)
+        absent = next(row for row in rows if row["test"] == missing)
+        self.assertTrue(absent["promise"])
+        self.assertEqual(absent["candidate"], compare.UNOBSERVED)
+        unproven, warnings = compare.decisions(rows)
+        self.assertEqual(unproven, [missing])
+        self.assertEqual(warnings, [])
+        self.assertEqual(compare.exit_code(unproven, []), 1)
+
     def test_collection_and_skip_are_unobserved(self):
         node = "test_probe.py::test_contract"
         skip = [("collected", [node]), ("test", node, "setup", "skipped")]

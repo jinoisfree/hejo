@@ -36,7 +36,7 @@ def isolate(sandbox):
     sys.addaudithook(audit)
 
 
-def setup(root):
+def setup(root, mode="allowed"):
     import yaml
     from hermes_cli.profiles import create_profile
     secondary = create_profile("beta", no_alias=True, no_skills=True)
@@ -45,10 +45,12 @@ def setup(root):
         plugin.mkdir(parents=True, exist_ok=True)
         (plugin / "plugin.yaml").write_text("name: hejo\nkind: platform\nversion: 1.0.0\n")
         (plugin / "__init__.py").write_text("from gate import register as gate_register\nfrom gate.tests.gateway_delivery import register_peer\ndef register(ctx):\n    gate_register(ctx)\n    register_peer(ctx)\n")
-        extra = ({"port": 0, "listen": ["127.0.0.1"], "allowed_users": ["owner"]}
-                 if name == "default" else {"role": "forwarder"})
+        extra = ({"port": 0, "listen": ["127.0.0.1"]} if name == "default" else {"role": "forwarder"})
+        if name == "default" or mode != "missing-allowlist":
+            extra["allowed_users"] = ["someone-else" if mode == "excluded" else "owner"]
         platforms = {"probe_peer": {"enabled": True, "token": f"fixture-{name}"},
-            "hejo": {"enabled": True, "home_channel": {"platform": "hejo", "chat_id": name, "name": "Fixture"}, "extra": extra}}
+            "hejo": {"enabled": name == "default" or mode != "missing-forwarder",
+                     "home_channel": {"platform": "hejo", "chat_id": name, "name": "Fixture"}, "extra": extra}}
         config = {"plugins": {"enabled": ["hejo"]},
                   "gateway": {"multiplex_profiles": True, "platforms": platforms},
                   "agent": {"gateway_startup_warmup_timeout": 0},
@@ -78,7 +80,27 @@ def register_peer(ctx):
                           check_fn=lambda: True, is_connected=lambda config: config.enabled)
 
 
-async def exercise(runner, secondary):
+def observe_hejo_bindings():
+    from gate.server import GateServer
+
+    sockets = []
+    hejo_start = GateServer.start.__code__
+
+    def observe(event, args):
+        if event != "socket.bind" or not isinstance(args[1], tuple):
+            return
+        frame = sys._getframe(1)
+        while frame is not None:
+            if frame.f_code is hejo_start:
+                sockets.append(args[0])
+                return
+            frame = frame.f_back
+
+    sys.addaudithook(observe)
+    return sockets
+
+
+async def exercise(runner, secondary, sockets):
     from aiohttp import ClientSession
     from gateway.config import Platform
     from gateway.run import _profile_runtime_scope
@@ -88,8 +110,11 @@ async def exercise(runner, secondary):
     primary = runner.adapters[Platform("hejo")]
     own = runner._profile_adapters["beta"]
     peers = [runner.adapters[Platform("probe_peer")], own[Platform("probe_peer")]]
-    listeners = [c.laddr.port for c in psutil.Process().net_connections(kind="tcp") if c.status == psutil.CONN_LISTEN]
+    listening_ports = {c.laddr.port for c in psutil.Process().net_connections(kind="tcp")
+                       if c.status == psutil.CONN_LISTEN}
+    listeners = [sock.getsockname()[1] for sock in sockets]
     assert listeners == [primary.server.port]
+    assert primary.server.port in listening_ports
     assert own[Platform("hejo")].is_connected
     assert own[Platform("hejo")].server is None and own[Platform("hejo")].journal is None
     async with ClientSession(trust_env=False) as client:
@@ -155,10 +180,187 @@ async def exercise(runner, secondary):
             "new_threads": 4, "offline_replayed": 2, "employee": "beta", "other_platform_sends": 0}
 
 
-async def child(sandbox):
+def use_model_fixture(run, calls):
+    import types
+
+    class FixtureAgent:
+        def __init__(self, **kwargs):
+            self.tools = []
+
+        def run_conversation(self, message, conversation_history=None, task_id=None, **kwargs):
+            from gateway.session_context import get_session_env
+            from hermes_constants import get_hermes_home
+            calls.append({"text": message, "home": str(get_hermes_home()),
+                          "message_id": get_session_env("HERMES_SESSION_MESSAGE_ID"),
+                          "scope": get_session_env("HERMES_SESSION_SCOPE_ID"),
+                          "thread": get_session_env("HERMES_SESSION_THREAD_ID")})
+            return {"final_response": "Fixture employee reply", "messages": [], "api_calls": 1}
+
+    fake = types.ModuleType("run_agent")
+    fake.AIAgent = FixtureAgent
+    sys.modules["run_agent"] = fake
+    run._resolve_runtime_agent_kwargs = lambda: {"api_key": "fixture"}
+
+
+async def exercise_authorization(primary, calls, mode):
+    from aiohttp import ClientSession
+    import logging
+    import uuid
+
+    rejected = asyncio.Event()
+    unserved = asyncio.Event()
+
+    class Denials(logging.Handler):
+        def emit(self, record):
+            if record.getMessage().startswith("Unauthorized user"):
+                rejected.set()
+            if record.getMessage() == "hejo_profile_unserved":
+                unserved.set()
+
+    loggers = [logging.getLogger(name) for name in ("gateway.run", "gate.adapter")]
+    handler = Denials()
+    for logger in loggers:
+        logger.addHandler(handler)
+    try:
+        async with ClientSession(trust_env=False) as client:
+            async def connect(**proof):
+                socket = await client.ws_connect(f"http://127.0.0.1:{primary.server.port}/v1/ws")
+                await socket.send_json({"v": 1, "type": "hello", "device_name": "Fixture",
+                                        "app_version": "test", **proof})
+                return socket, await socket.receive_json(timeout=5)
+
+            if mode == "allowed":
+                for proof in ({}, {"token": "invalid-fixture-pass"}):
+                    socket, first = await connect(**proof)
+                    try:
+                        assert first["type"] != "welcome"
+                        assert (await socket.receive(timeout=5)).type.name in {"CLOSE", "CLOSED"}
+                    finally:
+                        await socket.close()
+                assert not calls
+
+            socket, welcome = await connect(pair_code=primary.auth.pair_code())
+            assert welcome["type"] == "welcome"
+            assert (await socket.receive_json(timeout=5))["type"] == "sync_done"
+            thread = str(uuid.uuid4())
+            await socket.send_json({"v": 1, "type": "send", "id": str(uuid.uuid4()),
+                                    "employee": "beta", "thread": thread,
+                                    "client_msg_id": str(uuid.uuid4()), "text": "Fixture question"})
+            frames = []
+            if mode != "allowed":
+                await asyncio.wait_for((unserved if mode == "missing-forwarder" else rejected).wait(), 5)
+                while True:
+                    try:
+                        frame = await socket.receive_json(timeout=0.5)
+                    except TimeoutError:
+                        break
+                    frames.append(frame)
+            else:
+                try:
+                    async with asyncio.timeout(10):
+                        while not any(frame.get("text") == "Fixture employee reply" for frame in frames):
+                            frames.append(await socket.receive_json())
+                except TimeoutError:
+                    print("AUTHORIZATION_UNPROVEN " + json.dumps({
+                        "case": "owner_allowed", "turns": len(calls), "replies": 0,
+                        "frames": [frame["type"] for frame in frames],
+                    }), flush=True)
+                    raise
+            replies = [frame for frame in frames if frame.get("text") == "Fixture employee reply"]
+            if mode != "allowed":
+                assert len(calls) == 0 and replies == []
+                if mode == "missing-forwarder":
+                    errors = [frame for frame in frames if frame["type"] == "error"]
+                    assert len(errors) == 1 and errors[0]["code"] == "hejo_profile_unserved"
+                    assert any(frame.get("text") == "Fixture question" and frame["type"] == "message"
+                               for frame in frames)
+            else:
+                assert len(calls) == 1 and len(replies) == 1
+                assert replies[0]["employee"] == "beta" and replies[0]["thread"] == thread
+            await socket.close()
+    finally:
+        for logger in loggers:
+            logger.removeHandler(handler)
+    evidence = {"turns": len(calls), "replies": len(replies),
+                "frames": [frame["type"] for frame in frames]}
+    if mode != "allowed":
+        return {{"excluded": "owner_excluded",
+                 "missing-allowlist": "forwarder_allowlist_missing",
+                 "missing-forwarder": "forwarder_missing"}[mode]: evidence}
+    return {"owner_allowed": evidence, "invalid_pass_rejected": {"turns": 0, "cases": 2}}
+
+
+async def exercise_other_ingress(primary, calls, secondary):
+    from aiohttp import ClientSession
+    from gate.room_request_approvals import Request
+    from uuid import uuid4
+
+    async def frame_of(socket, predicate):
+        async with asyncio.timeout(10):
+            while True:
+                frame = await socket.receive_json()
+                if predicate(frame):
+                    return frame
+
+    async with ClientSession(trust_env=False) as client:
+        socket = await client.ws_connect(f"http://127.0.0.1:{primary.server.port}/v1/ws")
+        await socket.send_json({"v": 1, "type": "hello", "device_name": "Fixture", "app_version": "test",
+                                "features": ["rooms"], "pair_code": primary.auth.pair_code()})
+        assert (await socket.receive_json(timeout=5))["type"] == "welcome"
+        await frame_of(socket, lambda row: row["type"] == "sync_done")
+        await socket.send_json({"v": 1, "type": "room_save", "title": "Fixture room",
+                                "members": ["default", "beta"], "lead": "beta"})
+        room = (await frame_of(socket, lambda row: row["type"] == "room"))["room"]["id"]
+        counts = {}
+
+        async def send(profile, thread, text, **fields):
+            await socket.send_json({"v": 1, "type": "send", "employee": profile, "thread": thread,
+                                    "client_msg_id": str(uuid4()), "text": text, **fields})
+            return await frame_of(socket, lambda row: row.get("text") == text)
+
+        async def observe(case, before, profile, target_home, thread):
+            response = await frame_of(socket, lambda row: row.get("thread") == thread
+                                      and row.get("role") == "employee"
+                                      and row.get("text", "").endswith("Fixture employee reply"))
+            assert len(calls) == before + 1
+            assert Path(calls[-1]["home"]).resolve() == target_home.resolve()
+            assert calls[-1]["thread"] == thread and response["employee"] == profile
+            counts[case] = {"turns": len(calls) - before, "reply_employee": response["employee"]}
+
+        thread = str(uuid4())
+        before = len(calls)
+        await send("beta", thread, "Fixture room request", room=room)
+        await observe("room", before, "beta", secondary, thread)
+
+        thread, start = str(uuid4()), str(uuid4())
+        before = len(calls)
+        request = Request(str(uuid4()), room, thread, "beta")
+        assert await primary.deliver_start(request, start, "Fixture approved start", {})
+        await observe("start", before, "beta", secondary, thread)
+        assert calls[-1]["message_id"] == start
+
+        thread = str(uuid4())
+        before = len(calls)
+        owner_row = await send("default", thread, "Fixture default request")
+        await observe("default", before, "default", primary.server.home, thread)
+        source = {"profile": "default", "scope_id": primary.project_scope(), "chat_id": "default",
+                  "thread_id": thread, "message_id": owner_row["msg_id"]}
+        before = len(calls)
+        await primary.deliver_project(source, "beta", str(uuid4()))
+        await observe("project", before, "default", secondary, thread)
+        await socket.close()
+    return counts
+
+
+async def child(sandbox, mode):
     isolate(sandbox)
-    secondary = setup(Path(os.environ["HERMES_HOME"]))
+    secondary = setup(Path(os.environ["HERMES_HOME"]), mode)
     from gateway import run
+    from gateway.config import Platform
+
+    sockets = observe_hejo_bindings()
+    calls = []
+    use_model_fixture(run, calls)
     checks = []
     original = run.GatewayRunner._refuse_duplicate_claim
 
@@ -189,10 +391,16 @@ async def child(sandbox):
                 if ready.is_set() and runner and runner._running and runner._profile_adapters.get("beta"):
                     break
                 await asyncio.sleep(0.05)
-        results = await exercise(runner, secondary)
-        results["duplicate_checks"] = checks
-        assert checks and not any(c["refused"] for c in checks)
-        print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
+        if mode == "allowed":
+            results = await exercise(runner, secondary, sockets)
+            results["duplicate_checks"] = checks
+            assert checks and not any(c["refused"] for c in checks)
+            print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
+        authorization = await exercise_authorization(runner.adapters[Platform("hejo")], calls, mode)
+        print("AUTHORIZATION_RESULT " + json.dumps(authorization), flush=True)
+        if mode == "allowed":
+            paths = await exercise_other_ingress(runner.adapters[Platform("hejo")], calls, secondary)
+            print("INGRESS_PATHS_RESULT " + json.dumps(paths), flush=True)
     except BaseException:
         import traceback
         traceback.print_exc()
@@ -205,15 +413,24 @@ async def child(sandbox):
         print("GATEWAY_EXIT clean", flush=True)
 
 
+MODES = ("allowed", "excluded", "missing-forwarder", "missing-allowlist")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--case", choices=MODES, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.child:
-        asyncio.run(child(Path(os.environ["HEJO_GATE_TEST_SANDBOX"]).resolve()))
+        asyncio.run(child(Path(os.environ["HEJO_GATE_TEST_SANDBOX"]).resolve(), args.case))
         return
+    outcomes = [run_child(mode) for mode in ((args.case,) if args.case else MODES)]
+    raise SystemExit(next((code for code in outcomes if code), 0))
+
+
+def run_child(mode):
     # sys.path already contains the caller-provided Hermes source and optional local dependencies.
-    with tempfile.TemporaryDirectory(prefix="hejo-gateway-", dir=os.environ.get("HEJO_GATE_TEST_TMPDIR") or str(Path(os.devnull).parent.parent / "tmp")) as directory:
+    with tempfile.TemporaryDirectory(prefix="hg.", dir=os.environ.get("HEJO_GATE_TEST_TMPDIR") or "/tmp") as directory:
         sandbox = Path(directory).resolve()
         home = sandbox / "home"
         root = sandbox / "airport"
@@ -226,10 +443,8 @@ def main():
                "HERMES_DISABLE_LAZY_INSTALLS": "1",
                "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": os.pathsep.join(sys.path),
                "NO_COLOR": "1"}
-        completed = subprocess.run([sys.executable, "-m", "gate.tests.gateway_delivery",
-                                    "--child"],
-                                   cwd=sandbox, env=env, timeout=180)
-        raise SystemExit(completed.returncode)
+        command = [sys.executable, "-m", "gate.tests.gateway_delivery", "--child", "--case", mode]
+        return subprocess.run(command, cwd=sandbox, env=env, timeout=180).returncode
 
 
 if __name__ == "__main__":
