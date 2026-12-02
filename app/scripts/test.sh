@@ -96,7 +96,9 @@ if [[ -d .build/drawer-card/rail-baseline ]]; then export HEJO_DW_RAIL_BASELINE_
 # Set HEJO_SERVER_LINE_GATE to a checkout of a gate that enforces the declared disconnect meaning to check that one too.
 disconnect_mode_frames="$(mktemp)"
 .build/app-tests --disconnect-mode-frames "$disconnect_mode_frames"
-"${HEJO_PYTHON:-python3}" Tests/disconnect_mode_loopback.py "$disconnect_mode_frames" .. public
+# A tree whose gate enforces the declared meaning (the server layer) is checked as such; a tree without it as the public gate.
+if grep -q -- '--disconnect-mode' ../gate/connection_runtime.py; then local_gate_mode=server-line; else local_gate_mode=public; fi
+"${HEJO_PYTHON:-python3}" Tests/disconnect_mode_loopback.py "$disconnect_mode_frames" .. "$local_gate_mode"
 if [[ -n "${HEJO_SERVER_LINE_GATE:-}" ]]; then
   "${HEJO_PYTHON:-python3}" Tests/disconnect_mode_loopback.py "$disconnect_mode_frames" "$HEJO_SERVER_LINE_GATE" server-line
 fi
