@@ -168,3 +168,32 @@
   - `hejo-0.2.14-arm64.zip`: 7,300,289바이트, sha256 `fff4a438…0b3d`(prepared.json과 같음)
   - `appcast.xml`: 972바이트
 - 판정: 완료 · 교차 모델
+
+## W1 판정 · hejo 0.2.15 공개 후보 P `686f7ef` · 완료(푸시·게시 대기)
+
+검토 대상: P `686f7effc672a66e973abc81c17533834675f48a`(부모 `3eb97e1` 하나, 트리 `96369325` = 브랜치 `11804e5`의 트리, noreply). 인계 `handoff-w1.md` 1판, 보고 W1.1–W1.7(`0f7fc0a`).
+
+**설계 적합성.**
+- a: 행 선언을 따르고 id를 고정하지 않는다. 모르는 값은 보내지 않는다. 선언이 없으면 바이트 그대로다. 재인증은 유지된다.
+- b: 공개 자르기 창을 쓴다. 기존 붙여넣기 확인 대화상자를 없앤 것(W1.7-2)은 자르기 창의 넣기·취소가 확인을 겸하므로 수락한다.
+- c: `_record` 본문을 `_write_record` 하나로 떼고, 잠금을 가진 흐름은 `record_held`로 같은 본문을 쓴다. 두 경로가 갈라질 수 없어 수락한다(W1.7-1).
+- d: 매 호출 확인하고 기억하지 않는다. 기존 시험 한 건의 기대 변경(W1.7-3)은 AC의 의도 그대로라 수락한다.
+- e: 메모리 파생 색인이다. 원본은 journal이다.
+- 서버 층은 공개에 없다. 공개 문만 있는 공항에서는 선언이 투영되지 않아 구판 프레임이 나간다. 이 비대칭은 서버 층을 공개에서 빼기로 한 결정의 결과이며, W2에서 확인한다.
+
+**계획 담당 직접 확인(읽기).**
+- 코드 diff 확인: a(`ConnectionsWindow.swift`·`ConnectionModels.swift`), c(`adapter.py`·`room_request_flow.py`), d(`room_request_service.py`)
+- P의 부모·트리, 작업본 HEAD = P, 변경 0건. `github/main` = `3eb97e1`이며 빨리 감기다.
+- `.build/w1/`:
+  - `pfull.nonpass.tsv` = E_PUB 4쌍
+  - 완전성 등식 성립(1208+25=1233)
+  - `logs/` build·scan·prepare·test exit 모두 0
+- test.log:
+  - `AC-W1-a PASS`
+  - `LOOPBACK PASS public`·`server-line`(서버 줄 문에서 0.2.14 프레임 `UPDATE_REQUIRED`, 새 프레임은 키트에 `--disconnect-mode forget_account`)
+  - `APP_TEST_OK`
+- `prepared.json`: commit P, 0.2.15/17, 7,300,516B, sha256 `4523693c…ac82` = ZIP 실측과 같다.
+
+**[미실행].** 실제 서버에서 해제 실물 확인. W2에서 사용자가 직접 하거나 생략한다.
+
+**판정.** 완료 · 교차 모델. 남은 것: 푸시(github/main ← P), 사장 `hejo-ship publish`, W2.
