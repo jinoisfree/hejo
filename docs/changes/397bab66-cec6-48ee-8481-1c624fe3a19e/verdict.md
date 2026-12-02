@@ -205,3 +205,31 @@
 - 자산:
   - `hejo-0.2.15-arm64.zip`: 7,300,516바이트, sha256 `4523693c…ac82`(prepared.json과 같음)
   - `appcast.xml`: 972바이트
+
+## W2a 판정 · 서버 문 후보 S′ `97646a8` · 완료(W2b 실제 적용은 사용자 승인 대기)
+
+검토 대상: S′ `97646a8108f9e36604132745643334529fcc4af6`(브랜치 `hejo-server-line-20261202-w2`, `686f7ef` 위 8커밋). 인계 `handoff-w2.md` 1판, 보고 impl-report W2a 절(`29798b1`).
+
+**설계 적합성(4.2).**
+- 서버 층 7커밋은 충돌 없이 다시 얹혔다.
+- 마지막 1커밋은 `app/scripts/test.sh` 3줄이다. 서버 층 트리에서는 자기 문을 server-line 모드로 시험하게 바꿨다. 제품·설치 파일은 바뀌지 않았으므로 수락한다.
+- 키트는 바꾸지 않는다. 새 칸은 없고, 사장 칸에도 쓰지 않는다.
+
+**계획 담당 직접 확인(읽기).**
+- 작업본 HEAD = S′, 변경 0건. 기존 브랜치 `hejo-server-line-20261202`는 그대로다.
+- `git diff 9047ebc 1772a53 -- gate install`과 `git diff c0fda0d 686f7ef -- gate install`은 index·@@ 줄을 빼면 같다. 서버 층은 유지되고 W1만 더해졌다.
+- `.build/w2/logs/`:
+  - `full.nonpass.tsv` 16줄 = S0 `ops-full.nonpass.tsv`(B_OPS) 정렬 diff 0
+  - build·test·scan·e2e 종료 0
+  - `scan-S.txt` = `scan-9047ebc.txt`
+  - test.log `LOOPBACK PASS server-line` 2회
+- `e2e.log`:
+  - 검증기 분기 general
+  - 갱신 → `--check` → 영수증·링크 = S′
+  - 사장 칸 지문 불변
+  - 되돌리기 → `--check` → 9047ebce, 전체 홈 차이 0
+  - 실제 서버 관측(링크·설정 mtime·릴리스 목록) 처음과 끝이 같다
+  - `W2A_E2E_OK`
+- 참고: 같은 키트를 다시 apply하면 S′와 9047ebce 모두 `GOOGLE_COMPAT_DENIED`다. 회귀가 아니며, W2b는 키트 단계를 하지 않으므로 영향이 없다.
+
+**판정.** W2a 완료 · 교차 모델. W2 전체는 W2b(실제 서버 문 교체)가 사용자 승인 대기라 부분 완료다. 푸시 대상은 없다(서버 줄은 공개 저장소에 올리지 않는 로컬 브랜치).
