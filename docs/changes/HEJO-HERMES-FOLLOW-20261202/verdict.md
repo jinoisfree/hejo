@@ -26,3 +26,29 @@
    - `scripts/test.sh`(앱 포함)는 미실행이다.
 8. **미완료 원인 분류:** 설계·계약 오류(요구 불변). 공식판의 수신 인가 계약 변경을 설계가 놓쳤다. 완료까지 남은 조건: 사용자 결정 → 설계 3판(수신 분배·설치 블록·위험도 고위험) → 계획 검증 → TASK-02~04 → 재검증.
 9. **현재 명세 반영 요청:** 없음(미완료).
+
+## 검증 판정: HEJO-HERMES-FOLLOW-20261202 / 2회차
+
+1. **판정: 부분 완료.** TASK-01b·02와 TASK-03(수신 분배·설치)이 구현됐다. 남은 것: 차단 2건(V-4·V-5), AT-HHF-21, TASK-04·05.
+2. **검증 조건:** 교차 모델(구현 codex/gpt-6.2-sol, 검증 Claude). 대상은 worktree 브랜치 `hejo-hermes-follow-public-20261202` 커밋 `4a8b30cc047a5d0e0fb3ad3770c2d3af627dcd79`(이전 `8eaed11`)이다.
+3. **설계 적합성(4.2):**
+   - 수신 분배 설계(3판 2a)는 후보판 계약에 맞는다. 받는 어댑터가 `build_source`부터 만들어야 한다는 점은 구현 담당이 찾아 반영했다(후보판은 출처 어댑터도 대조한다).
+   - 설계 결함 두 가지를 확인했다.
+     - (가) 후보판의 닫힌 메타데이터 계약(V-5).
+     - (나) AT-HHF-24 "사장이 고친 값"이 새 설치(영수증 없음)에도 적용되는 것처럼 읽혀, 기존 AT-HF-28·38(설치 전 보조 블록을 영수증에 남기고 제거 때 되돌림)과 충돌했다(V-4).
+4. **직접 확인한 것:**
+   - 후보판·기준판 각각 임시 아카이브와 짧은 `--basetemp`로 `gate/tests/test_hermes_modules.py`와 `tests/acceptance/test_install.py`를 실행했다. 각각 61개 통과(수준 3: 실제 Hermes 소스, 대역 모델 없음).
+   - `scripts/test_hermes_compare.py`: 5개 통과.
+   - `gate/` 직접 `tools.*` import 0건, `handle_message(` 호출 한 곳(`gate/adapter.py:131`), `gate/hermes_modules.py`의 상위 패키지 규칙을 코드로 확인했다.
+   - 증거 로그 확인: 후보판 `Native admission refused: invalid_params (metadata)`, 변이 실행의 `profile_mismatch`.
+   - 임시 폴더는 지웠다.
+5. **지적:**
+   - V-1(1회차): 해소. 보조 직원 수신이 두 판에서 동작한다(AT-HHF-19, 구현 증거 `.build/hermes-follow/v3-ingress-cases/`).
+   - V-2: 해소(TASK-01b, 자체 시험 5개).
+   - V-3: 미처리(TASK-04).
+   - **V-4** · 위치: `install/hejo-install` `plan()`의 새 `owner forwarder configuration` 거부, `tests/acceptance/test_install.py` `seed_existing`·AT-HF-28·38 입력 변경 · 기준: ARCHITECTURE 6절(설치는 hejo 키만 바꾸고 바꾸기 전 값을 영수증에 남긴다), 30-verification 4.5(수락 시험 입력 변경) · 근거: 새 설치(영수증 없음)인데 보조 블록이 옛 값·새 값이 아니면 설치를 거부한다. 기존 시험은 그 경우의 덮어쓰기·되돌리기를 확인하던 입력을 옛 블록으로 바꿔 통과시켰다. 원인은 계획의 AT-HHF-24 문장 모호성이다 · 등급: 차단 · 보낼 곳: 기획설계(AT-HHF-24·REQ-HHF-07 AC-03 문장 수정, 이 회차에 함께 고침) → 구현(새 설치 거부 제거, 기존 시험 입력 원복).
+   - **V-5** · 위치: `gate/adapter.py` `deliver_project`의 `metadata={"project_continuation", "project_delivery"}` · 기준: REQ-HHF-06 AC-02(프로젝트 이어 보내기) · 근거: 후보판 `gateway/session_envelope.py` `_native_metadata`는 WhatsApp이 아닌 플랫폼 이벤트의 메타데이터를 모두 거부한다(닫힌 목록). 이 두 키는 운영 team-kit `project_dispatch.py`·`project_referral.py`도 읽고 쓰는 hejo·team-kit 공용 표지다 · 등급: 차단 · 보낼 곳: 기획설계 → 사용자 결정(범위가 team-kit에 걸침).
+6. **기획설계로 넘긴 것:** V-4 문장 수정(완료), V-5 범위 결정(사용자).
+7. **미검증 범위:** AT-HHF-21(바쁜 대화·중지), TASK-04 시험 정리와 Discord 두 시험, TASK-05 전체 비교·`scripts/test.sh`(앱 포함)는 미실행이다. 실물(4)은 F4 몫이다.
+8. **부분 완료 원인 분류:** 설계·계약 오류(요구 불변). V-5는 공식판 메타데이터 계약을 설계가 놓쳤고, V-4는 수락 시험 문장의 모호성이다. 완료까지 남은 조건: V-5 사용자 결정 → V-4 구현 수정 → AT-HHF-21 → TASK-04·05 → 재검증.
+9. **현재 명세 반영 요청:** 없음.
