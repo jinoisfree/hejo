@@ -1,4 +1,4 @@
-[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 2판(계획 검증 1회차 반영)
+[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 3판(계획 검증 1·2회차 반영)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -8,7 +8,7 @@
    - 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`
    - 서버 문 줄 `a307916eaad3dc7799ed4f9859dfe94de57713c4`(현재 서버 설치본 `a307916eaad3-room-w5`)
    - 운영 저장소 main `dcd13621af24a80eeacb36a71b8f32e3e69ff742`(TASK-03만)
-   - spec 2판 · 2026-12-02 · 승인: 계획 검증(교차 모델) 통과 뒤 사용자 화면 계획 승인. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
+   - spec 3판 · 2026-12-02 · 승인: 계획 검증(교차 모델) 통과 뒤 사용자 화면 계획 승인. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
 1. **공식 문서:** [spec.md](spec.md), [tasks.md](tasks.md), 수락 시험 [tests/acceptance/HEJO-CLICK-PROOF.md](../../../tests/acceptance/HEJO-CLICK-PROOF.md), [docs/ARCHITECTURE.md](../../ARCHITECTURE.md). 실제 대상: 운영 저장소 `docs/changes/HEJO-CLICK-PROOF-20261202/ops-targets.md`. 앞선 작업: [HEJO-QUEUED-PROOF](../HEJO-QUEUED-PROOF-20261201/spec.md).
 2. **요구와 수락 기준:** REQ-CP-01(접기 `_meta` 열쇠별 합치기, AC-01~04), REQ-CP-02(방 안 버튼 답 사장 확인, AC-05~07), REQ-CP-03(서버 적용, AC-08~10), REQ-CP-04(노션 진단, AC-11·12).
 3. **유지할 계약:** 기록장 파일 형식·줄 내용, `page`·`replay`·`public` 출력, `Journal.message` 이름·인자·반환 형태, `owner_message`의 판정 규칙 전부(인계 전달 문맥 `carried`일 때 방 구성원 허용 예외 포함, spec AC-06), edit `buttons == []`의 연결표 삭제, team-kit 쪽 코드 전부.
@@ -42,7 +42,7 @@
    **TASK-03 (노션 진단, TASK-01과 독립, 운영 저장소)**
    - worktree = `AGENTS.local.md`의 HEJO-CLICK-PROOF 노션 진단 줄(<운영 저장소> `dcd13621`에서, 구현 담당이 생성). 증거 = 그 worktree의 `.build/notion-budget/`.
    - ops-targets.md의 실패 호출 모양(블록 구성·개수·하위 블록·`after`·`seen_last_edited`, `tool_call` 감싸개)을 가짜 opener로 재현한다. 실제 노션·토큰·직원 홈을 쓰지 않는다. 직원 `state.db`는 읽기 전용으로 호출 인자 모양만 확인해도 된다(내용을 증거 파일에 옮기지 않는다).
-   - spec AC-12 판별 표를 갈래마다 채운다(대역 재현 결과 + 운영 로그·`state.db` 읽기 대조). 모든 표지가 맞는 갈래가 하나일 때만 '확정'이고, 아니면 [미확정]과 추가 관측 제안을 적는다. 확정이면 고칠 자리 후보 1~2개(장단점)를 함께 impl-report `TASK-03` 절에 적는다. 제품 코드·시험 파일은 커밋하지 않는다(재현 스크립트는 `.build/` 안에만).
+   - spec AC-12 판별 표를 갈래마다 '실제 호출 근거: 있음/제외/근거 없음'으로 채운다(운영 로그·`state.db` 읽기, 근거의 파일·줄·값). 대역 재현 결과는 옆 칸에 보조로만 적는다. 한 갈래 '있음' + 나머지 전부 '제외'일 때만 '확정'이고, 하나라도 '근거 없음'이면 [미확정]과 추가 관측 제안을 적는다. 확정이면 고칠 자리 후보 1~2개(장단점)를 함께 impl-report `TASK-03` 절에 적는다. 제품 코드·시험 파일은 커밋하지 않는다(재현 스크립트는 `.build/` 안에만).
 
    **병렬 갈래: 없음(갈래 3개 미만: TASK-02는 TASK-01에 선행 의존, 독립 갈래는 TASK-01·03 두 개)**
 
@@ -57,4 +57,4 @@
 ## 인계 전 점검
 - 2026-12-02 확인: 서버 문 링크가 `a307916eaad3-room-w5`이고, 이 릴리스의 `gate/journal.py` 접기 줄이 `3546d2c`와 같다. 운영 저장소 notion `api.py`가 서버 실행 원본과 같다.
 - G1~G4: 요구·AC·시험·TASK 연결, 기준 커밋, 롤백 있음.
-- 사전 독립 검토(30-verification 3.1 계약7): 계획 검증 1회차 = BLOCKED(차단 2·권고 1). 전부 수용해 2판으로 고쳤다([plan-review.md](plan-review.md)). 2회차 판정을 받은 뒤 G3를 통과한다. 사용자 화면 승인은 검토가 아니라 운영 작업 허가로 기록한다.
+- 사전 독립 검토(30-verification 3.1 계약7): 1회차 BLOCKED(차단 2·권고 1) → 2판, 2회차 BLOCKED(차단 2) → 3판. 모두 수용([plan-review.md](plan-review.md)). 3회차 판정을 받은 뒤 G3를 통과한다. 사용자 화면 승인은 검토가 아니라 운영 작업 허가로 기록한다.
