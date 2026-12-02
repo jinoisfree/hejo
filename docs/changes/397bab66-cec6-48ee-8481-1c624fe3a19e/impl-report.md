@@ -977,3 +977,68 @@ appcast는 `publish` 단계에서 만들어진다. 로그는 `<W1 작업본>/.bu
 5. 푸시·`publish`·서버·`<HOME>`·서버 줄 브랜치·다른 세션 증거 변경 없음. `b7e3b904`와 0.2.14 증거도 건드리지 않았다.
 
 - **푸시대상(승인은 화면에서)**: `{repository: <W1 작업본>(공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 686f7effc672a66e973abc81c17533834675f48a}`. 이 커밋은 아직 원격에 없다(읽기 명령으로 확인).
+
+## W2a · 서버 문을 0.2.15 공개판 위로 다시 얹기(서버 쓰기 없음)
+
+작성: 구현 담당 · 2026-12-02 · 인계 `handoff-w2.md` 1판 W2a · 작업본 `<W2 작업본>`(브랜치 `hejo-server-line-20261202-w2`, 시작 `686f7ef`) · 산출물 `<W2 작업본>/.build/w2/`(추적 안 함). W2b(실제 서버 적용)는 하지 않았다.
+
+### W2a.1 후보 S′
+
+- **S′ = `97646a8108f9e36604132745643334529fcc4af6`**, 트리 `b1db8e1fabb638783c3a2d7c41f4afcd65ee5472`, 부모 줄은 `686f7ef` 위 8커밋. 작업본 변경 0건.
+- 서버 층 7커밋을 순서대로 `cherry-pick -x` 했고 **충돌은 0건**이다(정리한 덩어리 없음). `gate/adapter.py`(W1-c의 `_write_record`·`record_held` 와 S1-4의 `owner_message` `files`)와 `gate/connection_manager.py`도 자동으로 합쳐졌고, 합친 뒤 시험이 두 변경을 함께 검증한다(W2a.3).
+
+| 새 커밋 | 원본 |
+|---|---|
+| `4b54e9b` | `50ae444` 설치 4파일 |
+| `81f7930` | `3fc925d` GD 시험·수락 문서 |
+| `a7768f7` | `c7bc73d` 방 묶음 시험 4개 |
+| `33d3f44` | `e5f5dc2` 첨부 `files` + 시험 3 |
+| `8249882` | `393c5d0` 해제 선언 집행·작업 손잡이 |
+| `73022e8` | `4c9a1ef` 고정 지문을 동반물로 한정 |
+| `1772a53` | `9047ebc` 최신 계정 요청에만 손잡이 발급 권한 |
+| **`97646a8`** | **8번째, 새 커밋: `app/scripts/test.sh` 한 곳(아래 판단 1)** |
+
+### W2a.2 AC-W2a-1 차이 대조
+
+- `git diff 9047ebc S′ -- gate install`과 `git diff c0fda0d 686f7ef -- gate install`: 변경 파일 9개(`gate/adapter.py`·`journal.py`·`local.py`·`room_request_flow.py`·`room_request_service.py`와 새 시험 4)가 이름·상태까지 같고, `index`·`@@` 줄을 뺀 패치 본문이 **바이트 단위로 같다**(`cmp` 차이 0, 파일 `.build/w2/logs/diff-9047ebc-S.patch`·`diff-c0fda0d-686f7ef.patch`). 서버 층 내용은 유지되고 W1만 더해졌다는 증명이다.
+- 저장소 전체로 보면 `9047ebc..S′`와 `c0fda0d..686f7ef`가 같은 29파일이다(이름·상태 차이 0). 줄 수는 S′ 쪽이 `app/scripts/test.sh`의 모드 선택 3줄 만큼 다르다(+1547/−98 대 +1545/−98). 7커밋만(`1772a53`)이면 +1545/−98로 완전히 같다.
+
+### W2a.3 AC-W2a-2 회귀(S′, 최종 커밋에서 실행)
+
+- **pytest `gate/tests tests/acceptance`**(S1과 같은 격리 실행기·참조 운영 클론 사본·시간 제약 25노드): 수집 1561 = 결과 1536(passed 1520, failed 16) + 제외 25. 완전성 등식 성립, 수집 오류·결과 없음 0, XML 불일치 0, 종료 1(실패 16건 때문). **비통과 (노드, 유형) 16쌍이 B_OPS(S0 `ops-full.nonpass.tsv`)와 정렬 diff 0**이다(E_GD 12 + E_PUB 4). 수집 1561 = W1 공개 1233 + 서버 층 328.
+- 7커밋 상태(`1772a53`)에서도 같은 실행을 했고 비통과 집합이 최종 실행과 같다(`run1/`). test.sh 한 줄만 바뀐 뒤에 최종 커밋에서 전부 다시 돌렸다.
+- W1 새 시험 `test_room_request_record_path` 4·`test_room_request_cli_presence` 1·`test_journal_first_message_index` 2, S1 수락 시험 `test_google_disconnect` 26노드·`test_conn_manage` 23노드: 비통과 0.
+- `build.sh` 종료 0. `scan_private` 종료 0, **9047ebc(깨끗한 detached 체크아웃)의 출력 180줄과 정렬 diff 0**.
+- `bash app/scripts/test.sh`(`HEJO_SERVER_LINE_GATE=<W2 작업본>`, 짧은 `TMPDIR`·`--basetemp`) **종료 0**: `AT-DW SUMMARY 13/13 PASS`, `AC-W1-a PASS`, `AC-W1-a LOOPBACK PASS server-line`(작업본 자체 판정과 `HEJO_SERVER_LINE_GATE` 판정 두 번: 선언 프레임 `done`+키트 인자 `--disconnect-mode forget_account`, 0.2.14 프레임 `UPDATE_REQUIRED`·키트 호출 0).
+
+### W2a.4 AC-W2a-3 격리 설치
+
+드라이버 `.build/w2/w2a_install_e2e.py`는 S2의 `install_e2e.py`(수정하지 않음)에서 파생한 새 파일이다. 같은 부분: 포장(`release`)·설치기 격리·`owner_snapshot`·`whole_home`·`check_installed`·`harness.build_airport`. 바뀐 부분과 이유: (1) 이전 문 = `9047ebc`, 후보 = S′(환경값); (2) 원본의 E1~E5(73f31ef→후보 키트 전이, 제거 단계)를 빼고, 서버의 실제 상태(키트 `ec449e95` 6 + 문 9047ebce)를 만든 뒤 `갱신 → --check → 일반 갱신 분기 → 되돌리기 → --check`로 대체(키트 전이가 없는 이번 시나리오이기 때문); (3) 실제 서버 읽기 전용 관측(`real_snapshot.sh`)을 시작·고정 뒤·갱신 뒤·끝에 찍고, 공식 포장 목록의 SHA-256을 기록하도록 더했다.
+
+격리 홈은 짧은 임시 루트(`/tmp/hjs0.*`) 아래 루트 홈 + 두 프로필 + 가짜 명부이고, 키트 `ec449e95` 6(운영 저장소를 `clone --shared`로 읽기만)을 설치된 9047ebce 배포기로 얹어 만들었다.
+
+| 단계 | 결과 |
+|---|---|
+| 상태 확인 | 키트 지문 `d0a2e9c7067e237a877235f98ee76de74f637730b50c2777ee9a2591e6651f34`, 동반물 6경로(`bin/hermes-room-request` 포함), 문 9047ebce `--check` 종료 0 |
+| 검증기 분기 | S′ 검증기가 설치된 키트 대 키트 원본을 **`general`(일반 갱신 분기)** 로 판정(키트 전이 없음) |
+| 갱신 | S′ 공식 `hejo-release` → `hejo-install --home` 종료 0 → `--check` 종료 0. 문 링크 3개(루트·두 프로필)와 영수증이 S′ 릴리스를 가리킴 |
+| 갱신 후 불변 | 키트 지문·6경로·CLI 모드, 설정 바이트, 사장 칸 지문(`9ce88629…`) 모두 같음 |
+| 되돌리기 | 9047ebce 릴리스 `hejo-install --home` 종료 0 → `--check` 종료 0. 링크 3개와 영수증이 9047ebce로 복귀, 갱신 전 전체 홈 대비 **차이 0**(링크 목록·키트·설정·사장 칸) |
+| 실제 서버 관측 | 시작 = 설치 직후 = 갱신 뒤 = 끝이 모두 같다(`link=…/9047ebce7944-room-s2/hejo/gate`, `config_mtime=1795745558 31294`, `releases=d02a2dfe0428e769 count=15`, 공용 릴리스 폴더 mtime `1796176156`) |
+| 결과 | 종료 0, `W2A_E2E_OK` |
+
+- 참고 진단(수락 단계 아님): 같은 키트를 이미 그 상태인 홈에 다시 `apply`하면 S′ 검증기도 9047ebce 검증기도 `GOOGLE_COMPAT_DENIED`(종료 1)로 거절한다. 두 쪽이 같아서 S′가 만든 변화가 아니다. 일반 갱신 분기 자체는 `_transition`이 `general`을 돌려주는 것으로 확인했다.
+- 공식 포장 목록(격리): 9047ebce 76항목 목록 SHA-256 `0c5303e43cac39de8ea6dd87404bd8ac9301b8bbfb9c756674c42a2ec4e10bc7`, S′ 76항목 `d695e41bfe94ee7ad93b8d304334efef8407d355e666dce24c6ce0ae962884f0`(각 항목 = 상대 경로·종류·모드·해시, `logs/release-list-prior.tsv`·`release-list-candidate.tsv`).
+
+### W2a.5 산출물(AC-W2a-4)
+
+- S′ 전체 해시 `97646a8108f9e36604132745643334529fcc4af6`(7커밋 판 `1772a534dcbce562525a314903b68ae2d162118b`).
+- 로그: `<W2 작업본>/.build/w2/logs/`(`e2e.log`·`e2e.exit`, `build.*`, `scan-S.txt`·`scan-9047ebc.txt`, `test.log`·`test.exit`, `full.*`(pytest 요약·비통과), 두 패치, 드라이버 사본, `release-list-*.tsv`). 7커밋 판 실행은 `.build/w2/run1/`. pytest 원자료는 `.build/w2/full.*`·`p-collect.*`.
+- **`w2a-evidence.sha256`**(`.build/w2/logs/`, 26개 파일): 파일 자체의 SHA-256 `de35e3d923819e1ef56f5cbbfb344bd7becca245e170716aa5c66b65bbd4b6c0`.
+- `/tmp`의 이전 S0·S1 임시 파일(`hjs0_*`)은 지웠고 `hjs0.*` 폴더는 남지 않았다. 기존 브랜치 `hejo-server-line-20261202`는 `9047ebc` 그대로다.
+
+### W2a.6 판단 요청
+
+1. **8번째 커밋 `97646a8`**: W1의 `app/scripts/test.sh`는 "이 트리의 문이 공개 문"이라고 가정하고 루프백을 `public` 모드로 돌린다. 서버 층을 얹은 트리의 문은 선언을 집행하므로 이 가정이 맞지 않아 첫 실행이 `public gate: disconnects without a meaning argument`에서 실패했다(이식 충돌이 아니라 W1 시험 분기의 전제). 문 코드·설치 파일은 건드리지 않고 `test.sh`가 `gate/connection_runtime.py`의 `--disconnect-mode` 유무로 모드를 고르게 했다(서버 층이 있으면 `server-line`, 없으면 `public`). W2b가 7커밋 판 `1772a53`을 쓰려면 이 한 줄이 없어서 `test.sh`가 실패하므로 S′(`97646a8`)를 대상으로 삼는 것을 권한다.
+2. 공개 문 비대칭(W1.2)은 S′에서 해소된다: 문이 선언을 앱에 투영하고(`PUBLIC_KEYS`) 집행하므로 앱 0.2.15가 보내는 새 프레임이 `forget_account`로 키트까지 간다(루프백 시험).
+3. 금지 사항 준수: 실제 서버·`<HOME>`·공용 릴리스 폴더 쓰기, 게이트웨이 조작, 푸시, 운영 키트·운영 저장소 쓰기, 실시간 대기는 없었다. 서버 쪽 접근은 `real_snapshot.sh`의 읽기뿐이다.
