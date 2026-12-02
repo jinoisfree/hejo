@@ -192,3 +192,24 @@ HTTP 한도와 닫힌 한도를 가를 실제 호출 근거가 남아 있지 않
 | `git commit --only`의 `airport-check --snapshot` | 0 | 경계 검사 통과. `api.py`와 `test_notion_append_budget.py`만 커밋 | `commit.log` |
 
 실행 원본은 기준과 바이트 단위로 일치한다. 후보 독립 검토, TASK-07 서버 적용과 AT-CP-55 사장 재시도가 남아 있다.
+
+## TASK-07 · 노션 붙이기 서버 적용
+
+**적용 성공(증거 수준 3).** 2026-12-03 KST 08:25에 사용자 결정 ‘붙이기는 세기 생략’ 범위의 재시작을 1회 실행했다. AT-CP-54를 통과했고 복원은 필요하지 않았다.
+
+- 후보는 7회차 검토를 통과한 `c25bd22b15a855bb6471dcc398713726ac7392ac`의 `hermes_packs/notion/api.py`다. 적용 전 실행 원본은 `e01c9c60f3ffdcc73a780068cc9703c75caa9d2c`의 파일과 일치했다. 서비스는 실행 중이며 처리 중인 작업은 사전 확인과 정지 직전 모두 0건이었다.
+- 복원본은 `~/Library/Application Support/hejo-backups/notion-append-c25bd22b/api.py`에 있다. 백업 디렉터리 모드는 `0700`, 원본과 복원본의 파일 모드는 `0644`다. 원본을 교체한 뒤 소유자·그룹·모드와 후보 SHA-256 `c997161a357d957202273b641b9631502ccd4e3888ea315f2d7e46c1d10afa18`을 대조했다. 적용 뒤 실행 원본과 복원본을 각 커밋의 파일과 다시 바이트 단위로 대조했다.
+- 플러그인 검사에서 연결 11곳과 코드 원본 2개를 확인했다. 서비스 PID는 `71013 → 19428`, 런타임 PID는 `71019 → 19434`로 바뀌었다. hejo 문 링크 6개와 설치 영수증 지문은 적용 전후 동일했다.
+- 재개 뒤 런타임 상태와 프로필별 시작 로그에서 hejo 6개와 슬랙 6개 연결을 확인했다. 읽은 시작 구간의 새 오류는 0줄이다. 새 런타임이 시작한 뒤 생성된 바이트코드의 소스 경로·타임스탬프·크기를 실행 원본과 대조했고, 코드 객체는 후보를 컴파일한 결과와 일치했다.
+
+증거는 TASK-06 운영 작업 폴더의 `.build/notion-append/deploy/`에 보관했다. TASK-05 적용기에서 대상 커밋·지문·백업 경로·시험 번호를 바꿔 재사용했다.
+
+| 실행 | 종료 | 관측 | 로그 |
+|---|---:|---|---|
+| `bash .build/notion-append/deploy/run.sh --preflight` | 0 | 기준 원본 일치, 서비스 실행 중, 처리 중 작업 0 | `preflight.log` |
+| `bash .build/notion-append/deploy/run.sh` | 0 | 백업, 원본 교체, 게이트웨이 정지·재개 | `apply.log` |
+| `hermes-plugin-store --check` | 0 | 플러그인 연결 11곳과 코드 원본 2개 | `plugin-store-check.log` |
+| `launchctl bootout` / `launchctl bootstrap` | 0 / 0 | 기존 프로세스 종료, 새 서비스·런타임 PID 확인 | `gateway-stop.log`, `gateway-start.log` |
+| AT-CP-54 | 0 | 연결 12개, 새 오류 0줄, 실행 바이트코드 일치 | `at-cp-54.log`, `apply.log` |
+
+실제 노션 붙이기의 성공과 한도 거부 0건은 사장 재시도 AT-CP-55에서 확인한다. 운영 저장소 반영과 푸시는 계획 담당의 후속 단계다.
