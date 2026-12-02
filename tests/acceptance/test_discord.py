@@ -577,6 +577,7 @@ async def test_at_hd_30_actual_discord_admission_has_no_side_effects(gate,client
 async def test_at_hd_31_32_33_37_38_settling_names_titles_and_mentions(gate,client,transport,runner,tmp_path):
     _,native=transport;ws,_=await client.pair(features=['discord']);await activate(gate,client,ws,native)
     thread=str(uuid.uuid4());await client.send(ws,thread=thread,text='ping');await wait_for_turns(runner,1)
+    await until(lambda: not gate._recipient_adapter("alpha")._active_sessions)
     await gate.send_typing('alpha',{'thread_id':thread});await gate.send('alpha','pong',metadata={'thread_id':thread})
     await asyncio.sleep(.16)
     assert len(native.calls)==1 and native.calls[0][1]['content']=='ping'
@@ -609,13 +610,33 @@ async def test_at_hd_46_follow_once_per_post_and_retry_after_failure(gate, clien
     await request(client, ws, 'discord_save', enabled=True)
     tag = gate.discord.private()['pair']['tag']
     await until(lambda: len(gate.discord.channels(tag)['channels']) == 4)
+    await settled(gate)
+    await until(lambda: not gate.discord._sync_requested.is_set() and not gate.discord._channel_lock.locked())
     await drain(client, ws)
     journal_start = len(gate.journal.records)
     native.operations.clear()
 
     thread = str(uuid.uuid4())
+    release = asyncio.Event()
+
+    async def handle(event):
+        await runner.handle(event)
+        await release.wait()
+
+    gate.set_message_handler(handle)
     await client.send(ws, thread=thread, text='ping')
-    await wait_for_turns(runner, 1)
+    frames = []
+    try:
+        async with asyncio.timeout(4):
+            while True:
+                frame = await client.read(ws)
+                frames.append(frame)
+                if frame["type"] == "typing" and frame.get("thread") == thread and frame.get("on"):
+                    break
+        await wait_for_turns(runner, 1)
+    finally:
+        release.set()
+    await until(lambda: not gate._recipient_adapter("alpha")._active_sessions)
     await settled(gate)
     for text in ('pong', 'more'):
         await gate.send('alpha', text, metadata={'thread_id': thread})
@@ -628,6 +649,14 @@ async def test_at_hd_46_follow_once_per_post_and_retry_after_failure(gate, clien
     await gate.discord.close()
     gate.discord = door.Discord(gate, home)
     gate.discord.settle_seconds = .05
+    # Observe the new bridge's connection status as a restart event before sending again.
+    async with asyncio.timeout(4):
+        while True:
+            frame = await client.read(ws)
+            if frame["type"] == "discord_status":
+                assert frame["paired"] and frame["enabled"] and frame["platform_ready"]
+                break
+            frames.append(frame)
     await gate.send('alpha', 'after restart', metadata={'thread_id': thread})
     await settled(gate)
     assert native.follow_calls == [('post-1', 1101)] * 2
@@ -662,9 +691,11 @@ async def test_at_hd_46_follow_once_per_post_and_retry_after_failure(gate, clien
     records = gate.journal.records[journal_start:]
     texts = ['ping', 'pong', 'more', 'after restart', 'new post', 'retry']
     assert [(row['type'], row['text']) for row in records] == [('message', text) for text in texts]
-    frames = await drain(client, ws)
+    frames.extend(await drain(client, ws))
     assert [frame['text'] for frame in frames if frame['type'] == 'message'] == texts
-    assert sorted(frame['type'] for frame in frames) == ['discord_status'] + ['message'] * 6 + ['typing'] * 2
+    assert sorted(frame["type"] for frame in frames) == ["discord_status"] + ["message"] * 6 + ["typing"] * 2
+    status = next(frame for frame in frames if frame["type"] == "discord_status")
+    assert status["paired"] and status["enabled"]
 
 
 async def test_at_hd_35_long_split_reassembles_and_maps_after_restart(gate,client,transport):

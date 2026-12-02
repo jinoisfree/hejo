@@ -111,6 +111,8 @@ async def start_gate(service, *, manual=True, port=0):
         assert not await gate.offer_room_request(replace(check, request=replace(request, id="forged-id")), SELECTION, PROGRESS)
         assert await gate.offer_room_request(check, SELECTION, PROGRESS) is (service is not None)
 
+    from gate.tests.support import use_fixture_ingress
+    use_fixture_ingress(gate)
     gate.set_message_handler(handle)
     assert await gate.connect()
     if gate._room_request_recovery:

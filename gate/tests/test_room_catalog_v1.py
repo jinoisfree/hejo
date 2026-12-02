@@ -33,6 +33,8 @@ async def gate(registered):
 
     factory = platform_registry.get("hejo").adapter_factory
     adapter = factory(PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0}))
+    from gate.tests.support import use_fixture_ingress
+    use_fixture_ingress(adapter)
     assert await adapter.connect()
     try:
         yield adapter

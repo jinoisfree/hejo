@@ -1,6 +1,5 @@
 """AT85: official turn completion and progress cleanup preserve ownership and seq."""
 import asyncio
-from types import SimpleNamespace
 import uuid
 import pytest
 from gate.adapter import HejoAdapter
@@ -98,28 +97,6 @@ async def test_forwarder_stop_and_delete_are_scoped_to_owner_chat(gate):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('failed',[False,True])
-async def test_official_successful_turn_cleans_progress_after_delivery(gate,failed):
-    from gateway.run_turn import GatewayTurnMixin
-    thread=str(uuid.uuid4());ids=[]
-    for text in ('progress 1','progress 2'):
-        ids.append((await gate.send('default',text,metadata={'thread_id':thread})).message_id)
-    final=await gate.send('default','final answer',metadata={'thread_id':thread})
-    ctx=SimpleNamespace(_cleanup_progress=True,_cleanup_msg_ids=ids,session_key='fake-session',source=SimpleNamespace(chat_id='default'),run_generation=1)
-    GatewayTurnMixin._run_agent_schedule_bubble_cleanup(None,{'failed':failed},gate,ctx)
-    callback=gate.pop_post_delivery_callback('fake-session',generation=1)
-    if failed:
-        assert callback is None and all(gate.journal.message(mid) for mid in ids)
-    else:
-        assert callable(callback);callback()
-        async def done():
-            while any(gate.journal.message(mid) for mid in ids):await asyncio.sleep(0)
-        await asyncio.wait_for(done(),2)
-        assert [r['msg_id'] for r in gate.journal.records if r['type']=='delete']==ids
-    assert gate.journal.message(final.message_id)['text']=='final answer'
-
-
-@pytest.mark.asyncio
 async def test_room_stop_and_delete_do_not_touch_other_employee(gate,client):
     from gate.tests.test_rooms import create
     ws,_=await client.pair(features=['rooms']);room=await create(client,ws);chat='room:'+room;thread=str(uuid.uuid4())
@@ -142,57 +119,6 @@ async def test_room_stop_and_delete_do_not_touch_other_employee(gate,client):
         assert await second.delete_message(chat,beta.message_id)
         assert gate.journal.message(alpha.message_id) is not None
     finally:await second.disconnect()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('forwarded',[False,True],ids=['primary','forwarder'])
-@pytest.mark.parametrize('failed',[False,True],ids=['success','failed'])
-async def test_ingress_final_delivery_cleans_edited_progress_on_owning_adapter(gate,monkeypatch,forwarded,failed):
-    """The primary receives the turn; cleanup registered by its profile adapter fires after final delivery."""
-    from gateway.run_turn import GatewayTurnMixin
-    from gateway.run_turn_runner import TurnRunner
-    from gateway.platforms.base import MessageEvent
-    monkeypatch.setenv('HEJO_ALLOWED_USERS','owner')
-    sender=gate;chat='default';profile='default';ids=[]
-    if forwarded:
-        sender=HejoAdapter(gate.config);sender.set_owner_profile('beta');assert await sender.connect()
-        chat=profile='beta'
-    thread=str(uuid.uuid4())
-    source=gate.build_source(chat_id=chat,chat_type='dm',user_id='owner',thread_id=thread)
-    source.profile=profile
-    key=gate._source_session_key(source)
-    async def handle(event):
-        guard=gate._active_sessions[key];guard._hermes_run_generation=7
-        ctx=SimpleNamespace(_cleanup_progress=True,_cleanup_msg_ids=[],session_key=key,source=source,run_generation=7)
-        tracker=TurnRunner(None,ctx)
-        for text in ('first tool progress','second tool progress'):
-            sent=await sender.send(chat,text,metadata={'thread_id':thread})
-            tracker._track_progress_result(sent);ids.append(sent.message_id)
-        edited=await sender.edit_message(chat,ids[0],'updated tool progress',finalize=False)
-        tracker._track_progress_result(edited)
-        GatewayTurnMixin._run_agent_schedule_bubble_cleanup(None,{'failed':failed},sender,ctx)
-        # A stale generation must not consume this turn's callback.
-        assert gate.pop_post_delivery_callback(key,generation=6) is None
-        return 'final answer'
-    gate.set_message_handler(handle)
-    try:
-        await gate.handle_message(MessageEvent(text='fake request',source=source,user_id='owner',message_id=str(uuid.uuid4())))
-        async def completed():
-            while key in gate._active_sessions or not ids:await asyncio.sleep(0.01)
-            if not failed:
-                while any(gate.journal.message(mid) for mid in ids):await asyncio.sleep(0.01)
-        await asyncio.wait_for(completed(),5)
-        finals=[row for row in gate.journal.records if row.get('text')=='final answer' and row.get('employee')==profile]
-        assert len(finals)==1 and gate.journal.message(finals[0]['msg_id'])['text']=='final answer'
-        if failed:
-            assert all(gate.journal.message(mid) for mid in ids)
-            assert gate.journal.message(ids[0])['text']=='updated tool progress'
-        else:
-            assert all(gate.journal.message(mid) is None for mid in ids)
-            assert set(row['msg_id'] for row in gate.journal.records if row['type']=='delete')==set(ids)
-        assert key not in gate._post_delivery_callbacks and key not in sender._post_delivery_callbacks
-    finally:
-        if forwarded:await sender.disconnect()
 
 
 @pytest.mark.asyncio

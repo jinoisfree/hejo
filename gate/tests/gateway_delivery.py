@@ -3,11 +3,13 @@ import argparse
 import asyncio
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 
 
 def isolate(sandbox):
@@ -54,6 +56,7 @@ def setup(root, mode="allowed"):
         config = {"plugins": {"enabled": ["hejo"]},
                   "gateway": {"multiplex_profiles": True, "platforms": platforms},
                   "agent": {"gateway_startup_warmup_timeout": 0},
+                  "display": {"busy_input_mode": "queue"},
                   "cron": {"wrap_response": False}}
         (home / "config.yaml").write_text(yaml.safe_dump(config))
     return secondary
@@ -180,12 +183,25 @@ async def exercise(runner, secondary, sockets):
             "new_threads": 4, "offline_replayed": 2, "employee": "beta", "other_platform_sends": 0}
 
 
-def use_model_fixture(run, calls):
+class HeldTurn:
+    def __init__(self):
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.interrupted = threading.Event()
+
+
+def use_model_fixture(run, calls, held):
     import types
 
     class FixtureAgent:
         def __init__(self, **kwargs):
             self.tools = []
+            self.held = None
+
+        def interrupt(self, message=None):
+            if self.held is not None:
+                self.held.interrupted.set()
+                self.held.release.set()
 
         def run_conversation(self, message, conversation_history=None, task_id=None, **kwargs):
             from gateway.session_context import get_session_env
@@ -194,6 +210,12 @@ def use_model_fixture(run, calls):
                           "message_id": get_session_env("HERMES_SESSION_MESSAGE_ID"),
                           "scope": get_session_env("HERMES_SESSION_SCOPE_ID"),
                           "thread": get_session_env("HERMES_SESSION_THREAD_ID")})
+            self.held = held.get(message)
+            if self.held is not None:
+                self.held.started.set()
+                assert self.held.release.wait(20), "held fixture turn was never released"
+                if self.held.interrupted.is_set():
+                    return {"final_response": "", "messages": [], "api_calls": 1, "interrupted": True}
             return {"final_response": "Fixture employee reply", "messages": [], "api_calls": 1}
 
     fake = types.ModuleType("run_agent")
@@ -202,9 +224,8 @@ def use_model_fixture(run, calls):
     run._resolve_runtime_agent_kwargs = lambda: {"api_key": "fixture"}
 
 
-async def exercise_authorization(primary, calls, mode):
+async def exercise_authorization(primary, calls, mode, secondary):
     from aiohttp import ClientSession
-    import logging
     import uuid
 
     rejected = asyncio.Event()
@@ -277,6 +298,10 @@ async def exercise_authorization(primary, calls, mode):
             else:
                 assert len(calls) == 1 and len(replies) == 1
                 assert replies[0]["employee"] == "beta" and replies[0]["thread"] == thread
+                owner_frame = next(frame for frame in frames if frame.get("text") == "Fixture question")
+                assert calls[0]["message_id"] == owner_frame["msg_id"]
+                assert calls[0]["scope"] == primary.project_scope() and calls[0]["thread"] == thread
+                assert Path(calls[0]["home"]).resolve() == secondary.resolve()
             await socket.close()
     finally:
         for logger in loggers:
@@ -346,10 +371,123 @@ async def exercise_other_ingress(primary, calls, secondary):
         source = {"profile": "default", "scope_id": primary.project_scope(), "chat_id": "default",
                   "thread_id": thread, "message_id": owner_row["msg_id"]}
         before = len(calls)
-        await primary.deliver_project(source, "beta", str(uuid4()))
-        await observe("project", before, "default", secondary, thread)
+        refused = asyncio.Event()
+
+        class ProjectRefusal(logging.Handler):
+            def emit(self, record):
+                if record.getMessage().startswith("Native admission refused: invalid_params (metadata)"):
+                    refused.set()
+
+        logger = logging.getLogger("gateway.session_envelope")
+        handler = ProjectRefusal()
+        logger.addHandler(handler)
+        try:
+            await primary.deliver_project(source, "beta", str(uuid4()))
+            reply = asyncio.create_task(observe("project", before, "default", secondary, thread))
+            denial = asyncio.create_task(refused.wait())
+            try:
+                done, _ = await asyncio.wait((reply, denial), return_when=asyncio.FIRST_COMPLETED)
+                if reply in done:
+                    await reply
+                else:
+                    assert len(calls) == before
+                    counts["project"] = {"turns": 0, "replies": 0, "refused": "invalid_params (metadata)"}
+            finally:
+                reply.cancel()
+                denial.cancel()
+                await asyncio.gather(reply, denial, return_exceptions=True)
+        finally:
+            logger.removeHandler(handler)
         await socket.close()
     return counts
+
+
+def observe_busy_entry():
+    from importlib.util import find_spec
+    from gate.adapter import HejoAdapter
+
+    entered = asyncio.Queue()
+    if find_spec("gateway.session_authority") is not None:
+        from gateway.session_authority import SessionAuthority
+
+        original = SessionAuthority.admit_native
+
+        async def admit(authority, event):
+            receipt = await original(authority, event)
+            if event.text == "Fixture follow-up":
+                entered.put_nowait((event.source._transport_adapter_ref(), event.source.thread_id, receipt.status))
+            return receipt
+
+        SessionAuthority.admit_native = admit
+    else:
+        original = HejoAdapter._queue_text_debounce
+
+        async def buffer(adapter, key, event):
+            await original(adapter, key, event)
+            if event.text == "Fixture follow-up":
+                assert adapter._text_debounce_store()[key].event is event
+                entered.put_nowait((adapter, event.source.thread_id, "debounced"))
+
+        HejoAdapter._queue_text_debounce = buffer
+    return entered
+
+
+async def exercise_busy_stop(runner, primary, forwarder, held, entered):
+    from aiohttp import ClientSession
+    from uuid import uuid4
+
+    primary_thread, secondary_thread = str(uuid4()), str(uuid4())
+    alpha, beta = held["Fixture held primary"], held["Fixture held secondary"]
+    async with ClientSession(trust_env=False) as client:
+        socket = await client.ws_connect(f"http://127.0.0.1:{primary.server.port}/v1/ws")
+        await socket.send_json({"v": 1, "type": "hello", "device_name": "Fixture", "app_version": "test",
+                                "pair_code": primary.auth.pair_code()})
+        assert (await socket.receive_json(timeout=5))["type"] == "welcome"
+        while (await socket.receive_json(timeout=5))["type"] != "sync_done":
+            pass
+
+        async def send(profile, thread, text):
+            identifier = str(uuid4())
+            await socket.send_json({"v": 1, "type": "send", "id": identifier, "employee": profile,
+                                    "thread": thread, "client_msg_id": identifier, "text": text})
+
+        async def frame_with(predicate):
+            async with asyncio.timeout(8):
+                while True:
+                    frame = await socket.receive_json()
+                    if predicate(frame):
+                        return frame
+
+        try:
+            await send("default", primary_thread, "Fixture held primary")
+            await send("beta", secondary_thread, "Fixture held secondary")
+            assert await asyncio.to_thread(alpha.started.wait, 8)
+            assert await asyncio.to_thread(beta.started.wait, 8)
+            await frame_with(lambda row: row["type"] == "typing" and row.get("employee") == "beta"
+                             and row.get("thread") == secondary_thread and row.get("on"))
+            await send("beta", secondary_thread, "Fixture follow-up")
+            adapter, seen_thread, admission = await asyncio.wait_for(entered.get(), 8)
+            assert (adapter, seen_thread) == (forwarder, secondary_thread)
+            assert admission in {"queued", "debounced"}, admission
+            assert not beta.interrupted.is_set()
+            # The model thread can signal start before Hermes promotes its pending worker slot.
+            async with asyncio.timeout(8):
+                while not any(key.endswith(":" + secondary_thread) and callable(getattr(agent, "interrupt", None))
+                              for key, agent in runner._running_agents.items()):
+                    await asyncio.sleep(0.01)
+            await send("beta", secondary_thread, "/stop")
+            assert await asyncio.to_thread(beta.interrupted.wait, 8)
+            await frame_with(lambda row: row["type"] == "typing" and row.get("employee") == "beta"
+                             and row.get("thread") == secondary_thread and row.get("on") is False)
+            assert not alpha.interrupted.is_set() and not alpha.release.is_set()
+            alpha.release.set()
+            await frame_with(lambda row: row.get("employee") == "default"
+                             and row.get("thread") == primary_thread and row.get("text") == "Fixture employee reply")
+        finally:
+            alpha.release.set()
+            beta.release.set()
+    return {"busy_stop": {"followup_admission": admission, "secondary_interrupted": True,
+                          "primary_replied": True, "secondary_typing_cleared": True}}
 
 
 async def child(sandbox, mode):
@@ -360,7 +498,9 @@ async def child(sandbox, mode):
 
     sockets = observe_hejo_bindings()
     calls = []
-    use_model_fixture(run, calls)
+    held = {text: HeldTurn() for text in ("Fixture held primary", "Fixture held secondary")}
+    entered = observe_busy_entry()
+    use_model_fixture(run, calls, held)
     checks = []
     original = run.GatewayRunner._refuse_duplicate_claim
 
@@ -396,11 +536,14 @@ async def child(sandbox, mode):
             results["duplicate_checks"] = checks
             assert checks and not any(c["refused"] for c in checks)
             print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
-        authorization = await exercise_authorization(runner.adapters[Platform("hejo")], calls, mode)
+        authorization = await exercise_authorization(runner.adapters[Platform("hejo")], calls, mode, secondary)
         print("AUTHORIZATION_RESULT " + json.dumps(authorization), flush=True)
         if mode == "allowed":
             paths = await exercise_other_ingress(runner.adapters[Platform("hejo")], calls, secondary)
             print("INGRESS_PATHS_RESULT " + json.dumps(paths), flush=True)
+            result = await exercise_busy_stop(runner, runner.adapters[Platform("hejo")],
+                                              runner._profile_adapters["beta"][Platform("hejo")], held, entered)
+            print("BUSY_STOP_RESULT " + json.dumps(result), flush=True)
     except BaseException:
         import traceback
         traceback.print_exc()

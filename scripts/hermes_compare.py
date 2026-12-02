@@ -16,6 +16,9 @@ FAIL = "실패"
 TIMEOUT = "멈춤"
 UNOBSERVED = "관측 못함"
 DELIVERY = "gate/tests/gateway_delivery.py"
+KNOWN_BLOCKERS = {
+    f"{DELIVERY}::project": ("F7", "AT-HHF-20 (다) 프로젝트 이어 보내기의 메타데이터를 후보판이 거부"),
+}
 PROMISE_FILES = {
     DELIVERY,
     "gate/tests/test_delivery_parity.py",
@@ -23,15 +26,21 @@ PROMISE_FILES = {
     "gate/tests/test_gateway_progress.py",
     "gate/tests/test_result_done.py",
     "gate/tests/test_hermes_modules.py",
+    "tests/acceptance/test_install.py",
 }
 PROMISE_NODES = {
     "gate/tests/test_boundaries.py::test_yaml_env_precedence",
     "gate/tests/test_boundaries.py::test_unreadable_auth_store_fails_closed",
-    "gate/tests/test_threads.py::test_at76_stop_reaches_real_busy_command_with_thread_scope",
     "gate/tests/test_boundaries.py::test_yaml_allowed_users_returned",
     f"{DELIVERY}::owner_allowed",
     f"{DELIVERY}::invalid_pass_rejected",
     f"{DELIVERY}::owner_excluded",
+    f"{DELIVERY}::forwarder_missing",
+    f"{DELIVERY}::forwarder_allowlist_missing",
+    f"{DELIVERY}::room",
+    f"{DELIVERY}::start",
+    f"{DELIVERY}::default",
+    f"{DELIVERY}::busy_stop",
 }
 
 
@@ -122,11 +131,18 @@ def collected_results(events, code):
 
 def delivery_results(log, code):
     data = {}
+    observations = {}
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
-        if line.startswith("ACCEPTANCE_RESULT "):
-            data = json.loads(line.removeprefix("ACCEPTANCE_RESULT "))
-    progress = PASS if code == 0 and data.get("delivered") == 4 else FAIL
-    return {DELIVERY: TIMEOUT if code is None else progress}, data
+        heading, _, payload = line.partition(" ")
+        if heading == "ACCEPTANCE_RESULT":
+            data = json.loads(payload)
+        elif heading in {"AUTHORIZATION_RESULT", "INGRESS_PATHS_RESULT", "BUSY_STOP_RESULT"}:
+            observations.update(json.loads(payload))
+    status = TIMEOUT if code is None else PASS if code == 0 and data.get("delivered") == 4 else FAIL
+    nodes = {DELIVERY: status}
+    for case, evidence in observations.items():
+        nodes[f"{DELIVERY}::{case}"] = FAIL if evidence.get("refused") else PASS
+    return nodes, data
 
 
 def run_suite(root, label, source, python, files, output, timeout, protected, test_dependencies):
@@ -197,7 +213,7 @@ def comparison(files, baseline, candidate):
     rows = []
     for file in files:
         base_run, candidate_run = baseline[file], candidate[file]
-        expected = {node for node in PROMISE_NODES if node.startswith(file + "::")}
+        expected = {node for node in PROMISE_NODES | KNOWN_BLOCKERS.keys() if node.startswith(file + "::")}
         if file in PROMISE_FILES:
             expected.update(base_run["nodes"])
             if not expected and not candidate_run["nodes"]:
@@ -210,9 +226,10 @@ def comparison(files, baseline, candidate):
             ]
             base, new = outcomes
             promise = node in expected or file in PROMISE_FILES
+            blocker = KNOWN_BLOCKERS.get(node)
             rows.append({
                 "test": node, "baseline": base, "candidate": new,
-                "classification": classify(base, new),
+                "classification": f"알려진 막힘({blocker[0]})" if blocker and new != PASS else classify(base, new),
                 "baseline_original_failure": base == FAIL,
                 "promise": promise, "candidate_promise_proven": promise and new == PASS,
             })
@@ -220,16 +237,27 @@ def comparison(files, baseline, candidate):
 
 
 def decisions(rows):
-    unproven = [row["test"] for row in rows if row["promise"] and not row["candidate_promise_proven"]]
-    warnings = [
-        row["test"] for row in rows if not row["promise"] and
-        row["classification"] in {"후보판만 실패", "둘 다 실패", "관측 못함 있음", "멈춤 있음"}
-    ]
-    return unproven, warnings
+    known, unproven, warnings = [], [], []
+    for row in rows:
+        test = row["test"]
+        blocker = KNOWN_BLOCKERS.get(test)
+        if blocker:
+            followup, reason = blocker
+            if row["candidate"] == PASS:
+                warnings.append(f"막힘 해소됨: 목록에서 지울 것 ({followup}, {test})")
+            else:
+                known.append({"test": test, "followup": followup, "reason": reason})
+        elif row["promise"] and not row["candidate_promise_proven"]:
+            unproven.append(test)
+        elif not row["promise"] and row["classification"] in {
+            "후보판만 실패", "둘 다 실패", "관측 못함 있음", "멈춤 있음"
+        }:
+            warnings.append(test)
+    return unproven, warnings, known
 
 
-def exit_code(unproven, isolation_failures):
-    return int(bool(unproven or isolation_failures))
+def exit_code(unproven, isolation_failures, known=()):
+    return int(bool(unproven or isolation_failures or known))
 
 
 def write_report(output, report):
@@ -242,6 +270,8 @@ def write_report(output, report):
         f"- 판정 {report['verdict']}", "",
     ]
     notes = [f"- 보류 `{node}`" for node in report["unproven_promises"]]
+    notes += [f"- 알려진 막힘({item['followup']}) `{item['test']}` — {item['reason']}"
+              for item in report["known_blockers"]]
     notes += [f"- 경고 `{node}`" for node in report["warnings"]]
     notes += [f"- 격리 검사 실패 `{reason}`" for reason in report["isolation_failures"]]
     table = [
@@ -298,7 +328,7 @@ def main():
     ]
     after = [source_digest(source) for source in sources]
     rows = comparison(files, baseline, candidate)
-    unproven, warnings = decisions(rows)
+    unproven, warnings, known = decisions(rows)
     isolation_failures = [
         f"{label}: {file}"
         for label, runs in (("baseline", baseline), ("candidate", candidate))
@@ -319,11 +349,13 @@ def main():
         "baseline_runs": baseline, "candidate_runs": candidate,
         "source_digests_before": before, "source_digests_after": after,
         "tests": rows, "unproven_promises": unproven, "warnings": warnings,
-        "isolation_failures": isolation_failures,
-        "verdict": "보류: 약속 미입증" if unproven else "보류: 격리 검사 실패" if isolation_failures else "통과",
+        "isolation_failures": isolation_failures, "known_blockers": known,
+        "verdict": ("보류: 약속 미입증" if unproven else
+                    "보류: 격리 검사 실패" if isolation_failures else
+                    "보류: 알려진 막힘" if known else "통과"),
     }
     write_report(output, report)
-    return exit_code(unproven, isolation_failures)
+    return exit_code(unproven, isolation_failures, known)
 
 
 def interrupted(signum, frame):

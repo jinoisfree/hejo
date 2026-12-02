@@ -1,5 +1,6 @@
 """Isolated integration fixtures. The runner substitutes agent turns, never transport/auth."""
 import asyncio
+from contextlib import asynccontextmanager
 import os
 import shutil
 import tempfile
@@ -59,11 +60,75 @@ def registered(airport):
     return manager
 
 
+@asynccontextmanager
+async def connected_forwarders(primary):
+    """Use real per-profile adapter entry points with the test's local turn handler."""
+    from gate.adapter import HejoAdapter
+    from gateway.config import PlatformConfig
+
+    adapters = []
+    original_set_store = primary.set_session_store
+
+    async def handle(event):
+        if primary._message_handler:
+            return await primary._message_handler(event)
+
+    def set_session_store(store):
+        original_set_store(store)
+        for adapter in adapters:
+            adapter.set_session_store(store)
+
+    primary.set_session_store = set_session_store
+    try:
+        for employee in primary.employees():
+            identifier = employee["id"]
+            if identifier == "default":
+                continue
+            adapter = HejoAdapter(PlatformConfig(enabled=True, extra={"role": "forwarder"}))
+            adapter.set_owner_profile(identifier)
+            adapter.set_message_handler(handle)
+            assert await adapter.connect()
+            adapters.append(adapter)
+        yield primary
+    finally:
+        for adapter in reversed(adapters):
+            await adapter.disconnect()
+        primary.set_session_store = original_set_store
+
+
+def use_fixture_ingress(primary):
+    """Keep the fake profile adapters attached across a fixture's reconnects."""
+    original_connect, original_disconnect = primary.connect, primary.disconnect
+    context = None
+
+    async def connect(**kwargs):
+        nonlocal context
+        connected = await original_connect(**kwargs)
+        if connected and context is None:
+            context = connected_forwarders(primary)
+            await context.__aenter__()
+        return connected
+
+    async def disconnect():
+        nonlocal context
+        try:
+            if context is not None:
+                await context.__aexit__(None, None, None)
+                context = None
+        finally:
+            await original_disconnect()
+
+    primary.connect = connect
+    primary.disconnect = disconnect
+    return primary
+
+
 @pytest_asyncio.fixture
 async def gate(registered):
     from gateway.config import PlatformConfig
     from gate.adapter import HejoAdapter
-    adapter = HejoAdapter(PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0}))
+    adapter = use_fixture_ingress(HejoAdapter(
+        PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0})))
     assert await adapter.connect()
     try:
         yield adapter

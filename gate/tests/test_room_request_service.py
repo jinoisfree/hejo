@@ -30,6 +30,8 @@ def workshop_adapter():
         lambda user, kind, chat, *, thread_id: user == "owner" and kind == "dm"
         and chat.startswith("room:") and bool(thread_id),
     )
+    from gate.tests.support import use_fixture_ingress
+    use_fixture_ingress(gate)
     gate.set_message_handler(asyncio.Queue().put)
     return gate
 

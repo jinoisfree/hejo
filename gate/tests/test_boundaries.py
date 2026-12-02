@@ -281,12 +281,23 @@ async def test_unreadable_auth_store_fails_closed(gate, client, monkeypatch):
 
 
 async def test_yaml_env_precedence(registered, monkeypatch):
-    """Explicit environment policy keeps precedence over the YAML bridge."""
+    """The plugin delegates YAML and environment precedence to Hermes."""
     from gate import apply_yaml_config
+    from gateway.platforms._shared import apply_yaml_bridge
+
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "someone")
-    result = apply_yaml_config({}, {"extra": {"allowed_users": ["owner"]}})
-    assert result == {"allowed_users": ["owner"]}
-    assert os.environ["HEJO_ALLOWED_USERS"] == "someone"
+    monkeypatch.setenv("HEJO_FIXTURE_COMPARE", "someone")
+    extra = {"allowed_users": ["owner"]}
+    apply_yaml_config({}, {"extra": extra})
+    apply_yaml_bridge(extra, [("allowed_users", "HEJO_FIXTURE_COMPARE", "csv")])
+    assert os.environ["HEJO_ALLOWED_USERS"] == os.environ["HEJO_FIXTURE_COMPARE"]
+
+
+async def test_yaml_allowed_users_returned(registered, monkeypatch):
+    from gate import apply_yaml_config
+
+    monkeypatch.delenv("HEJO_ALLOWED_USERS", raising=False)
+    assert apply_yaml_config({}, {"extra": {"allowed_users": ["owner"]}}) == {"allowed_users": ["owner"]}
 
 
 async def test_forwarder_with_independent_home_preserves_primary_resources(gate, airport, monkeypatch):
