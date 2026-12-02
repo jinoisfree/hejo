@@ -842,7 +842,7 @@ S2 이전 증거의 드라이버는 `install_e2e-before-q5.py`에 원래 SHA-256
 
 도구: S0 격리 실행기를 `<릴리스 작업본>/.build/app-reg/`에 복사(참조 운영 클론 `cp -a` 사본, 시간 제약 25노드 deselect). **환경 주의**: S0·S1 때 쓰던 Hermes 실행 환경 폴더가 바뀌어(설치 식별자 아래 환경 id 교체, 이전 `8369aa54…`는 없어졌고 현재 `6914a154…`) 처음 실행에서 `hermes_cli`를 못 찾았다. 새 환경의 `workspace`를 `PYTHONPATH`로 바꿔 다시 했다(읽기 전용 사용).
 
-- **pytest `gate/tests tests/acceptance`(P)**: 수집 1226 = 결과 1201(passed 1197, failed 4) + 시간 제약 25. 완전성 등식 성립, 수집 오류·결과 없음 0, XML 불일치 0, 종료 1(실패 4건 때문). **비통과 (노드, 유형) 집합이 E_PUB 4쌍과 정확히 같다**(차이 0): `test_native_labels_outcome_and_repeat_is_idempotent`, `test_real_gateway_progress`, `test_at_hf_22`, `test_at_sm_10_11_12_actual_gateway_scheduler`. 사전 확인·원본 클론 지문 전후 동일.
+- **pytest `gate/tests tests/acceptance`(P)**: 수집 1226 = 결과 1201(passed 1197, failed 4) + 시간 제약 25. 완전성 등식 성립, 수집 오류·결과 없음 0, XML 불일치 0, 종료 1(실패 4건 때문). **비통과 (노드, 유형) 집합이 E_PUB 4쌍과 정확히 같다**(차이 0): `test_native_labels_outcome_and_repeat_are_idempotent`, `test_real_gateway_progress`, `test_at_hf_22`, `test_at_sm_10_11_12_actual_gateway_scheduler`. 사전 확인·원본 클론 지문 전후 동일.
 - **`bash app/scripts/build.sh` 종료 0**(서명 `AIpet Local Development`, Sparkle은 0.2.13 작업본의 고정 지문 압축 파일을 복사해 오프라인 검증).
 - **`scan_private`**: c0fda0d와 P 출력(각 180줄) 정렬 diff 0.
 - **`bash app/scripts/test.sh`(P 그대로) → 종료 1, 앱 시험 `APP_TEST_FAILED assertion("AT-SV-27 version 0.2.13 build 15")`**. 원인: `app/Tests/ShelfTests.swift:215`와 `app/Tests/PictureCropTests.swift:176`이 `CFBundleShortVersionString == "0.2.13"`·`CFBundleVersion == "15"`를 단언한다. 0.2.13 릴리스(`4366112`)도 이 두 파일을 같은 릴리스에서 바꿔 두었다. 이 단언 두 줄은 인계서 AC-04b가 말한 `test_ship.py` 218행과 같은 종류(앱 버전 단언)지만 인계서 목록에 없고 "범위 밖의 제품·시험 변경 금지"라 **수정하지 않고 멈췄다.**
