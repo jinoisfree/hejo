@@ -858,3 +858,35 @@ S2 이전 증거의 드라이버는 `install_e2e-before-q5.py`에 원래 SHA-256
 ### APP.6 무변경 확인
 
 푸시·`hejo-ship publish`·`b7e3b904` 푸시 없음. 서버·`<HOME>`·공용 릴리스·게이트웨이 변경 없음. 다른 세션의 증거·미커밋 문서(같은 `impl-report.md`에 있던 다른 세션의 미커밋 S2.12·S2.13 절 포함)는 건드리지 않았다. 이 보고서 절만 커밋했다. `/tmp/hjs0.*` 임시 폴더 0개.
+
+### APP.7 3판(AC-04f): 앱 시험 버전 단언 반영과 새 P′
+
+`handoff-app.md` 3판 7절대로 앱 시험 버전 단언을 고치고 공개 후보를 다시 만들었다. 푸시·`hejo-ship publish`는 하지 않았다. 경로는 자리표시자(`<릴리스 작업본>`)만 쓴다.
+
+- **커밋 `b01c5c7`**(`hejo-release-0.2.14-src`, 한 커밋): `app/Tests/ShelfTests.swift:215`, `app/Tests/PictureCropTests.swift:176`의 `"0.2.13"`·`"15"` 단언과 메시지를 `0.2.14`·`16`으로, `PictureCropTests.swift:174` 주석을 `0.2.14 (build 16, AT-SV-27)`로 바꿨다(3줄 변경, 그 밖의 변경 없음). 확인: `grep -rn "0\.2\.13" app/Tests` 0건.
+- **`refs/heads/public` 되돌림**: `git update-ref refs/heads/public c0fda0d46f90d7e5654302b4a7e88c1e96d4c976 f686dc385a5fd96fe2b87933fb2c46c57db4641b` 종료 0(이전 P `f686dc385a5fd96fe2b87933fb2c46c57db4641b`).
+- **새 P′ = `3eb97e1d7f3980b4394d034ebd287a610376fd9c`**(`install/hejo-publish`, 메시지 `hejo 0.2.14`, 작성자 noreply)
+  - 부모: `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976` 하나
+  - 트리: `921c6893727ae9f4862eec540acd577cb3fd84f5` = 작업 브랜치 HEAD(`b01c5c7`)의 트리와 같음
+  - `refs/heads/public` = P′, `git checkout --detach P′` 뒤 `git status --untracked-files=all` 0건
+  - `git merge-base --is-ancestor github/main P′` 성공(`github/main` = `c0fda0d…`, 빨리 감기)
+- **이전 P와의 차이**: `git diff --stat f686dc3 P′` = `app/Tests/PictureCropTests.swift | 4 ++--`, `app/Tests/ShelfTests.swift | 2 +-`, 파일 2개·3줄 추가·3줄 삭제뿐이다. 그러므로 pytest 전체는 다시 돌리지 않았다(APP.4의 P 결과 승계: E_PUB 4쌍 차이 0).
+- **P′ 회귀**(로그 `<릴리스 작업본>/.build/ship-logs-0.2.14/`):
+  - `build.sh` 종료 0(`build.exit`, `build.log`)
+  - `scan_private` 종료 0, 출력 180줄이 c0fda0d(S1 산출물 `scan-c0fda0d.txt`)와 정렬 diff 0(`scan-P2.txt`)
+  - `test.sh`(`TMPDIR`=`/tmp/hjs0.*` 짧은 임시 경로, `PYTEST_ADDOPTS=--basetemp=<짧은 임시>`, Hermes 환경 `6914a154…`) **종료 0**(`test.exit`, `test.log`): `AT-DW SUMMARY 13/13 PASS`, `AT-DW-01 (연속 승인) PASS`, 마지막 `APP_TEST_OK`. `AT-DW-08`·`AT-DW-14`의 기준 영상 비교는 기준 폴더가 없어 건너뜀(APP.4와 같은 [미실행], 단언은 PASS). 임시 폴더 `/tmp/hjs0.*` 0개.
+  - 이 실행은 임시 작업 트리 없이 P′ 그대로다(`git status` 0건).
+- **`hejo-ship prepare`**: 기존 `.build/ship-0.2.14`는 `.build/ship-0.2.14-f686dc3`로, 기존 로그 폴더는 `.build/ship-logs-0.2.14-f686dc3`로 이름을 바꿔 보존했다. P′ 깨끗한 트리(`status-before-prepare.txt` 0줄)에서 `build.sh` 직후 `hejo-ship prepare --output .build/ship-0.2.14` **종료 0**(`prepare.log`, `prepare.exit`). `BuildInfo.json` = `{"dirty": false, "tree": "921c6893…"}`.
+
+  | 항목 | 값 |
+  |---|---|
+  | `prepared.json` commit·tree | `3eb97e1d7f3980b4394d034ebd287a610376fd9c`·`921c6893727ae9f4862eec540acd577cb3fd84f5` |
+  | 버전·빌드 | 0.2.14 / 16 |
+  | ZIP | `hejo-0.2.14-arm64.zip`, 7,300,289바이트 |
+  | SHA-256 | `fff4a438d305c4bb7ab069c1061f00e47e4ccf45a8f87063f0f24be098950b3d` |
+  | 서명 | `4s5ZAycJbk7JEDu6gPfPVU3EoMP+fO+IGSVeV1SSRwmT9t7LLhRDvH2bckTWn0lqPyDOoj3DebQ5LbmCMWWOCg==` |
+  | 공개 키 | `a829ivqwkswdmv9OZ9oGMIq1D4jV6aRRT9BSCGgG9WA=` |
+
+  appcast는 `publish` 단계에서 만들어진다. 이전 P의 ZIP(`4874fccd…`)과 서명은 대체됐다(보존 폴더에 남음).
+- **푸시대상(승인은 화면에서)**: `{repository: <릴리스 작업본>(이 저장소의 worktree `hejo-release-0.2.14`, 브랜치 `hejo-release-0.2.14-src` 아님: 공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 3eb97e1d7f3980b4394d034ebd287a610376fd9c}`. 대상 커밋이 이미 원격에 있는지: `github/main` = `c0fda0d…`, P′의 조상이므로 아직 반영되지 않았다.
+- **무변경**: 푸시·`publish`·`b7e3b904` 푸시·서버·`<HOME>`·다른 세션 증거 없음. 같은 파일의 다른 세션 미커밋 절은 건드리지 않았다.
