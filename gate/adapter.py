@@ -894,7 +894,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     return await self.server.error("button_expired", frame.get("id"), conn)
                 if error := self._question_error(original, conn):
                     return await self.server.error(error, frame.get("id"), conn)
-                # The row the flow first wrote decides, not the merged view: a later edit replaces the merged _meta.
+                # The first row determines whether the room request flow owns this prompt.
                 first = self.journal.first_message(identifier)
                 request_prompt = (first or original).get("_meta", {}).get(ROOM_REQUEST_META)
                 if request_prompt is not None and "state" in request_prompt:
