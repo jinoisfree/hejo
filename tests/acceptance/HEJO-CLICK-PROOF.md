@@ -25,3 +25,16 @@
 | AT-CP-21 | AC-09 | 재시작 뒤 기록장 사본(임시 폴더)을 설치본 코드 `Journal`로 열어 ops-targets의 버튼 답 글 id들을 `message()` | `_meta.recipients`에 해당 직원 | 3 |
 | AT-CP-22 | AC-10 | 사장이 신고 스레드에서 `승인`을 누름 | 직원 도구 성공, "index unavailable" 없음, 그 시각 `reason=gate_none` 줄 0 | 4 |
 | AT-CP-30 | AC-11·12 | 가짜 노션 재현(handoff TASK-03) + 운영 로그·`state.db` 읽기 대조 | spec AC-12 표를 갈래마다 '실제 호출 근거: 있음/제외/근거 없음'(파일·줄·값 포함)으로 채우고 대역 결과는 옆 칸에 따로 적음. 한 갈래 '있음' + 나머지 전부 '제외'일 때만 '확정', 하나라도 '근거 없음'이면 [미확정]과 추가 관측 제안 | 2(재현) + 운영 로그 대조 |
+
+## 노션 진단 줄(REQ-CP-05) — 운영 저장소 team-kit 시험
+
+- 상태: 명세 확정, 코드 미작성(구현 담당이 운영 worktree `hermes/plugin-store/team-kit/tests/test_notion_budget_diagnostic.py`로 옮긴다). 임시 홈·가짜 opener·가짜 시계만 쓴다. 로그는 `caplog`로 잡는다.
+
+| 시험 ID | AC | 입력 | 기대값 |
+|---|---|---|---|
+| AT-CP-40 | AC-13 | (a) 가짜 시계로 60초 넘김 → 다음 요청 (b) 같은 한도에서 HTTP 100회 뒤 101번째 요청 (c) 같은 실행 열쇠로 겹친 호출 (d) 등록 128개 상태에서 새 호출 (e) 실행 중 `finished`로 닫은 뒤 다음 요청 | 각각 줄 정확히 1개, reason = deadline / http / duplicate / capacity / closed. http·age_ms는 정수이고 (b)는 http=100 |
+| AT-CP-41 | AC-13 | (b) 뒤 같은 한도에서 요청을 두 번 더 보냄 | 추가 줄 0 |
+| AT-CP-42 | AC-14 | (e)에서 `finished`가 먼저 꺼냄 / 정상 종료 뒤 `finished` | 앞은 `notion_budget_closed_early` 1줄(mark가 (e)의 거부 줄 mark와 같음), 뒤는 0줄 |
+| AT-CP-43 | AC-15 | 가짜 페이지 id·본문·도구 호출 id를 넣은 (a)~(e) | 모든 줄이 정규식 `^notion_budget_(exceeded reason=(deadline|http|closed|duplicate|capacity) |closed_early )http=\d+ age_ms=\d+ mark=[0-9a-f]{8}$`에 맞고, 넣은 가짜 값 문자열이 하나도 없음 |
+| AT-CP-44 | AC-16 | 성공 호출, 기존 `test_hna.py`·`test_hna_r1.py`·`test_notion*.py` | 성공은 줄 0. 기존 시험의 기대값 변경 없이 통과(기준 대비 실패 노드 같거나 줄어듦) |
+| AT-CP-45 | AC-17 | 서버 적용 | 실행 원본 sha256 = 후보, `hermes-plugin-store --check` 0, 재시작 뒤 플랫폼 연결, 새 오류 줄 0. 수준 3 |

@@ -1,6 +1,6 @@
 # HEJO-CLICK-PROOF 명세·설계
 
-- 4판 · 상태: 승인(계획 검증 3회차 APPROVED) + 검증 1회차 V-1 반영(AC-07 허가 추가) · 계획 검증 1·2회차 지적 반영( [plan-review.md](plan-review.md)) · 2026-12-02
+- 5판(2026-12-03: 노션 관측 보강 REQ-CP-05 추가, 사용자 '2번 진행') · 4판 상태: 승인(계획 검증 3회차 APPROVED) + 검증 1회차 V-1 반영(AC-07 허가 추가) · 계획 검증 1·2회차 지적 반영( [plan-review.md](plan-review.md)) · 2026-12-02
 - 신고: 사장이 두 스레드를 "해결하자"로 넘겼다. (가) 학습 보고 스레드에서 `승인` 버튼을 눌렀는데 직원이 "학습 승인 실패 — Current owner message index is unavailable"을 두 번 보고했다. (나) 다른 직원의 메일 보고 스레드에서 `승인` 버튼을 누른 뒤 노션 이어 붙이기가 `NOTION_BUDGET_EXCEEDED`로 실패했고, 같은 턴의 `team_work` 시작도 같은 "index unavailable"로 거부됐다.
 - 실제 대상(직원 id·방·스레드·글 id·로그 시각·노션 페이지): 운영 저장소 `docs/changes/HEJO-CLICK-PROOF-20261202/ops-targets.md`. 이 공개 저장소에는 개인값을 적지 않는다.
 - 기준 커밋
@@ -73,6 +73,16 @@
   3. [미확정]이면 남은 후보 갈래와, 다음 발생 때 갈래를 가를 추가 관측(예: 한도 오류에 갈래 코드·HTTP 횟수·한도 시작 시각을 남기는 진단 줄)을 제안한다. 이 제안은 고침 계획의 입력이다.
   4. 확정이면 고칠 자리 후보 1~2개(장단점)를 적는다. 어느 경우든 제품 코드는 고치지 않는다. 계획 담당이 이 보고로 다음 계획을 낸다.
 
+**REQ-CP-05 노션 한도 거부의 갈래를 운영 로그로 가른다(관측 보강, 사용자 결정 2026-12-03 "2번 진행").**
+배경: TASK-03 결론 [미확정](HTTP 100회·닫힌 한도를 가를 실제 기록 없음). 고침이 아니라, 다음 발생 때 갈래를 확정할 기록을 남긴다. 노션 호출의 동작·결과·오류 문구는 바꾸지 않는다.
+- AC-13(거부 줄): 한 노션 호출 한도(`read_budget`가 만든 사전)에서 `NOTION_BUDGET_EXCEEDED`가 처음 나올 때 게이트웨이 로그에 경고 한 줄을 남긴다. 형식 `notion_budget_exceeded reason=<deadline|http|closed|duplicate|capacity> http=<그 한도의 누적 HTTP 수> age_ms=<한도 시작부터 경과 ms> mark=<한도마다 무작위 8자리 16진수>`. 갈래 대응: `remaining`의 닫힘 → closed, 시간 → deadline, `request`의 100회 → http, `register_budget`의 열쇠 중복 → duplicate, 128개 초과 → capacity. 같은 한도에서 두 번째 이후 거부는 줄을 남기지 않는다.
+- AC-14(일찍 닫힘 줄): `post_tool_call` 정리(`finished`)가 아직 실행 중인 호출의 한도를 닫을 때(즉 `execution`의 `finally`보다 먼저 꺼낼 때) `notion_budget_closed_early http=<n> age_ms=<n> mark=<같은 값>` 한 줄을 남긴다. 정상 종료(`finally`가 먼저 꺼냄)는 줄을 남기지 않는다.
+- AC-15(개인값 없음): 두 줄에는 위 필드만 있다. 페이지·블록 id, 요청·응답 본문, 토큰, 세션·턴·도구 호출 id, 직원 id를 넣지 않는다. `mark`는 이 프로세스 안에서만 두 줄을 잇는 무작위 값이다.
+- AC-16(동작 불변): 성공한 호출은 줄 0이다. 반환값·예외 문구·`SAFE_ERRORS`·한도 수치(60초·100회·128개)·기존 append 진단 파일은 바뀌지 않는다. 로그 쓰기 실패는 호출 결과를 바꾸지 않는다.
+- AC-17(서버 적용): 서버 실행 원본 `<HOME>/plugin-store/team-kit/lib/hermes_packs/notion/api.py`를 후보로 바꾸고(백업 0700), `hermes-plugin-store --check` 0, 게이트웨이 1회 재시작, 모든 플랫폼 연결, 새 오류 줄 0. 롤백 = 백업 복원 + 재시작.
+- 칸: 공항 시설·기본 선반(team-kit) 한 파일, 쓰기 주체 개발, 새 원본·새 파일·설정 키 없음. 로그는 기존 게이트웨이 로그(새 저장소 아님). 기존 append 진단 파일(`state/notion-append-diagnostics.jsonl`)은 append 쓰기 전용 측정이라 한도 거부(모든 동작에서 남)와 다른 사실이다 → 유지, 겹치지 않음.
+- 위험도: 일반(동작 불변 관측 줄) + 운영 게이트웨이 재시작 1회. 증거: 코드 2, 서버 3.
+
 NFR-CP-01: `Journal.message`의 비용은 지금과 같은 차수다(같은 줄 훑기, 사전 합치기만 추가).
 
 ## 3. 설계
@@ -106,5 +116,5 @@ if "_meta" in row: result["_meta"] = {**result.get("_meta", {}), **row["_meta"]}
 ## 4. 범위 밖
 - team-kit 사장 확인(`hermes_owner_chat`)·HEJO-QUEUED-PROOF 결과물은 바꾸지 않는다.
 - 직원 사물함 기억("버튼 승인은 실패한다" 메모)은 바꾸지 않는다. 고친 뒤 사장 관측이 성공하면 별도로 정리를 제안한다.
-- 노션 한도 **고침**은 REQ-CP-04 보고 뒤 따로 계획한다.
+- 노션 한도 **고침**은 REQ-CP-05 진단 줄로 갈래가 확정된 뒤 따로 계획한다.
 - 앱 릴리스·공개 게시(`hejo-ship`)는 하지 않는다.

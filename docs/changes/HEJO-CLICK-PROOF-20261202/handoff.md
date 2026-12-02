@@ -1,4 +1,4 @@
-[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 4판(계획 검증 1·2회차, 검증 1회차 V-1 반영)
+[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 5판(TASK-04·05 노션 진단 줄 추가)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -44,6 +44,20 @@
    - worktree = `AGENTS.local.md`의 HEJO-CLICK-PROOF 노션 진단 줄(<운영 저장소> `dcd13621`에서, 구현 담당이 생성). 증거 = 그 worktree의 `.build/notion-budget/`.
    - ops-targets.md의 실패 호출 모양(블록 구성·개수·하위 블록·`after`·`seen_last_edited`, `tool_call` 감싸개)을 가짜 opener로 재현한다. 실제 노션·토큰·직원 홈을 쓰지 않는다. 직원 `state.db`는 읽기 전용으로 호출 인자 모양만 확인해도 된다(내용을 증거 파일에 옮기지 않는다).
    - spec AC-12 판별 표를 갈래마다 '실제 호출 근거: 있음/제외/근거 없음'으로 채운다(운영 로그·`state.db` 읽기, 근거의 파일·줄·값). 대역 재현 결과는 옆 칸에 보조로만 적는다. 한 갈래 '있음' + 나머지 전부 '제외'일 때만 '확정'이고, 하나라도 '근거 없음'이면 [미확정]과 추가 관측 제안을 적는다. 확정이면 고칠 자리 후보 1~2개(장단점)를 함께 impl-report `TASK-03` 절에 적는다. 제품 코드·시험 파일은 커밋하지 않는다(재현 스크립트는 `.build/` 안에만).
+
+   **TASK-04 (노션 진단 줄 후보, 운영 저장소)**
+   - worktree = AGENTS.local.md의 HEJO-CLICK-PROOF TASK-04 줄(<운영 저장소> `5a7aa76f`에서, 브랜치 같은 이름, 구현 담당이 생성). 증거 = 그 worktree의 `.build/notion-diag/`. 2026-12-03 확인: `notion/` 폴더는 `dcd13621..5a7aa76f` 차이 0, 서버 실행 원본 `api.py`와 바이트 같음.
+   - spec REQ-CP-05(AC-13~16)대로 `hermes/plugin-store/team-kit/lib/hermes_packs/notion/api.py`만 고친다: 한도 사전에 시작 시각·`mark`·보고 여부를 두고, 거부 다섯 자리에서 첫 거부 한 줄, `finished`가 먼저 꺼낼 때 한 줄. 모듈 로거를 쓴다.
+   - 수락 시험 AT-CP-40~44를 `team-kit/tests/test_notion_budget_diagnostic.py`로 작성(기대값 변경 금지). 기준 커밋에서 AT-CP-40이 실패함을 먼저 기록(`cause.log`).
+   - 시험 실행은 운영 저장소 AGENTS.md 146행(게이트웨이 환경 Python + `PYTHONPATH=~/.local/share/hermes-pytest:$HOME/.hermes/hermes-agent`)을 따른다. notion 관련 시험 전부 기준·후보 비교(`suite-comparison.log`). 운영 `./airport-check`가 이 worktree에서 돌면 실행해 결과를 적는다(`--rebaseline` 금지).
+   - 고친 파일과 새 시험만 그 worktree 브랜치에 `git commit --only`. 운영 저장소 main·실행 원본은 건드리지 않는다.
+
+   **TASK-05 (서버 적용, 계획 담당이 TASK-04를 검증한 뒤에만)**
+   - 사전 대조: 실행 원본 `api.py` sha256 = 기준(`5a7aa76f`의 같은 파일), 서비스 running, 처리 중 작업 0. 다르면 멈춤.
+   - 백업 `~/Library/Application Support/hejo-backups/notion-diag-<짧은 해시>/`(0700)에 실행 원본 `api.py` 보관 → 후보로 교체(모드 보존) → `~/.hermes/bin/hermes-plugin-store --check` 0 → 게이트웨이 정지·시작 1회(TASK-02와 같은 launchd 방식) → AT-CP-45.
+   - 실패 시: 백업 복원 → `--check` → 재시작.
+   - 운영 저장소 `./sync`·main 커밋은 하지 않는다(매일 자동 기록이 실행 원본을 모으므로 푸시 단계에서 계획 담당이 정리한다).
+   - 사용자 결정 '2번 진행'(2026-12-03)이 이 재시작 1회·롤백 1회를 허가한다.
 
    **병렬 갈래: 없음(갈래 3개 미만: TASK-02는 TASK-01에 선행 의존, 독립 갈래는 TASK-01·03 두 개)**
 
