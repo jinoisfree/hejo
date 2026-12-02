@@ -1,4 +1,4 @@
-[설계 인계: HEJO-ROOM-SERVER-LINE S2 / 격리 설치 검증과 두 키트 환경 판정] · 1판
+[설계 인계: HEJO-ROOM-SERVER-LINE S2 / 격리 설치 검증과 두 키트 환경 판정] · 2판(사용자 A안 반영: 검증기 수정 S2-A 추가, 02a-2 기준 변경)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -38,13 +38,38 @@
 
 ## 2. 요구와 수락 기준
 
+- **AC-RSL-02A 검증기 A안 수정(1판 이후 추가, 02a보다 먼저 수행)** — 근거: [design.md](design.md) 5절
+  - `install/check_google_compat.py`를 다음과 같이 고친다. 64a20c7 바이트 고정(AC-RSL-01a)은 이 파일에 한해 이 결정이 대체한다.
+    - P1 `TRANSITION_PREDECESSOR`·`TRANSITION_CANDIDATE`는 `files`(6경로)만 가진다. `kit_sha256` 키와 `PREDECESSOR_EMBEDDED_DECLARATION_SHA256`을 없앤다.
+    - P2 고정 상태 일치 판정: 루트의 6경로 파일 지문(없음 포함)이 고정 `files`와 정확히 같으면 일치다. 키트 폴더 지문은 보지 않는다. 안전 경로 검사(심볼릭 링크·루트 위치)는 그대로 둔다.
+    - P3 원본 판정:
+      - 대상이 후보(5→6)면 `verify_bundle(source)` 기본 경로가 통과해야 한다(자기 선언으로 봉인, 선언 파일 6개 = 실제). 그리고 `complete_files(선언)`이 고정 후보 `files`와 같아야 한다. 선언의 `predecessor`는 보지 않는다.
+      - 대상이 선행(6→5)이면 선언을 형식만 검사하고 versions를 읽는다. 형식은 `schema`·`component=team-kit`·`disconnect_mode=forget_account`·양의 정수 versions 비어 있지 않음이다. 바이트 고정은 없다.
+    - P4 반환 identity: `before = {'kit_sha256': kit_identity(홈 키트), 'files': 고정 before}`, `after = {'kit_sha256': kit_identity(원본 키트), 'files': 고정 after}`. 운영 키트 배포기가 이 값으로 `verify_bundle`을 다시 하므로 키 이름·모양은 그대로 둔다.
+    - P5 `deploy_verified_bundle`의 실행할 배포기 선택은 방향으로 한다(후보로 가면 after, 선행으로 가면 before). 출력 `BUNDLE_TRANSITION_VERIFIED … before=<관측> after=<관측>`.
+    - P6 일반 갱신 경로와 "방 요청 도구를 더하고 빼는 것은 고정 전이로만" 규칙은 바꾸지 않는다.
+  - 수락 시험(계획 담당 작성, 바이트 그대로 넣고 고치지 않는다):
+
+    | 파일 | SHA-256 |
+    |---|---|
+    | `s2-tests/room_bundle_harness.py` | `204b0c6640e832385e173a939ddd56d1e76ae1960e86f51c6e7dcd0b69783ca9` |
+    | `s2-tests/test_room_bundle_transition.py` | `d7712ab095ca86bfd46b4ef886e9be15b8acd9a15b93816e0d1e00070be99f58` |
+    | `s2-tests/test_room_bundle_general_update.py` | `c7c9feefe56a8356c9f94c3d02aa4068711f21ba06b7b216dbc1dae4bdf03c95` |
+
+    이 세 파일은 `tests/acceptance/`의 같은 이름 파일을 대체한다.
+    - 계획 담당 사전 실행(후보 393c5d0, 환경 A, 방 묶음 입력): 3파일 + `test_room_bundle_preservation.py`에서 25 통과, 5 실패.
+    - 실패한 5개는 A안이 새로 요구하는 것뿐이다: 되돌리기 원본 형식 검사, 서버처럼 키트가 바뀐 홈의 전환·복귀, 다시 봉인한 후보, 6파일만 고정, 일반 갱신 뒤 복귀 가능.
+    - 구현 뒤 4파일 모두 통과해야 한다.
+  - 커밋은 1건(검증기 + 시험 3파일, `git commit --only`)이다. 그 뒤 02a부터 진행한다.
+  - 결함 주입 1건: P2를 키트 폴더 지문 비교로 되돌리면 `test_server_like_home_with_kit_drift_promotes_and_reverses`가 실패해야 한다. 확인 뒤 복구한다.
+
 REQ-RSL-02: 후보가 실제 서버와 같은 순서로 설치·갱신·되돌리기·제거될 수 있음을 격리 공항에서 보이고, 설치할 운영 키트와의 조합을 판정한다.
 
 - **AC-RSL-02a 사전 확인(멈춤 조건)**: 아래 결과를 `<S2 산출물>/precheck.txt`에 남긴다. 하나라도 어긋나면 이후 단계를 하지 않고 멈춰서 보고한다.
   1. 환경 B 클론이 HEAD `ec449e95`이고 `git status --porcelain`이 0건이다.
-  2. 후보 `check_google_compat.kit_identity`(또는 같은 모듈의 공개 함수)로 환경 B 키트 묶음의 identity를 계산한다. 후보 `TRANSITION_CANDIDATE['kit_sha256']`(`aa605348…`)와 같아야 한다.
-  3. 환경 A 키트 묶음의 identity가 `TRANSITION_PREDECESSOR['kit_sha256']`(`028a2ac0…`)와 같은지 기록한다. 같지 않으면 정보로 남긴다(환경 A는 참조용이다).
-  4. **실제 서버 키트(읽기 전용)**: 서버 루트 홈의 `BUNDLE_PATHS` 6개 경로 가운데 있는 파일만 `<짧은 임시 루트>` 아래로 복사한다. 그 사본에서 identity를 계산하고, 전이 선행판(`028a2ac0…`)이나 후보판 가운데 어느 것과 같은지 기록한다.
+  2. (2판) 환경 B의 6경로 파일 지문이 수정된 후보 `TRANSITION_CANDIDATE['files']`와 같아야 한다. 또 `verify_bundle(환경 B)` 기본 경로(자기 봉인)가 통과해야 한다. 키트 지문(`d0a2e9c7…` 예상)은 기록만 한다.
+  3. (2판) 환경 A의 6경로 파일 지문이 `TRANSITION_PREDECESSOR['files']`와 같은지 기록한다(정보).
+  4. (2판: 6경로 파일 지문을 고정 선행 `files`와 비교하는 것이 판정이고, 키트 지문은 기록만 한다) **실제 서버 키트(읽기 전용)**: 서버 루트 홈의 `BUNDLE_PATHS` 6개 경로 가운데 있는 파일만 `<짧은 임시 루트>` 아래로 복사한다. 그 사본에서 identity를 계산하고, 전이 선행판(`028a2ac0…`)이나 후보판 가운데 어느 것과 같은지 기록한다.
      - 서버 파일은 읽기만 한다. 비밀 파일(`.env`·`auth.json`·토큰)은 이 경로 목록에 없으며 열지 않는다.
      - 결과가 어느 쪽과도 다르면 멈춤이 아니라 **설치 계획 차단 정보**로 보고한다.
 - **AC-RSL-02b 키트 두 환경의 전체 회귀**
@@ -70,7 +95,7 @@ REQ-RSL-02: 후보가 실제 서버와 같은 순서로 설치·갱신·되돌�
   - 단계:
     1. **E1 현재 서버 재현**: 73f31ef를 `git archive`(gate·hub·schemas·config·install·LICENSE)해서 `hejo-release` → `hejo-install` → `--check`(종료 0)를 한다.
     2. **E2 후보 갱신**: 후보 `393c5d0`에서 `hejo-release` → `hejo-install`(설치된 상태에서 갱신) → `--check` 종료 0. 문 링크가 새 릴리스를 가리키고 영수증이 갱신돼야 한다. 각 홈 `config.yaml`은 hejo 키 밖이 바이트 같아야 한다.
-    3. **E3 키트 전이 5→6**: 후보 설치 도우미의 승인된 고정 전이로 환경 B 키트 묶음을 적용한다. 방 묶음 시험이 쓰는 전이 경로와 같다. 그 뒤 `--check` 종료 0과 홈 키트 identity = `TRANSITION_CANDIDATE`를 확인한다.
+    3. **E3 키트 전이 5→6**: 후보 설치 도우미의 승인된 고정 전이로 환경 B 키트 묶음을 적용한다. 방 묶음 시험이 쓰는 전이 경로와 같다. 그 뒤 `--check` 종료 0을 확인한다. (2판) 홈 6경로 파일이 `TRANSITION_CANDIDATE["files"]`와 같고, 홈 키트 지문이 환경 B 키트 지문과 같아야 한다.
     4. **E4 되돌리기**: 고정 전이 6→5로 키트를 먼저 되돌리고, 73f31ef 릴리스를 다시 설치한 뒤 `--check` 종료 0. 문 링크가 이전 릴리스를 가리켜야 한다.
        - 이 순서가 막히면 **반대 순서**(문 먼저, 키트 나중)도 시도해 결과를 적는다. 어느 순서가 되는지가 서버 설치 계획의 롤백 절차가 된다.
     5. **E5 제거**: 후보 릴리스를 다시 설치한 뒤 `--uninstall`. 영수증대로 hejo 키가 복원되고, 영수증은 남아야 한다.
