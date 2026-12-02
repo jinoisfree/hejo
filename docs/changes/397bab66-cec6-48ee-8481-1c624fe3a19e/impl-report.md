@@ -1084,3 +1084,72 @@ appcast는 `publish` 단계에서 만들어진다. 로그는 `<W1 작업본>/.bu
 - **`w2b-evidence.sha256`**(20개 파일): 파일 자체의 SHA-256 `c6a36698f4f7cfaf418d321166cadfc6fd787163be246536ed5f4e2b421ed5f8`.
 - 백업(복원점): `room-s2-97646a8108f9`(위 위치). 이전 릴리스 `9047ebce7944-room-s2`와 그 백업 `room-s2-9047ebce`는 그대로 보존. 공용 릴리스 폴더는 16개(새 폴더 1개 추가)이다.
 - 롤백 방법(필요할 때): 서비스를 같은 방식으로 `bootout`한 뒤 `<공용 릴리스 폴더>/9047ebce7944-room-s2/hejo/install/hejo-install --home <HOME>`과 `--check`, 서비스 `bootstrap`. 키트는 건드리지 않는다.
+
+## W4 · 방 선반 사장 보기·직접 고정(hejo 0.2.16 공개 후보 + 서버 줄 후보)
+
+작성: 구현 담당 · 2026-12-02 · 인계 `handoff-w4.md` 1판 · 작업본 `<W4 작업본>`(브랜치 `hejo-shelf-pins-public-20261202`, 시작 `686f7ef`), 서버 줄 작업본 `<W4 서버 줄 작업본>`(브랜치 `hejo-server-line-20261202-w4`) · 산출물 각 작업본의 `.build/w4/`·`.build/w4s/`(추적 안 함). 푸시·`publish`·실제 서버·`<HOME>`·공용 릴리스·게이트웨이·운영 키트·운영 저장소 변경은 없었다. 운영 계약(`05a-catalog-handoff.md` §3, `w3-room-shelf.md` §3)은 읽기만 했고 운영 후보 `6b0e81b1`의 키트 코드는 읽지 않았다(계약 문서대로 구현).
+
+### W4.1 결과 한눈에
+
+| AC | 커밋 | 결과 |
+|---|---|---|
+| a 사장 보기 조회 | `43181b4` | `RoomCatalogProcess`가 호출마다 socketpair를 만들고 자식 끝만 상속, `HEJO_ROOM_CATALOG_AUTHORITY_FD`, stdin 바이트 일치 확인 뒤 증명 `{"version":1,"purpose":"room_catalog_owner","call_id":<uuid4>,"room","profile","thread"}`를 보내고 `SHUT_WR`. 방 요청 CLI와 같은 공유 함수 `command.exchange_authority`(복사 아님). CLI가 없거나 실행 권한이 없으면 프로세스를 띄우지 않고 501(호출마다 확인) |
+| b 고정·해제 | `a5860b0` | `PUT`·`DELETE …/shelf/{employee}/pins`, GET 항목에 `pinned`. 고정은 방 기록 행의 내부 메타에만 저장 |
+| c 방 글에 붙이기 | `3dd76d4` | 수신 직원별 `[방 선반]`(종류·이름만), 고정이 없으면 조회 0 |
+| d 앱 | `d795b8e` | 항목마다 "고정"·"고정 해제" 단추, `pinned` 없으면 단추 0, 실패하면 상태 그대로 |
+| e 버전·가짜 CLI | `b8cdb70`, `fa67231` | 0.2.16(빌드 18) 4곳, 가짜 CLI의 자체 시험이 채널 계약을 지킨다 |
+
+### W4.2 설계 결정과 계약 대조
+
+- **저장 위치**: 고정은 `room` 기록 행의 `_meta["room_shelf_pins"]`(전체 목록)에만 둔다. 방 프레임(`room` 객체)에는 필드를 더하지 않아 통신 규격(`hejo-wire-v1.json`)과 그 해시 시험이 바뀌지 않는다. 기록장 레코드 종류는 늘지 않았다. 저널이 `room_policies`처럼 방 단위 색인(`room_shelf_pins`)을 읽을 때 만들고, 메타가 없는 다음 방 기록(이름·역할·구성원 편집, 보관·복원, 정책 저장)은 색인을 건드리지 않으므로 "생략하면 보존"이 구조적으로 성립한다. 방 삭제 때 색인이 지워진다. 재시작(저널 다시 읽기)에서 같은 색인이 만들어진다. 항목 ≤100개, id ≤200자, 중복 거부.
+- **PUT**: 인증(fresh) → 본문 검사(정확히 `{kind,id}`, 1 KiB) → 그 직원의 사장 보기를 다시 조회해 목록에 있는 (kind,id)만 허용(없으면 403) → 파일 잠금·`_publish_lock` 안에서 다시 인증·방·구성원·살아 있는 스레드 확인 → 같은 상태면 쓰기 0(204) → 아니면 `adapter.record_held`(W1의 방 기록 경로)로 `room` 행을 쓰고 방송한다. 쓰기 실패는 503이고 seq는 그대로다. DELETE는 조회 없이 같은 인증·범위·잠금 안 확인 뒤 정확한 키만 제거한다(원본이 회수됐어도 제거 가능, 항목 정보를 돌려주지 않음). 오류 매핑: 400 입력, 401 인증, 403 범위·보이지 않는 항목, 501 CLI 없음(PUT만 조회하므로), 503 조회 장애·쓰기 실패.
+- **GET**: 모든 항목에 `pinned: bool`(키는 (kind,id)이고 직원·스레드는 키에 넣지 않음). `schemas/hejo-room-http-v1.json`에 두 경로(`roomShelfPin`·`roomShelfUnpin`), `shelfPinRequest`, `pinned`(필수)를 선언했고 경로 목록 시험이 선언과 실제 경로를 대조한다.
+- **`[방 선반]`**: 방 글 전달(`deliver`)의 `channel_context`를 `[방 역할]` 다음 `[방 선반]` 다음 복원 대화 순으로 만든다. 수신 직원마다 사장 보기를 조회해 방 고정과의 교집합만 쓴다(표시 순서는 사장 보기 순서). 조회 실패·CLI 부재·5초 초과는 줄만 생략하고 전달은 계속한다. 시작 전달(`deliver_start`)에도 같은 줄을 붙였다(전용 시험은 없음: 판단 7).
+- **목적 고정**: 문은 항상 `room_catalog_owner`만 보낸다(턴 보기 `room_catalog`는 구현하지 않음). 가짜 CLI는 다른 purpose를 요구하면 종료 1·`ROOM_CATALOG_CONTEXT_UNAVAILABLE`로 거절하고 문은 이를 503으로 돌려주며 다른 보기로 재시도하지 않는다.
+
+### W4.3 새 시험과 바뀐 기존 시험
+
+새 시험(모두 통과): `test_room_catalog_authority.py` 5(증명 모양·call_id 호출마다 새 값·소켓 정리·결함 3종 503·CLI 부재·후설치), `test_room_shelf_pins.py` 8(pinned 표시, PUT 1행·반복 무기록, 보이는 항목만, 잘못된 입력·인증·범위, 제공자 장애 501/503, 회수 뒤 해제, 동시 요청 직렬화, 다른 기기의 방 편집·보관·복원·재시작 보존·방 삭제), `test_room_shelf_context.py` 3(A에게만 보임·B 제외, 역할 다음 줄·회수 뒤 사라짐, 조회 실패·CLI 부재 시 줄만 생략), 앱 `room_shelf_pins_fixture.py`+`roomShelfPinsNetwork`(실제 AppKit 단추와 실제 문: PUT 1행·거절 시 무기록·DELETE 1행, `pinned` 없으면 단추 0).
+
+바뀐 기존 시험(기대값이 설계상 바뀐 것): 항목 모양에 `pinned:false`(`test_room_catalog_v1`·`test_room_shelf`·`test_room_shelf_shared_originals`·`test_room_http_schema`, 규격 시험에 pin 경로·`shelfPinRequest` 추가); CLI가 없을 때 프로세스를 띄우지 않음(`test_room_catalog_v1`); 가짜 카탈로그 자식(`room_catalog_fixture.py`, 인라인 자식)과 가짜 CLI 자체 시험(`test_room_catalog_fixture.py`)이 증명 채널을 실제로 읽고 검사; 앱 `RoomShelfSettingsTests`의 "고정 확인되지 않음" 단언을 단추 단언으로. 방 선반 화면 문구의 "구성원"을 "에이전트"로 바꿨다(메뉴 이름 "방 선반"은 그대로). 현재 명세 `hejo-room-workspace.md`의 방 선반 절을 갱신했다.
+
+결함 주입(되돌린 뒤 변경 0건): ① 증명·채널 없이 CLI 호출 → 카탈로그 시험 11건 실패, ② PUT에서 보이는 항목 확인 제거 → 고정 시험 2건 실패(6건 통과), ③ `[방 선반]`에서 고정과의 교집합 제거 → 전달 시험 2건 실패(1건 통과). 증명을 안 보내는·틀리게 보내는 자식(silent·wrong-bytes·turn-view)은 정식 시험이 503을 확인한다.
+
+### W4.4 공개 후보 P(AC-W4-e)
+
+- **P = `3546d2c793a6d51b4a495eacf5e406d88342e979`**, 부모 `686f7effc672a66e973abc81c17533834675f48a` 하나, 트리 `06fd2bb80b8926c31b67abfef9c21631273a78a9`(= 브랜치 HEAD `fa67231`의 트리), 메시지 `hejo 0.2.16`, 작성자 noreply. `refs/heads/public` = P, 작업본 detached = P, 변경 0건. `git ls-remote github refs/heads/main` = `686f7ef…`이고 `merge-base --is-ancestor github/main P` 성공(빨리 감기). `git diff --stat 686f7ef P`: 30파일 +975 −83.
+- **첫 P(`7a0f1c3`)는 폐기했다**: pytest에서 `test_room_catalog_fixture.py` 3건(가짜 CLI를 채널 없이 직접 부르는 자체 시험)이 더 실패해, 시험을 `fa67231`로 고치고 `refs/heads/public`을 `686f7ef`로 되돌린 뒤(이전 값 지정) 다시 만들었다. 첫 실행 산출물은 `.build/w4/run1-7a0f1c3/`에 보존.
+- **pytest `gate/tests tests/acceptance`**(격리 실행기·25노드 제외): 수집 1249 = 결과 1224(passed 1220, failed 4) + 25, 완전성 등식 성립, 수집 오류·결과 없음·XML 불일치 0. 비통과 4쌍이 S0 `e_pub.expected`와 diff 0(E_PUB). 새 시험 노드 전부 통과.
+- `build.sh` 0. `scan_private` 0, W1의 686f7ef 출력 180줄과 정렬 diff 0. `test.sh`(짧은 `TMPDIR`·`--basetemp`, `HEJO_SERVER_LINE_GATE`=W2 서버 줄 작업본) 종료 0: `AT-DW SUMMARY 13/13 PASS`, `ROOM_SHELF_PINS_APPKIT_PASS`, `ROOM_SHELF_PINS_LOOPBACK_PASS put=1 refused=1 delete=1 journal_rows=2`, `AC-W1-a LOOPBACK PASS public`·`server-line`.
+- **`hejo-ship prepare --output <W4 작업본>/.build/ship-0.2.16`** 종료 0. `BuildInfo` `dirty:false`·트리 `06fd2bb8…`, ZIP 안 `hejo.app` 0.2.16/18, `codesign --verify --strict` 통과.
+
+| 항목 | 값 |
+|---|---|
+| ZIP | `hejo-0.2.16-arm64.zip` · 7,303,562바이트 |
+| SHA-256 | `685f4c1a141c0b5144270172b230b9be6990b509a2e229f27cb19c7682135c07` |
+| 서명(Sparkle) | `yVAb0xlAzad1oiCOghlKxh+qw96FpahKlUnpQ1ZTlbaZafIJgRJnw9ljajRR66NdJd6Od0muwMQrZnGh8KmOCA==` |
+| 공개 키 | `a829ivqwkswdmv9OZ9oGMIq1D4jV6aRRT9BSCGgG9WA=` |
+
+증거: `<W4 작업본>/.build/w4/logs/`(22개 파일), `w4-evidence.sha256`의 SHA-256 `ae97ecc177247a4b55ae511e992021c8225068b38c1d59af5e1a8a7ea5178cbb`.
+
+### W4.5 서버 줄 후보 S4(AC-W4-f)
+
+- **S4 = `a307916eaad3dc7799ed4f9859dfe94de57713c4`**, 트리 `d3f7aeb9d2ca9a466fcefd536da21f9d829dc731`. P 위에 W2 서버 줄의 8커밋(`686f7ef..97646a8`)을 `cherry-pick -x`했고 **충돌 0건**(`5fa020c`·`4a192d2`·`62fe719`·`f24f381`·`ace07d4`·`221ddeb`·`535bcbd`·`a307916`; `test.sh`의 두 변경도 자동 병합).
+- **차이 대조**: `git diff 97646a8 S4 -- gate install`과 `git diff 686f7ef P -- gate install`은 `index`·`@@`를 뺀 본문이 바이트 단위로 같고(`cmp` 차이 0), 저장소 전체로도 30파일의 이름·상태가 같다(+975 −83 동일). S′ 위에 W4만 더해졌다는 증명이다.
+- **pytest**: 수집 1577 = 결과 1552(passed 1536, failed 16) + 25. **비통과 16쌍이 B_OPS와 정렬 diff 0**. W1·W4 새 시험, `test_google_disconnect` 26, `test_conn_manage` 23 비통과 0. `build.sh` 0, `scan_private` 0(9047ebc 출력과도, W2 S′ 출력과도 정렬 diff 0).
+- **`test.sh`**(`HEJO_SERVER_LINE_GATE`=S4 작업본) 최종 **종료 0**: `AT-DW SUMMARY 13/13 PASS`, `ROOM_SHELF_PINS_LOOPBACK_PASS`, `AC-W1-a LOOPBACK PASS server-line`. 정직한 기록: 첫 실행은 `agent_management_fixture.py`의 앱 단언("the result explains when offline caches will be cleaned")에서 종료 1이었다. 같은 시험을 S4에서 단독으로 두 번 돌리면 모두 통과했고 공개 후보 P의 같은 시험도 통과했으며, 변경과 무관한 타이밍 흔들림으로 판단한다(재현 안 됨). 둘째 실행은 `HEJO_SERVER_LINE_GATE`에 `app` 폴더를 잘못 넘긴 내 실수로 실패했고, 셋째가 종료 0이다. 세 로그를 모두 보존(`test-first-failed.log`·`test-second-badenv.log`·`test.log`).
+- **격리 설치 E2E**(W2a 드라이버의 파생본 `w4_install_e2e.py`, 이전 문 = 97646a8, 후보 = S4): 종료 0 `W2A_E2E_OK`. 키트 `ec449e95`(지문 `d0a2e9c7…`)를 얹은 격리 홈에서 검증기 분기 `general`, S4 설치·`--check` 종료 0, 되돌리기(97646a8)·`--check` 종료 0, 되돌린 뒤 전체 홈 차이 0, 키트·설정·사장 칸 불변, 실제 서버 관측값(문 링크 `…97646a8108f9-room-w2/hejo/gate`, `config_mtime 1795745558 31294`, 릴리스 폴더 16개 `b6dd872b…`·mtime `1796200209`) 시작·중간·끝 동일. 포장 목록: 97646a8 76항목 `d695e41b…`(W2a와 같은 값), S4 77항목 `d23cb2d4fe459f52296bb6e19c5b8a4b375656acf742cf027e78382eefcfa58b`(새 파일 `gate/room_pins.py`). 같은 키트를 다시 `apply`하면 거절(`GOOGLE_COMPAT_DENIED`)되는 것은 W2a와 같은 기존 동작이다.
+- 증거: `<W4 서버 줄 작업본>/.build/w4s/logs/`(25개 파일), `w4s-evidence.sha256`의 SHA-256 `628fea7dad334895b3f649438256fa78756352fd623ca8bcd1cd8c1efc8ba5ee`. 기존 브랜치 `hejo-server-line-20261202`(`9047ebc`)와 `hejo-server-line-20261202-w2`(`97646a8`)는 그대로다. `/tmp/hjs0.*` 0개.
+
+### W4.6 판단 요청·남은 것
+
+1. **저장 위치**: 인계서의 "방 기록의 선택 필드 `shelf_pins`"를 방 프레임 필드가 아니라 방 기록 행의 내부 메타로 구현했다(통신 규격 해시 유지). 방 프레임에 노출하는 편이 낫다면 규격·해시 시험을 함께 바꿔야 한다.
+2. **PUT과 DELETE의 501**: DELETE는 조회가 없어 CLI가 없어도 성공(204)한다. PUT은 CLI가 없으면 501이다.
+3. **고정 상한** 100개, id 200자는 내가 정했다(초과는 400).
+4. **방 프레임 방송**: 고정·해제도 `room` 기록 행을 쓰므로 다른 기기에 방 프레임(내용 불변, 리비전만 증가)이 방송되고 디스코드 동기화 요청이 일어난다.
+5. **붙여넣기 대화상자 삭제(W1)·"에이전트" 용어**: 선반 화면의 라벨·안내를 "에이전트"로 맞췄다.
+6. **실제 키트와의 결합 시험은 하지 않았다**(인계서: 두 후보가 나온 뒤 계획 담당이 따로 지시). 가짜 CLI는 05A §3 계약(채널·증명·오류 매핑)을 따른다. 키트가 증명 채널 없이 호출될 때의 동작 같은 키트 쪽 차이는 결합 시험에서 드러난다.
+7. `deliver_start`의 `[방 선반]` 줄은 구현했지만 전용 시험이 없다(시작 전달을 일으키는 흐름이 무거워 `deliver`와 같은 도우미를 쓴다는 점으로 갈음).
+8. 턴 보기(`room_catalog`)는 구현하지 않았다.
+
+- **푸시대상(승인은 화면에서)**: `{repository: <W4 작업본>(공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 3546d2c793a6d51b4a495eacf5e406d88342e979}`. 이 커밋은 아직 원격에 없다(읽기 명령으로 확인). 서버 줄 후보 S4는 로컬 전용이며 푸시 대상이 아니다.
