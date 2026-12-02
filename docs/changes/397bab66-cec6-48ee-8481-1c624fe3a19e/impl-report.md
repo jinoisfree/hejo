@@ -780,3 +780,81 @@ E1~E4의 사장 칸 지문은 변하지 않았다. 제거가 거부된 전환 �
 **Q5 중단·재개.** `handoff-s2.md` 02d E4에 복원본·릴리스·문 링크·영수증의 사전 대조, 중단 상태 식별, 재개 조건과 완료 검사를 적었다. 격리 드라이버 `install_e2e.py --rollback-resume --gate-commit 9047ebce794461bd7ef40fbb17fd6f1cf674a053`는 승인 동반물 6개는 같고 키트 내용은 달라진 선행 홈을 만들었다. 원래 키트와 선언을 독립 목록으로 고정한 복원본을 만들고, 복원본 변조와 키트 복원 전 재개를 각각 종료 1로 거부하며 홈 지문이 같음을 확인했다. 키트 복원은 종료 0이었고 별도 복원 프로세스는 문 설치 직전 종료 73으로 중단했다. 후보 문 링크와 후보 영수증, 복원된 선행 키트를 검증한 새 프로세스는 이전 문 설치만 재개했다. 재개와 공식 `--check`는 종료 0, 세 문 링크와 영수증은 이전 릴리스와 일치했다. 키트 지문과 6경로는 복원본과 일치했고 CLI는 없었으며 사장 칸과 설정 바이트를 보존했다. 전체 드라이버 종료 0과 실제 서버 관측값의 전후 일치는 `v3-s2-q5.{cmd,log,exit,real-before,real-after}`에 있다. 실제 서버 쓰기와 만료 대기는 없었다.
 
 S2 이전 증거의 드라이버는 `install_e2e-before-q5.py`에 원래 SHA-256으로 보존했다. 갱신 목록 `v3-s2-evidence.sha256`에서 이전 자료와 이번 보완을 확인한다. 후보 수락과 운영 적용은 비참여 `gpt-6.1-terra` high의 Q2·Q5 변경 범위 재판정 및 기존 운영 승인 이후에 진행한다.
+
+## APP · hejo 0.2.14 공개 통합 후보(가운데 창 두 작업 + 버전)
+
+작업 ID `397bab66-cec6-48ee-8481-1c624fe3a19e` · 인계서 `handoff-app.md` 2판 · 구현·자체 시험 담당 보고. 경로는 자리표시자(`<릴리스 작업본>`·`<S0 산출물>`)만 쓴다. **멈춰야 하는 결과가 하나 있다: 앱 시험 `AT-SV-27`·`AT-PF-18`이 버전 0.2.13/15를 하드코딩하고 있어 P 그대로는 AC-04d가 실패한다(APP.4).** 푸시·`publish`는 하지 않았다.
+
+### APP.0 결과 한눈에
+
+| AC | 결과 |
+|---|---|
+| 04a 이식 | 충족(충돌 1덩어리 정리, 제품 줄 추가 없음, 시험 파일 이름 충돌 1건은 별도 파일로 처리 — APP.1) |
+| 04b 버전·단언 | `Info.plist` 0.2.14/16, `test_ship.py` 218행 변경 완료. **앱 Swift 시험 2곳의 버전 단언은 범위 밖이라 두지 않았다 → AC-04d 앱 시험 실패(APP.4)** |
+| 04c 공개 문서 | 충족(`HEJO-DRAWER-CARD.md` 신규, `hejo-thread-status.md`에 해당 절만 추가) |
+| 04d 회귀 | pytest 충족(E_PUB 4쌍 차이 0), 빌드 종료 0, `scan_private` 차이 0, **앱 시험은 P 그대로는 실패, 두 단언만 바꾼 임시 작업 트리에서 전부 통과(종료 0)** |
+| 04e 스냅샷·서명 | P·`prepare` 종료 0(아래 값). 앱 시험 단언을 고치면 P와 ZIP이 바뀌므로 다시 만들어야 한다 |
+
+### APP.1 이식(AC-04a)
+
+- `refs/heads/public`: `f85f2056cbfd05a9d964cb71bcac4a73810e9436` → `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976`(`git update-ref`, 이전 값을 지정해 옮김). 이전 값 기록: `f85f205…`.
+- `<릴리스 작업본>`: `git worktree add -b hejo-release-0.2.14-src … c0fda0d`. 커밋(묶음별):
+
+| 커밋 | 내용 |
+|---|---|
+| `29818c2` | 737adde cherry-pick(가운데 창 카드 높이·선택 테두리) |
+| `685e559` | 96a54d1 cherry-pick(세로 막대·"━ n개 남음" 정렬) |
+| `b4937da` | edb7b1c의 시험 쪽 추가분(연속 승인 높이) |
+| `99fe913` | 앱 버전 0.2.14/16, `test_ship.py` 단언 |
+| `e722e1c` | `HEJO-DRAWER-CARD.md`, 현재 명세 절 |
+
+- 충돌 정리 덩어리(전부): ① 737adde cherry-pick의 `app/scripts/test.sh` — c0fda0d의 `HistoryTransport`·`HistoryQuestionOpinionFixture` 블록과 737adde의 `--drawer-card` 블록이 같은 자리에서 충돌했다. **c0fda0d 블록을 그대로 두고 737adde 블록을 그 뒤에 이어 붙였다**(양쪽 모두 보존). 96a54d1은 충돌 없이 적용됐다.
+- **`TodoDrawerView.swift` 차이 보고**: `git diff 96a54d1 HEAD -- app/Sources/TodoDrawerView.swift`는 c0fda0d 쪽 변경만 담는다(역사 갱신 표시 `refreshMark`·`setHistoryUpdating` 제거 3곳, 의견 편집 시 `commentFocus`·`onCancel` 추가). 737adde·96a54d1 쪽 줄은 그대로 있다. edb7b1c의 제품 변경 3곳(`stack=TodoDrawerList()`, "자연 높이만" 줄, `TodoDrawerList`의 `isFlipped`)은 이식 결과에 이미 모두 들어 있어(`grep`으로 확인) 737adde 판이 edb7b1c의 높이 수정을 담는다. edb7b1c가 더 담은 제품 줄은 없다 → 멈춤 조건에 해당하지 않는다.
+- **시험 쪽 추가분 처리(인계서 문구와 다른 점)**: edb7b1c의 `DrawerCardTests.swift`는 737adde의 같은 이름 파일과 **다른 구현**(200줄 대 549줄, 둘 다 진입 함수 이름이 `drawerCardTests`)이라 한 파일에 합칠 수 없었다. 그래서 edb7b1c 쪽을 `app/Tests/DrawerApprovalHeightTests.swift`로 두고 진입 함수만 `drawerApprovalHeightTests`로 바꿨다(이름 변경 한 곳 외 바이트 동일). `TestMain.swift`는 `args.count == 5 && args[1] == "--drawer-card"`를 이 함수에 연결(기존 `args.count == 3` 분기는 737adde의 `drawerCardTests`로 유지), `result_done_fixture.py`는 edb7b1c 패치를 그대로 적용(`drawer-card` 모드·`drawer_notices`), `test.sh`는 `result_done_fixture.py … drawer-card` 한 줄을 맨 끝에 추가했다. 이것은 인계서가 말한 "DrawerCardTests.swift의 연속 승인 사례" 합치기를 이름 충돌 때문에 별도 파일로 바꾼 것이다.
+
+### APP.2 버전·문서(AC-04b·04c)
+
+- `app/Resources/Info.plist`: `CFBundleShortVersionString` 0.2.13 → 0.2.14, `CFBundleVersion` 15 → 16. `tests/acceptance/test_ship.py` 218행: `'0.2.14'`·`'16'`.
+- `tests/acceptance/HEJO-DRAWER-CARD.md`: 계획 담당 폴더 main 작업 트리의 판(AT-DW-01 연속 승인 행 포함)을 공개 후보에 새로 넣었다(공개에는 없던 파일).
+- `docs/spec/current/hejo-thread-status.md`: 계획 담당 판에서 "가운데 창 카드 높이·선택·막대 (HEJO-DRAWER-CARD)" 절만 뽑아 공개 판에 더했다(7줄 + 빈 줄). 계획 담당 판은 공개의 `질문별 의견 (HEJO-QUESTION-OPINION)` 절이 없는 뒤처진 판이라 통째로 덮지 않고 공개 판에 그 절만 끼웠다. 위치는 `가이드북 단계의 결정 요청` 뒤, `질문별 의견` 앞. 삭제된 줄 0.
+- 두 파일 모두 `scan_private` 신규 0, 절대 경로·이메일 패턴 0.
+
+### APP.3 스냅샷 P(AC-04e)
+
+- `install/hejo-publish`(`HEJO_PYTHON`=Hermes 시험 venv, 개인값 검사 통과) → **P = `f686dc385a5fd96fe2b87933fb2c46c57db4641b`**, 부모 `c0fda0d46f90d7e5654302b4a7e88c1e96d4c976` 하나, 트리 `427313fd2f1cf5eb2d8e2da859ee4c4f9a680f35`(작업 브랜치 HEAD `e722e1c`의 트리와 같음), 메시지 `hejo 0.2.14`, 작성자는 noreply. `refs/heads/public` = P. `git checkout --detach P` 뒤 `git status --untracked-files=all` 0건.
+- `git merge-base --is-ancestor github/main P` 성공(`github/main` = `c0fda0d…`, 빨리 감기).
+- 푸시 대상(승인은 화면에서): `{repository: <릴리스 작업본>, remote: github, branch: main, commit: f686dc385a5fd96fe2b87933fb2c46c57db4641b}`.
+- **`install/hejo-ship prepare`(P, 깨끗한 트리에서 `build.sh` 다시 빌드 뒤 실행)**: 종료 0(`<릴리스 작업본>/.build/ship-0.2.14/prepared.json`). `BuildInfo.json` = `{"dirty": false, "tree": "427313fd…"}`.
+
+  | 항목 | 값 |
+  |---|---|
+  | 버전·빌드 | 0.2.14 / 16 |
+  | ZIP | `hejo-0.2.14-arm64.zip`, 7,300,279바이트 |
+  | SHA-256 | `4874fccd2984c6bea51c02977e9871f6ebd4e3b61173f68a7c758584ef2e1363` |
+  | 서명 | `BuFq4ZyucyZ7Pf2Wh8LABkRw12Gr1B84avLV8BDOls995cSSRcpb3R8lsDA7HxgtEjBCQ34Cbq9N68DWV+ekCw==` |
+  | 공개 키 | `a829ivqwkswdmv9OZ9oGMIq1D4jV6aRRT9BSCGgG9WA=` |
+  | `prepared.json` commit·tree | `f686dc38…`·`427313fd…` |
+
+  appcast는 `prepare`가 만들지 않는다(`publish` 단계). 서명 인증서는 이 Mac의 기존 인증서(`HEJO_SIGNING_IDENTITY`로 지정)를 썼다.
+- 이 ZIP·`prepared.json`은 **APP.4의 단언 수정 여부에 따라 대체될 수 있다.** 단언을 고치면 P가 바뀌어 위 값은 무효가 된다(다시 `public`을 `c0fda0d`로 되돌려 새 P를 만들어야 함).
+
+### APP.4 회귀(AC-04d)와 멈춤 사유
+
+도구: S0 격리 실행기를 `<릴리스 작업본>/.build/app-reg/`에 복사(참조 운영 클론 `cp -a` 사본, 시간 제약 25노드 deselect). **환경 주의**: S0·S1 때 쓰던 Hermes 실행 환경 폴더가 바뀌어(설치 식별자 아래 환경 id 교체, 이전 `8369aa54…`는 없어졌고 현재 `6914a154…`) 처음 실행에서 `hermes_cli`를 못 찾았다. 새 환경의 `workspace`를 `PYTHONPATH`로 바꿔 다시 했다(읽기 전용 사용).
+
+- **pytest `gate/tests tests/acceptance`(P)**: 수집 1226 = 결과 1201(passed 1197, failed 4) + 시간 제약 25. 완전성 등식 성립, 수집 오류·결과 없음 0, XML 불일치 0, 종료 1(실패 4건 때문). **비통과 (노드, 유형) 집합이 E_PUB 4쌍과 정확히 같다**(차이 0): `test_native_labels_outcome_and_repeat_is_idempotent`, `test_real_gateway_progress`, `test_at_hf_22`, `test_at_sm_10_11_12_actual_gateway_scheduler`. 사전 확인·원본 클론 지문 전후 동일.
+- **`bash app/scripts/build.sh` 종료 0**(서명 `AIpet Local Development`, Sparkle은 0.2.13 작업본의 고정 지문 압축 파일을 복사해 오프라인 검증).
+- **`scan_private`**: c0fda0d와 P 출력(각 180줄) 정렬 diff 0.
+- **`bash app/scripts/test.sh`(P 그대로) → 종료 1, 앱 시험 `APP_TEST_FAILED assertion("AT-SV-27 version 0.2.13 build 15")`**. 원인: `app/Tests/ShelfTests.swift:215`와 `app/Tests/PictureCropTests.swift:176`이 `CFBundleShortVersionString == "0.2.13"`·`CFBundleVersion == "15"`를 단언한다. 0.2.13 릴리스(`4366112`)도 이 두 파일을 같은 릴리스에서 바꿔 두었다. 이 단언 두 줄은 인계서 AC-04b가 말한 `test_ship.py` 218행과 같은 종류(앱 버전 단언)지만 인계서 목록에 없고 "범위 밖의 제품·시험 변경 금지"라 **수정하지 않고 멈췄다.**
+- 그 뒤 **두 줄만 `"0.2.14"`·`"16"`으로 바꾼 임시 작업 트리**(패치 `<릴리스 작업본>/.build/app-reg/scratch-version-tests.patch`, 커밋하지 않고 작업 트리를 `git checkout`으로 되돌림)에서 `test.sh`를 끝까지 돌렸다: **종료 0, `AT-DW SUMMARY 13/13 PASS`, `AT-DW-01 (연속 승인) PASS`**(edb7b1c 시험, `result_done_fixture.py drawer-card`), `AT-DW-03` 등 포함 `APP_TEST_OK`. `--wait-jitter`도 통과(종료 0이라 기존 환경 실패 1건 허용은 필요하지 않았다). 이 실행에는 시험 환경 두 가지를 맞췄다: ① 임시 폴더를 짧은 경로(`/tmp/hjs0.*`, 소켓 경로 한도)와 `PYTEST_ADDOPTS=--basetemp` 짧은 경로로 지정하지 않으면 `owner_profile_transport_app.py`의 4개가 `adapter.connect()` 실패로 죽는다(S0에서 이미 기록된 긴 임시 경로 문제와 같다. 제품 결함 아님). ② 같은 이유로 처음 두 시도(긴 임시 경로)는 이 환경 실패로 종료 1이었다(`app-test-2-longtmp.log`·`app-test-3-shorttmp.log`).
+- 화면 시험 중 `AT-DW-08`·`AT-DW-14`의 픽셀·정렬 기준 비교는 기준 폴더(`HEJO_DW_BASELINE_DIR`·`HEJO_DW_RAIL_BASELINE_DIR`)가 없어 "pixel comparison skipped"로 넘어갔다([미실행]: 기준 영상이 이 작업본에 없음. 같은 항목의 단언 자체는 PASS).
+
+### APP.5 계획 담당이 정할 것
+
+1. **앱 시험 버전 단언 2줄(`ShelfTests.swift:215`, `PictureCropTests.swift:176`)을 이 릴리스의 범위로 넣을지.** 넣으면 지금 P·ZIP·서명이 바뀐다. 절차: 작업 브랜치에 한 커밋 더 → `refs/heads/public`을 `c0fda0d`로 되돌림 → `hejo-publish` → 새 P → `build.sh` → `test.sh`(짧은 임시 경로) → `prepare`. 두 줄 외 변경은 없고, 위 임시 실행으로 전체 통과를 이미 확인했다. 넣지 않으면 AC-04d 앱 시험 실패는 해소되지 않는다.
+2. 서버 작업본의 같은 이름 후보(S2.13의 `app-release-source/`, ZIP `hejo-0.2.14-arm64.zip`)와 이 P는 서로 다른 후보다(이 P는 가운데 창 두 작업을 포함). 어느 쪽을 `publish`할지는 인계서대로 이 P 쪽이지만, 다른 세션의 앱 시험 결과가 어떻게 버전 단언을 통과했는지는 이 대화에서 확인하지 않았다.
+3. `DrawerApprovalHeightTests.swift` 별도 파일 처리(APP.1)가 마음에 들지 않으면 edb7b1c의 연속 승인 사례를 737adde의 `DWRig`로 옮겨 쓰는 설계가 필요하다(내가 하지 않았다).
+
+### APP.6 무변경 확인
+
+푸시·`hejo-ship publish`·`b7e3b904` 푸시 없음. 서버·`<HOME>`·공용 릴리스·게이트웨이 변경 없음. 다른 세션의 증거·미커밋 문서(같은 `impl-report.md`에 있던 다른 세션의 미커밋 S2.12·S2.13 절 포함)는 건드리지 않았다. 이 보고서 절만 커밋했다. `/tmp/hjs0.*` 임시 폴더 0개.
