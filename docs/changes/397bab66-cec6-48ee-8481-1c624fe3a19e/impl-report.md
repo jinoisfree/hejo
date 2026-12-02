@@ -692,3 +692,34 @@ hejo-install의 Google 쪽 179줄과 hejo-release 10줄은 공개 install과 대
 3. **서버 키트 폴더가 선행판과 다른 이유 조사**(S2.2): 전이 5→6의 출발점이 서버 현실과 맞는지가 먼저다. 설치 계획이 막힌다면 이 조사가 선행돼야 한다.
 
 위 어느 쪽을 택해도 S2 02b~02d는 결정 뒤 다시 시작해야 한다. 지금까지 만든 S2 실행기 준비물은 `<S2 산출물>`에 있다(`env.resolved`·`run.sh`·`prep_clone.sh`·`drive.sh`·`analyze.py`는 S1에서 복사, `precheck.py`·`diag.py`·`real_snapshot.sh`는 새로 작성).
+
+### S2.5 2판(A안) 수행: S2-A 구현 중 수락 시험 1건의 고정 장치 결함으로 멈춤
+
+인계서 `handoff-s2.md` 2판(키트 전환 검증 A안)을 받아 `<S1 worktree>`(후보 `393c5d0`) 위에서 AC-RSL-02A를 먼저 했다. **방 묶음 4파일 30노드 가운데 29개가 통과하고 1개가 실패했다.** 실패 원인이 검증기가 아니라 수락 시험의 고정 장치(fixture)여서, 인계서가 요구한 "4파일 모두 통과 → 1커밋"을 채우지 못해 **커밋하지 않고 멈춘다**(수락 시험 바이트 수정은 금지). 02b~02d는 시작하지 않았다.
+
+**S2-A 구현(`install/check_google_compat.py`, 커밋 안 함, 작업 트리에만 있음. 패치본 `<S2 산출물>/s2a-validator.patch`)**
+- P1 `TRANSITION_PREDECESSOR`·`TRANSITION_CANDIDATE`는 `files`(6경로)만 가진다. `kit_sha256`과 `PREDECESSOR_EMBEDDED_DECLARATION_SHA256`을 없앴다.
+- P2 `_members_match`: 루트의 6경로(없음 포함, 모양·바이트·모드) 지문이 고정 `files`와 정확히 같을 때만 일치. 키트 폴더 지문은 보지 않는다(루트 안전 검사는 유지).
+- P3 `transition_versions`: 대상이 후보면 `verify_bundle(source)` 기본 경로(자기 봉인)가 통과하고 선언 `files` = 고정 후보여야 하며 선언의 `predecessor`는 보지 않는다. 대상이 선행이면 선언을 `schema`·`component=team-kit`·`disconnect_mode=forget_account`·비어 있지 않은 양의 정수 `versions`로 형식만 검사한다.
+- P4 반환 identity는 `{'kit_sha256': 관측한 키트 지문, 'files': 고정 files}`(`_observed_identity`), 키 이름·모양 유지.
+- P5 `deploy_verified_bundle`의 배포기 선택은 방향(`after['files']`가 후보 상태면 원본의 배포기, 아니면 설치된 배포기). 출력 `BUNDLE_TRANSITION_VERIFIED … before=<관측> after=<관측>`.
+- P6 일반 갱신 경로와 "CLI 추가·제거는 고정 전이로만" 규칙은 그대로.
+- 개정 시험 3파일은 `s2-tests`에서 SHA-256 대조 후 그대로 `tests/acceptance/`에 넣었다(`204b0c66…`·`d7712ab0…`·`c7c9feef…`). 이것도 커밋하지 않았다.
+
+**방 묶음 4파일 실행(S1과 같은 격리 실행기, 환경 A, 보관 입력)**: `room_bundle_harness.py`(도우미)+`test_room_bundle_transition.py`+`test_room_bundle_preservation.py`+`test_room_bundle_general_update.py` = 30노드, **29 passed, 1 failed**. 새 요구 5개(`rollback_source_declaration`·`resealed_candidate`·`policy_pins_only`·`still_available` 등)는 통과했다. 실패 1개: `test_room_bundle_transition.py::test_server_like_home_with_kit_drift_promotes_and_reverses`.
+
+**실패 원인(검증기가 아님)**
+- 이 시험은 서버가 키트가 바뀐 상태를 흉내 내려고 홈의 `plugin-store/team-kit/server-drift.txt`(키트 폴더 **최상위** 파일)를 만든다. 승인된 5→6 전이는 검증을 통과해 후보 배포기까지 실행되지만(`BUNDLE_TRANSITION_VERIFIED … BUNDLE_DEPLOYER_START after`), 후보 키트의 `plugin_store.check`가 "overlay entries differ"류의 `ValueError`로 배포를 거절한다(`BUNDLE_DEPLOYER_EXIT 1`, `TEAM_KIT_DEPLOY_DENIED ValueError`). 프로필 쪽 덮어쓰기 폴더(`profiles/*/plugins/team-kit`)는 키트 폴더 최상위 항목 이름과 같아야 하는데, 시험이 최상위에 새 파일을 몰래 더해 이 일치가 깨졌다. 실제 서버처럼 키트가 정식 배포로 바뀌면 이 덮어쓰기 목록도 같이 바뀌므로 현실 상황이 아니다.
+- 확인(읽기 전용 증거): 같은 시험 본문을 작업 트리의 임시 사본(`test_scratch_drift.py`, 추적 안 함, 확인 뒤 삭제)에서 **드리프트 파일을 `plugin-store/team-kit/lib/` 아래로만 옮겨** 실행하면 `server_like_home`·`resealed_candidate`·`policy_pins_only_the_six_members`·`rollback_source_declaration` 4개가 **모두 통과**한다(4 passed). 따라서 검증기 구현은 시험이 의도한 동작(키트 폴더가 고정값과 달라도 6경로만 같으면 승격·복귀)을 만족한다.
+- 제안 수정(계획 담당 작성 시험을 바꾸는 것이므로 내가 하지 않았다): `s2-tests/test_room_bundle_transition.py`의 드리프트 파일 경로를 `plugin-store/team-kit/server-drift.txt`에서 `plugin-store/team-kit/lib/server-drift.txt`로. 이 한 줄만 바꾸면 방 묶음 30노드가 모두 통과한다.
+
+**결함 주입(인계서 지정: P2를 키트 폴더 지문 비교로 되돌림)**: 위 임시 사본(드리프트를 `lib/`에 둔 판)으로 실행했다. `_members_match`가 고정된 키트 지문(`028a2ac0…`·`aa605348…`)도 요구하게 되돌리자 `test_server_like_home_with_kit_drift_promotes_and_reverses`가 실패했다(1 failed). 복구 뒤 검증기는 `s2a-validator.patch`와 같다. 원래 시험 파일은 위 결함과 무관하게 이미 실패하므로 이 주입은 원본 시험으로는 변별할 수 없다.
+
+**02a(2판 기준) 사전 확인 — 후보 `393c5d0`+작업 트리 검증기로 선행 실행(정보)**: `<S2 산출물>/precheck.txt`
+- 1 환경 B 클론 HEAD `ec449e95cb9bb2fb2601142c5d6c99f9c63d297a`, `git status` 0건 — 통과.
+- 2 환경 B 6경로 파일 지문 = 수정된 `TRANSITION_CANDIDATE['files']` 같음. `verify_bundle(환경 B)` 기본 경로(자기 봉인) 통과(선언 `kit_sha256` = 관측 `d0a2e9c7067e237a877235f98ee76de74f637730b50c2777ee9a2591e6651f34`). 판정 통과.
+- 3 환경 A 키트 관측 지문 `028a2ac0…`. 6번째 파일(CLI)이 있어서 6경로가 선행 고정과 정확히 같지는 않고, 나머지 5경로는 선행 고정과 같다(환경 A = 참조 클론에 CLI를 더한 판이라는 기존 설명과 같음, 정보).
+- 4 실제 서버: 번들 5파일 존재·CLI 없음. 6경로 파일 지문이 고정 **선행**과 같다(판정). 서버 키트 폴더 관측 지문 `0e511f5e6a98cc0bc60a5977a7b6d2decdba0066a3c33dd94f516f81c89fd236`(기록만), 서버 키트 선언 `kit_sha256` 앞 8자 `ff85bdbb`. 설치 계획 차단 정보 없음(A안이 6경로만 고정하므로).
+- 운영 저장소·실제 서버 무변경(운영 저장소 `git status`·HEAD 전후 동일, 서버는 읽기 전용 사본만).
+
+**현재 상태**: `<S1 worktree>` HEAD `393c5d0` 그대로, 작업 트리에 미커밋 변경 4파일(검증기 + 개정 시험 3). 푸시·서버 변경 없음. 계획 담당이 시험 한 줄 경로를 고치거나(위 제안) 다른 방식을 정하면, 같은 작업 트리에서 방 묶음 4파일 전부 통과 확인 → 결함 주입(수정판 시험 기준) → 1커밋 → 02b~02d로 이어간다.
