@@ -1,0 +1,22 @@
+## 검증 판정: HEJO-CLICK-PROOF-20261202 / TASK-01·TASK-03 (1회차)
+
+1. **판정: 미완료.** TASK-01 후보는 설계대로 동작하지만, 기존 시험 하나가 옛 접기 동작을 선행 단정으로 고정하고 있어 구현 담당이 커밋 전에 멈췄다(정당한 멈춤). TASK-03은 완료([미확정] 결론, 판별 기준대로).
+2. **검증 조건:** 교차 모델(계획·검증 = Claude, 구현 = codex/gpt-6.2-sol). 검토 대상은 공개 worktree `hejo-click-proof-public-20261202`(HEAD `3546d2c`)의 미커밋 후보 `gate/journal.py`(blob `f7b71d29…`)와 `gate/tests/test_click_proof.py`(blob `92570099…`), 운영 진단 worktree(`dcd13621`, 변경 없음, `.build/notion-budget/`).
+3. **설계 적합성(4.2):**
+   - `Journal.message` 고침은 spec 3.1 그대로다(일반 필드 접기 → `_meta` 열쇠별 합치기 → 기존 `buttons == []` 예외). 원인 자리를 한 곳에서 고쳤고 공존 경로가 없다.
+   - 충돌한 시험 `gate/tests/test_room_request_guards.py::test_a_click_on_an_edited_room_request_prompt_is_never_an_owner_answer`의 **안전 계약**은 "편집된 방 요청 질문의 클릭이 사장 답이 되지 않는다"다. 이 계약은 `adapter.click`이 `journal.first_message`의 `room_request_v1`로 판정해서 지켜진다(`gate/adapter.py` 893~901행). 68행 `assert META not in merged["_meta"]`는 이 계약이 아니라 **옛 접기의 부수 효과**(편집 줄이 `_meta`를 통째로 덮음)를 전제로 적은 선행 묘사다. 같은 줄의 주석과 894행 주석도 같은 전제다.
+   - 계획 담당 확인: 임시 사본에서 68행만 `assert META in merged["_meta"]`로 뒤집고 돌리면 그 시험과 수락 시험 22개가 모두 통과했다(클릭 뒤 새 줄 0, `answer_to` 줄 0). 즉 안전 계약은 새 접기에서도 유지된다.
+   - 원인 분류: **설계·시험 누락(계획 담당)**. spec AC-07이 기존 시험이 옛 접기를 단정하는 경우를 다루지 않았다. spec 4판에서 이 시험 단정의 교체를 허가한다.
+   - TASK-03: AC-12 판별 표를 실제 호출 기록으로 채웠다. 시간 60초·열쇠 중복은 반대 근거로 제외했고, HTTP 100회·닫힌 한도는 근거 없음이다. 그래서 [미확정]이고, 다음 발생 때 갈래를 가를 진단 줄을 제안했다. 설계대로다.
+4. **직접 확인한 것:**
+   - `git status`/`git diff`(공개 worktree): `gate/journal.py` 3줄 추가·1줄 삭제, 새 시험 파일 스테이징. 플러그인 증거의 "변경 없음"은 지정 worktree(`role-workflow/92-…`)가 아니라 인계서 9항이 지정한 작업본에서 일했기 때문이다. 인계서 지시대로다.
+   - `run-gate.sh -q test_click_proof.py test_room_request_guards.py`(후보): 21 통과, 1 실패(68행). 보고와 같다.
+   - 위 임시 사본 실험(68행만 뒤집음): 22 통과.
+   - `test_click_proof.py`의 AT-CP-08b: `_project_delivery`를 비구성원 `gamma`용 문맥(같은 방·스레드·글)으로 둔 경우를 포함한다(177행). 계획 검증 2회차 지적과 맞다.
+   - 전체 gate 비교: 기준 5 실패 → 후보 3 실패. 공통 2건은 환경 요인이고(번역 키·자식 프로세스 `yaml`), 추가 1건은 위 68행이다(`suite-comparison.log` 보고, 임시 사본 실험으로 원인 재확인).
+   - 운영 진단 worktree: `git status` 깨끗, HEAD `dcd13621`, `.build/notion-budget/` 실행기·로그 존재.
+5. **지적:**
+   - V-1(차단, 설계·시험 누락): 68행 선행 단정. 처리: spec 4판 AC-07에 허가를 추가함. 구현 담당은 68행을 `assert META in merged["_meta"]`로 바꾸고 주석을 새 의미로 고친다. 그 시험의 나머지 단정(새 줄 0, `answer_to` 0)은 그대로 둔다. `gate/adapter.py` 894행 근처 주석도 사실에 맞게 고친다(코드 변경 없음).
+   - V-2(비차단, 기록): 공통 실패 2건은 기준에도 있는 환경 요인이고 이번 범위 밖이다.
+6. **기획설계로 넘긴 것:** 노션 진단 줄 작업. TASK-03 결론이 [미확정]이므로 고침이 아니라 관측 보강이다. TASK-02 뒤 사용자에게 진행 여부를 묻는다(tasks.md).
+7. **미검증 범위:** TASK-02 서버 적용(수준 3), 사장 관측 AT-CP-22(수준 4).

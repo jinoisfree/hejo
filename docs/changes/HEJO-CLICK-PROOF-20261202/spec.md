@@ -1,6 +1,6 @@
 # HEJO-CLICK-PROOF 명세·설계
 
-- 3판 · 상태: 초안(계획 검증 1·2회차 지적 반영, [plan-review.md](plan-review.md)) · 2026-12-02
+- 4판 · 상태: 승인(계획 검증 3회차 APPROVED) + 검증 1회차 V-1 반영(AC-07 허가 추가) · 계획 검증 1·2회차 지적 반영( [plan-review.md](plan-review.md)) · 2026-12-02
 - 신고: 사장이 두 스레드를 "해결하자"로 넘겼다. (가) 학습 보고 스레드에서 `승인` 버튼을 눌렀는데 직원이 "학습 승인 실패 — Current owner message index is unavailable"을 두 번 보고했다. (나) 다른 직원의 메일 보고 스레드에서 `승인` 버튼을 누른 뒤 노션 이어 붙이기가 `NOTION_BUDGET_EXCEEDED`로 실패했고, 같은 턴의 `team_work` 시작도 같은 "index unavailable"로 거부됐다.
 - 실제 대상(직원 id·방·스레드·글 id·로그 시각·노션 페이지): 운영 저장소 `docs/changes/HEJO-CLICK-PROOF-20261202/ops-targets.md`. 이 공개 저장소에는 개인값을 적지 않는다.
 - 기준 커밋
@@ -52,6 +52,7 @@
 - AC-05(정상): 임시 홈·가짜 문에서 방 글에 버튼을 누르는 흐름(`click` → `_deliver_answer`, 전달 표시 줄까지 기록)을 돈 뒤, **인계 전달 문맥(`_project_delivery`)이 없는 상태에서** `owner_message(<수신 직원>, "room:<방>", <스레드>, <답 글 id>)`는 답 글 dict를 돌려준다(`msg_id`·`text`·`answer_to` 일치). 즉 통과 근거는 `carried` 예외가 아니라 복원된 `_meta.recipients`다.
 - AC-06(기존 판정 유지): `owner_message`의 판정 규칙은 바꾸지 않는다. (가) 전달 문맥이 없을 때 수신 직원이 아닌 프로필은 None. (나) 같은 `(프로필, 방, 스레드, 글 id)`의 인계 전달 문맥(`_project_delivery`, `carried`)이 있으면 수신 목록에 없어도 **그 방 구성원**이면 dict(지금처럼 허용). 구성원이 아니면 None. (다) 다른 스레드, 다른 방 문자열, 지운 방·지운 글, 사장 글이 아닌 글이면 None.
 - AC-07(소비처 점검): 구현 담당은 `journal.message(` 호출 전부를 훑어 `_meta`를 읽는 곳마다 "바뀜 없음 / 버그가 고쳐짐 / 의도 확인 필요"로 분류해 impl-report에 표로 남긴다. "의도 확인 필요"가 하나라도 있으면 멈추고 보고한다.
+  - 4판 허가(검증 1회차 V-1): `gate/tests/test_room_request_guards.py`의 `test_a_click_on_an_edited_room_request_prompt_is_never_an_owner_answer` 68행 `assert META not in merged["_meta"]`는 옛 접기의 부수 효과를 묘사한 선행 단정이다. 이것을 `assert META in merged["_meta"]`로 바꾸고 주석을 "합친 보기에도 방 요청 표시가 남지만, 판정은 흐름의 첫 줄이 한다"는 뜻으로 고친다. 그 시험의 안전 단정(클릭 뒤 새 줄 0, `answer_to` 줄 0)은 바꾸지 않는다. `gate/adapter.py` `click`의 "a later edit replaces the merged _meta" 주석도 사실에 맞게 고친다(코드 변경 없음). 이 밖의 기존 시험 기대값은 바꾸지 않는다.
 
 **REQ-CP-03 서버에 적용된다.**
 - AC-08: 서버 문 줄 후보(= `a307916` + 이번 고침)를 공식 `hejo-release`로 만들고 `hejo-install` → `--check` 종료 0. 게이트웨이를 1회 다시 시작하고 모든 플랫폼이 연결된다. 재시작 뒤 gateway.log·errors.log에 새 오류가 없다(재시작 때마다 나는 기존 줄은 근거와 함께 제외).

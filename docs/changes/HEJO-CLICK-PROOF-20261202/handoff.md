@@ -1,4 +1,4 @@
-[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 3판(계획 검증 1·2회차 반영)
+[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 4판(계획 검증 1·2회차, 검증 1회차 V-1 반영)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -8,7 +8,7 @@
    - 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`
    - 서버 문 줄 `a307916eaad3dc7799ed4f9859dfe94de57713c4`(현재 서버 설치본 `a307916eaad3-room-w5`)
    - 운영 저장소 main `dcd13621af24a80eeacb36a71b8f32e3e69ff742`(TASK-03만)
-   - spec 3판 · 2026-12-02 · 승인: 계획 검증(교차 모델) 통과 뒤 사용자 화면 계획 승인. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
+   - spec 4판 · 2026-12-02 · 승인: 계획 검증(교차 모델) 통과 뒤 사용자 화면 계획 승인. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
 1. **공식 문서:** [spec.md](spec.md), [tasks.md](tasks.md), 수락 시험 [tests/acceptance/HEJO-CLICK-PROOF.md](../../../tests/acceptance/HEJO-CLICK-PROOF.md), [docs/ARCHITECTURE.md](../../ARCHITECTURE.md). 실제 대상: 운영 저장소 `docs/changes/HEJO-CLICK-PROOF-20261202/ops-targets.md`. 앞선 작업: [HEJO-QUEUED-PROOF](../HEJO-QUEUED-PROOF-20261201/spec.md).
 2. **요구와 수락 기준:** REQ-CP-01(접기 `_meta` 열쇠별 합치기, AC-01~04), REQ-CP-02(방 안 버튼 답 사장 확인, AC-05~07), REQ-CP-03(서버 적용, AC-08~10), REQ-CP-04(노션 진단, AC-11·12).
 3. **유지할 계약:** 기록장 파일 형식·줄 내용, `page`·`replay`·`public` 출력, `Journal.message` 이름·인자·반환 형태, `owner_message`의 판정 규칙 전부(인계 전달 문맥 `carried`일 때 방 구성원 허용 예외 포함, spec AC-06), edit `buttons == []`의 연결표 삭제, team-kit 쪽 코드 전부.
@@ -26,6 +26,7 @@
    - (3) AT-CP-01~09 전부 통과. gate 전체 시험을 기준·후보 양쪽에서 돌려 실패 노드 비교(`suite-comparison.log`). 시험 환경: Hermes 시험 venv + 런타임 workspace를 `PYTHONPATH`에(값은 서버 `~/.hermes/installs/…`에서 찾는다. 설치하지 않는다).
    - (4) AC-07 소비처 점검표: `journal.message(` 호출마다 위치·읽는 `_meta` 열쇠·분류(바뀜 없음 / 버그가 고쳐짐 / 의도 확인 필요). "의도 확인 필요"가 있으면 커밋 전 멈추고 보고.
    - (5) 개인값 검사(`scripts/scan_private.py`, 런타임 venv python) 종료 0.
+   - (5b) 4판 보완(verdict 1회차 V-1): spec AC-07의 4판 허가대로 `gate/tests/test_room_request_guards.py` 68행 단정·주석과 `gate/adapter.py` `click`의 주석만 고친다. 그 밖의 기존 시험 기대값은 바꾸지 않는다.
    - (6) 고친 파일·새 시험만 `git commit --only`로 커밋.
 
    **TASK-02 (서버 적용, TASK-01 계획 담당 검증 뒤에만)**
