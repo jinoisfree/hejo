@@ -1042,3 +1042,45 @@ appcast는 `publish` 단계에서 만들어진다. 로그는 `<W1 작업본>/.bu
 1. **8번째 커밋 `97646a8`**: W1의 `app/scripts/test.sh`는 "이 트리의 문이 공개 문"이라고 가정하고 루프백을 `public` 모드로 돌린다. 서버 층을 얹은 트리의 문은 선언을 집행하므로 이 가정이 맞지 않아 첫 실행이 `public gate: disconnects without a meaning argument`에서 실패했다(이식 충돌이 아니라 W1 시험 분기의 전제). 문 코드·설치 파일은 건드리지 않고 `test.sh`가 `gate/connection_runtime.py`의 `--disconnect-mode` 유무로 모드를 고르게 했다(서버 층이 있으면 `server-line`, 없으면 `public`). W2b가 7커밋 판 `1772a53`을 쓰려면 이 한 줄이 없어서 `test.sh`가 실패하므로 S′(`97646a8`)를 대상으로 삼는 것을 권한다.
 2. 공개 문 비대칭(W1.2)은 S′에서 해소된다: 문이 선언을 앱에 투영하고(`PUBLIC_KEYS`) 집행하므로 앱 0.2.15가 보내는 새 프레임이 `forget_account`로 키트까지 간다(루프백 시험).
 3. 금지 사항 준수: 실제 서버·`<HOME>`·공용 릴리스 폴더 쓰기, 게이트웨이 조작, 푸시, 운영 키트·운영 저장소 쓰기, 실시간 대기는 없었다. 서버 쪽 접근은 `real_snapshot.sh`의 읽기뿐이다.
+
+## W2b · 실제 서버 문 교체(9047ebce → S′ 97646a8, 키트 불변)
+
+작성: 구현 담당 · 2026-12-02(KST 17:30 전후) · 승인: `handoff-w2.md` 5절(사용자 "승인", `23faf7d`). 범위 안에서만 실행했다: 서비스 `ai.hermes.gateway` 한 개, 문 `9047ebce…` → `97646a8108f9e36604132745643334529fcc4af6`, 키트 `d0a2e9c7…` 불변, 롤백 = `9047ebce7944-room-s2` 재설치. 키트 단계(5단계)는 생략했다. 푸시·운영 키트·운영 저장소 변경·실제 Slack·고객 메시지·비밀 파일 열람·실시간 대기는 없었다. 경로는 자리표시자(`<W2 작업본>`·`<HOME>`)만 쓴다.
+
+### W2b.1 결과: 적용 성공, 롤백 사용 안 함
+
+| 항목 | 값 |
+|---|---|
+| 새 공용 릴리스 | `<공용 릴리스 폴더>/97646a8108f9-room-w2/hejo`(꼬리표 `room-w2`, 폴더·루트 모드 `0755`) |
+| `RELEASE` | `97646a8108f9e36604132745643334529fcc4af6`(= S′ = 작업본 HEAD, 깨끗한 트리) |
+| 릴리스 목록 대조 | 공용 릴리스의 76항목 목록 SHA-256 `d695e41bfe94ee7ad93b8d304334efef8407d355e666dce24c6ce0ae962884f0` = W2a 격리 목록과 바이트 같음. 항목 인벤토리(75, 개인값 파일 0) SHA-256 `8c6e8f901edc714ec44147e1b2c2ba0405cfdf30498b15c4b928e7173b16c302` = 설치 직전 로컬 후보와 같음 |
+| 설치·검사 | 공식 `hejo-release` 종료 0, `hejo-install --home <HOME>` 종료 0, `--check` 종료 0(스크립트 안과 설치 뒤 독립 실행 둘 다) |
+| 문 링크 6개 | 루트와 프로필 5개(black-cow·dark-jarvis·jang-chen·raccoon-dude·tiny-hippo) 모두 새 릴리스의 `gate`를 가리킨다. 영수증 `installed`, 모드 `0600`, 링크 6개 `applied`·이전 링크 없음, 새 영수증 SHA-256 `d8c038c1f64de4cc59613b21a0c3df8056b829ceb60a4fd46fa37514717161dc` |
+| 키트 | 설치 전·후 지문 `d0a2e9c7067e237a877235f98ee76de74f637730b50c2777ee9a2591e6651f34`, 동반물 6경로(모드·SHA-256)와 `bin/hermes-room-request` 모드 `0755` 불변. 선언·인벤토리 SHA-256도 같다 |
+| 사장 칸·설정 | 사장 칸(`owner/`)·기록장(`shared/hejo/journal`)·`devices`·`pairing` 계열은 파일을 열지 않고 크기·수정 시각·모드만 대조해 불변. 설치 관여 `config.yaml`들 불변. 루트 `config.yaml`의 수정 시각·크기 `1795745558 31294` 전후 동일 |
+| 서비스 | `launchctl bootout` → 이전 프로세스 종료 확인 → `launchctl bootstrap`(원래 LaunchAgent 설정). **서비스 PID 49012 → 82374**, **런타임 PID 49121 → 82472**(새 서비스의 자식, 이전 PID와 다름). 프로필 6개(default 포함) 모두 hejo `connected`, `active_agents` 0 |
+
+### W2b.2 순서와 안전장치
+
+1. 읽기 전용 관측(`observe_w2b.py`): 문 링크 6개가 `9047ebce7944-room-s2`를 가리킴, 영수증, 키트 지문·6경로·모드, 현재 릴리스 인벤토리 SHA-256 `7bdcd209…`(S2.12에서 적용한 값과 같음), 서비스 `running`, 런타임 PID가 서비스 프로세스 트리에 속함, `active_agents 0`·`active_work` 없음. 공식 `hejo-release`로 만든 로컬 후보를 W2a 격리 목록과 대조해 일치.
+2. 적용 스크립트의 사전 점검을 드라이런(서비스·서버 쓰기 없음)으로 한 번 통과시킨 뒤 실제 실행. 실제 실행도 처음에 같은 대조를 다시 하고(다르면 멈춘다), 유휴(`active_agents 0`)를 확인한 직후 `bootout`.
+3. 정지 확인 뒤 백업 `<HOME 사용자 폴더>/Library/Application Support/hejo-backups/room-s2-97646a8108f9`(모드 `0700`, 내부 파일 `0600`)에 보관: 키트 복원본(`kit/`, 검증기로 키트 지문·6경로 재검증), 문 링크 원래 대상(`link-targets.json`), 영수증과 설치 관여 설정(`state/`, 내용 출력 없음), 복원 매니페스트(`restore-manifest.json`).
+4. 공식 포장 → 설치 → `--check` → 링크·영수증·설정·키트·사장 칸 단언 → 서비스 재등록·귀속 확인. 실패했다면 키트를 건드리지 않고 `9047ebce` 릴리스의 `hejo-install --home`과 `--check`로 복원하는 경로를 스크립트에 넣어 두었으나 쓰지 않았다.
+5. 템플릿(S2.12의 `apply_ops.py`)과 다른 점: 키트 전이·배포 단계 삭제, 키트 불변 단언 추가, 사장 칸 지문을 내용 해시가 아닌 크기·수정 시각·모드만으로(파일을 열지 않기 위해), 사전 점검만 하는 드라이런 스위치 추가.
+
+### W2b.3 실물 확인(handoff-w2.md 2절의 1~3)
+
+1. **구글 행 해제 의미 투영: 확인함(읽기만, 해제는 누르지 않음).** 설치된 새 문 코드를 실제 `<HOME>`과 실제 키트의 읽기 명령(`status`)으로 돌려 연결 문서를 만들어 보니 `dark-jarvis`의 `team:google-personal` 행이 `disconnect_mode = forget_account`와 동작 `account_connect`·`account_disconnect`를 투영한다(다른 행은 선언 없음). 구판 문의 `UPDATE_REQUIRED` 원인이 되던 값 부재의 반대쪽이다. 앱 0.2.15 화면에서 직접 보지는 않았다(GUI와 사장 자격이 필요해 [미실행]). 앱의 전송은 루프백 시험(W1·W2a)으로 확인했다. 실제 계정 해제는 하지 않았다. 사용자가 원할 때 직접 한다.
+2. **방 요청 디스코드 미러·디스코드 클릭 미승인: [미실행].** 디스코드는 켜져 있고(`enabled: true`, 새 서비스에서 `Connected as Hejo#0133`) 짝지어져 있다. 그러나 이 확인에는 실제 방 스레드에서 직원이 방 요청 질문을 새로 만들어야 하고(실제 직원 턴과 실제 디스코드 게시가 생긴다), 이번에 승인된 범위는 문 교체이며 지정된 시험 스레드가 없다. 재시작 뒤 만들어진 방 요청 질문도 아직 없다. 같은 동작은 격리 시험으로 확인돼 있다(기록 경로·미러 통지·디스코드 클릭 `button_expired`, `test_room_request_record_path.py`). 실물 확인은 사용자가 지정한 방에서 하면 된다.
+3. **독립 검토 6(대기열 넷째 값): [미실행].** 진행 중인 턴 뒤에 쌓인 사장 글이 필요한데 재시작 뒤 그런 상황이 없었다(`active_agents 0`). 관측 기회가 생길 때 확인한다.
+
+### W2b.4 서비스 로그
+
+재시작 뒤 `gateway.log`의 오류는 0건. `gateway.error.log`의 `hejo_primary_unavailable` 3줄(17:31, 크론 작업 `da3ea4d475f9`가 방으로 보내다 대표 어댑터를 못 찾음)은 어제 15시부터 오늘 10·11·13·15·16시에도 같은 빈도로 나온 기존 패턴이다(이번 교체로 생긴 것이 아님). 17:30:07 근처의 같은 문구는 `bootout` 중 종료 시점의 것이다. 로그 본문은 열람하지 않고 줄 수와 식별자 없는 구절만 확인했다.
+
+### W2b.5 산출물
+
+- 스크립트·로그: `<W2 작업본>/.build/w2/ops/`(`observe_w2b.py`, `apply_w2b.py`, `listing_compare.py`, `observations.json`, `apply.log`·`apply.exit`(종료 0), `apply-logs/`(각 단계 로그와 단계 JSON), 두 릴리스 인벤토리, `candidate-release-listing.tsv`, `real-after.txt`).
+- **`w2b-evidence.sha256`**(20개 파일): 파일 자체의 SHA-256 `c6a36698f4f7cfaf418d321166cadfc6fd787163be246536ed5f4e2b421ed5f8`.
+- 백업(복원점): `room-s2-97646a8108f9`(위 위치). 이전 릴리스 `9047ebce7944-room-s2`와 그 백업 `room-s2-9047ebce`는 그대로 보존. 공용 릴리스 폴더는 16개(새 폴더 1개 추가)이다.
+- 롤백 방법(필요할 때): 서비스를 같은 방식으로 `bootout`한 뒤 `<공용 릴리스 폴더>/9047ebce7944-room-s2/hejo/install/hejo-install --home <HOME>`과 `--check`, 서비스 `bootstrap`. 키트는 건드리지 않는다.
