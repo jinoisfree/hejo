@@ -1,6 +1,6 @@
 # HEJO-HERMES-FOLLOW 설계
 
-- 상태: 승인 대기 · 기준 공개 커밋 `3546d2c793a6d51b4a495eacf5e406d88342e979` · 명세 [spec.md](spec.md) · 원칙 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md)
+- 상태: 승인 대기, 2판(계획 검증 1회차 반영) · 기준 공개 커밋 `3546d2c793a6d51b4a495eacf5e406d88342e979` · 명세 [spec.md](spec.md) · 원칙 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md)
 
 ## 1. 칸·원본·쓰기 주체·수명
 
@@ -15,10 +15,10 @@
 
 ## 2. 자료·호출 흐름
 
-- **버튼·그림:** `gate/buttons.py`의 `resolve()`와 `gate/adapter.py`의 질문·그림 경로가, 직접 `tools.*`를 import하지 않고 주소 결정 함수에 "새 주소, 옛 주소"를 넘겨 모듈을 받는다. 결정 함수는 새 주소를 먼저 import하고, 그 **모듈 자체가 없을 때만**(`ModuleNotFoundError`이고 없는 이름이 그 모듈 경로일 때) 옛 주소를 쓴다. 새 주소 모듈 안에서 난 다른 import 오류는 그대로 올린다. 이렇게 하면 진짜 고장이 옛 주소 사용으로 가려지지 않는다.
+- **버튼·그림:** `gate/buttons.py`의 `resolve()`와 `gate/adapter.py`의 질문·그림 경로가, 직접 `tools.*`를 import하지 않고 주소 결정 함수에 "새 주소, 옛 주소"를 넘겨 모듈을 받는다. 결정 함수는 새 주소를 먼저 import한다. `ModuleNotFoundError`의 `name`이 **새 주소 자신이거나 그 상위 패키지**(점 경계로 앞부분이 같음: `name == 새주소` 또는 `새주소.startswith(name + ".")`)일 때만 옛 주소를 쓴다. 그 밖의 import 오류(새 모듈 내부 의존성 부재 등)는 그대로 올린다. 이렇게 하면 진짜 고장이 옛 주소 사용으로 가려지지 않는다. [확인] 운영판 `ebb026eef8`에는 `approval` 패키지가 없고(`name == "approval"`), `utils`는 패키지가 아닌 `utils.py` 모듈이다(`import utils.url_safety`가 `name == "utils.url_safety"`로 실패). 두 경우 모두 위 규칙으로 옛 주소를 쓴다.
 - **대응표:** `approval.gate`←`tools.approval`, `approval.clarify_gateway`←`tools.clarify_gateway`, `approval.slash_confirm`←`tools.slash_confirm`, `utils.url_safety`←`tools.url_safety`. 함수 이름은 두 판이 같다([확인] v0.23.6 `gateway/platforms/base.py:487,650,2815`, `gateway/relay/prompt_resolvers.py:78`, `agent/managed_worker.py:267`).
 - **허용 사용자:** 흐름은 바뀌지 않는다. `gate/__init__.py`의 `apply_yaml_config`는 지금처럼 `apply_yaml_bridge`에 넘긴다. 바뀌는 것은 시험이 단언하는 내용뿐이다.
-- **비교 도구:** 인자로 두 판의 (Hermes 소스 폴더, Python)과 출력 폴더, 제한 시간을 받는다 → 판마다 새 임시 `HERMES_HOME`과 정리된 환경으로 `pytest`를 시험 파일 단위로 실행(결과는 JUnit XML 등 기계 판독)하고, `python -m gate.tests.gateway_delivery`를 실행 → 시험별로 두 판 결과를 합쳐 분류 → `compare.json`·`compare.md` 작성 → 약속 묶음 판정으로 종료 코드 결정. Hermes 소스는 `PYTHONPATH`로만 쓰고 그 폴더에 쓰지 않는다(`PYTHONDONTWRITEBYTECODE=1`, pytest `-p no:cacheprovider`).
+- **비교 도구:** 인자로 두 판의 (Hermes 소스 폴더, Python)과 출력 폴더, 제한 시간을 받는다 → 판마다 새 임시 `HERMES_HOME`과 정리된 환경으로 `pytest`를 시험 파일 단위로 실행(결과는 JUnit XML 등 기계 판독)하고, `python -m gate.tests.gateway_delivery`를 실행 → 시험별로 두 판 결과를 합쳐 분류 → `compare.json`·`compare.md` 작성 → 약속 묶음 판정으로 종료 코드 결정(약속 시험이 후보판에서 `통과`로 관측될 때만 0. 실패·멈춤·관측 못함은 보류). 자식 프로세스는 `HOME`·`HERMES_HOME`을 임시 폴더로 두고, 시험 프로세스에만 적용되는 쓰기 감시(audit hook)를 켜서 실제 Hermes 홈과 두 소스 폴더로의 쓰기 시도를 기록한다. Hermes 소스는 `PYTHONPATH`로만 쓰고 그 폴더에 쓰지 않는다(`PYTHONDONTWRITEBYTECODE=1`, pytest `-p no:cacheprovider`).
 
 ## 3. 유지할 계약
 

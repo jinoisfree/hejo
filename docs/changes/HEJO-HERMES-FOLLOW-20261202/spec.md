@@ -1,6 +1,6 @@
 # HEJO-HERMES-FOLLOW 명세
 
-- 상태: 승인 대기(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
+- 상태: 승인 대기, 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md))(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
 - 기준: 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`(hejo 0.2.16) · 기준판 Hermes `ebb026eef8`(운영) · 후보판 Hermes `v0.23.6`(`a6d60eda2aa6`)
 - 위험도: 일반(공통 4절). 근거: 버튼 처리·그림 안전 검사의 import 경로와 시험을 바꾸며, 외부 계약(안내판 규격·앱 프레임·설정 키)은 바뀌지 않는다. 실패하면 버튼이나 그림 전송이 동작하지 않지만 되돌릴 수 있다.
 - 필요한 증거 수준: 3(두 판 Hermes 실제 소스와 임시 `HERMES_HOME`·가짜 명부에서의 실행). 실물(4)은 범위 밖이다.
@@ -25,7 +25,7 @@
 | 허락된 사람만 들어온다 | 기기 출입증 검사(hejo 자체). Hermes 허용 사용자에는 `owner`를 YAML로 넘기기만 한다 | REQ-HHF-01 |
 | 글이 맞는 직원에게 간다 | `source.profile`·`metadata.hermes_profile` 분배(ARCHITECTURE 4절) | REQ-HHF-04 약속 묶음 |
 | 중지·완료 표시가 맞다 | 중지 범위, 진행 표시 정리, 결과 알림 판정 | REQ-HHF-04 약속 묶음 |
-| 사용량이 주는 대로 적힌다 | 없음(team-kit 장부) | 범위 밖. tasks 후속 F1 |
+| 사용량이 주는 대로 적힌다 | 없음(team-kit 장부) | 범위 밖. tasks 후속 F1, 그 증거는 운영 업데이트(F3) 승인 조건 |
 
 ## 요구와 수락 기준
 
@@ -37,6 +37,7 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 - **AC-02(경계, 두 판):** Given 환경 `HEJO_ALLOWED_USERS`에 다른 값이 있고 YAML에 `[owner]`가 있다. When hejo의 `apply_yaml_config`와, 같은 입력·같은 종류(`csv`)의 대조 변수에 대한 Hermes `apply_yaml_bridge`를 각각 실행한다. Then 두 환경 변수의 최종 값이 같은 규칙의 결과다(hejo 변수 값 == 대조 변수 값). 시험은 어느 쪽이 이기는지를 상수로 고정하지 않는다.
 - **AC-03(정상, 두 판):** Given 가짜 홈, 유효한 기기 출입증, YAML `allowed_users: [owner]`. When 앱이 직원에게 글을 보낸다. Then Hermes가 그 글을 인가해 직원 턴이 실행되고 답장이 앱에 온다.
 - **AC-04(실패, 두 판):** Given 출입증이 없거나 틀린 연결. When 글을 보낸다. Then 기존 hejo 동작대로 거부되고 직원 턴이 생기지 않는다(기존 시험 재사용 가능).
+- **AC-05(실패, 두 판):** Given 유효한 기기 출입증, 그러나 최종 허용 목록에 `owner`가 없다(YAML `allowed_users: [someone-else]`, 환경 변수 없음). When 앱이 직원에게 글을 보낸다. Then Hermes 인가에서 거부되어 직원 턴이 0이고 직원 답장이 0이다. 앱 쪽에 보이는 결과(거부 알림 유무 등)는 두 판에서 관찰한 대로 기록하고, 두 판의 결과가 다르면 impl-report에 적는다(hejo가 별도 우회 허용을 만들지 않는다).
 
 ### REQ-HHF-02 이동한 Hermes 모듈은 새 주소를 먼저 쓴다
 
@@ -44,17 +45,18 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 
 - **AC-01(정상, 후보판):** Given 후보판 Hermes에서 옛 주소 4개(`tools.approval`, `tools.clarify_gateway`, `tools.slash_confirm`, `tools.url_safety`)를 import할 수 없게 막는다. When 승인·질문(선택과 "직접 입력")·명령 확인 버튼을 누르고, 안전한 그림 주소와 사설망으로 넘겨지는 그림 주소를 보낸다. Then 버튼이 Hermes의 대기 중인 승인·질문·확인을 해결하고, 안전한 그림은 첨부로, 사설망 대상은 기존과 같은 거부 처리로 끝난다.
 - **AC-02(정상, 기준판):** Given 기준판 Hermes(새 주소 없음). When AC-01과 같은 행동. Then 같은 결과.
+- **AC-04(경계, 두 경우):** (가) 새 주소의 상위 패키지가 없는 경우(예: 운영판처럼 `approval` 없음, 또는 `utils`가 패키지가 아닌 모듈) → 옛 주소 모듈을 받는다. (나) 새 주소 모듈은 있으나 그 모듈이 import 중에 다른 없는 모듈(이름이 새 주소와 그 상위 패키지 어느 것도 아님)을 찾다 실패 → 그 `ModuleNotFoundError`가 그대로 올라가고 옛 주소를 쓰지 않는다.
 - **AC-03(구조):** 4개 모듈의 주소 결정은 `gate/` 안 한 곳에만 있다. `gate/`(시험 제외)에서 `from tools.approval`, `from tools.clarify_gateway`, `from tools.slash_confirm`, `from tools.url_safety`가 그 한 곳 밖에 0건이다.
 
 ### REQ-HHF-03 두 판 비교 도구
 
 정비 격납고의 비교 도구는 같은 hejo 작업본을 두 Hermes 판에서 같은 조건으로 시험하고 결과를 분류한다.
 
-- **AC-01(정상):** Given 기준판·후보판 Hermes 소스 폴더와 각 판의 Python. When 비교 도구를 실행한다. Then 출력 폴더에 시험별 결과표(`compare.json`, `compare.md`)가 생긴다. 각 시험은 두 판 각각 통과/실패/멈춤 중 하나이고, 분류는 `둘 다 통과`·`둘 다 실패`·`후보판만 실패`·`기준판만 실패`·`멈춤 있음` 중 하나다.
+- **AC-01(정상):** Given 기준판·후보판 Hermes 소스 폴더와 각 판의 Python. When 비교 도구를 실행한다. Then 출력 폴더에 시험별 결과표(`compare.json`, `compare.md`)가 생긴다. 각 시험의 판별 결과는 두 판 각각 `통과`·`실패`·`멈춤`·`관측 못함`(건너뜀, 수집 오류, 기대한 시험이 결과에 없음) 중 하나다. 분류는 `둘 다 통과`·`둘 다 실패`·`후보판만 실패`·`기준판만 실패`·`멈춤 있음`·`관측 못함 있음` 중 하나다. 시험마다 "기준판에서 원래 실패였나"와 "후보판에서 약속이 입증됐나(후보판 `통과`)"를 따로 적는다.
 - **AC-02(고정 조건):** 두 실행은 hejo 커밋, 시험 목록, 임시 `HERMES_HOME`(실행마다 새로 만들고 끝나면 지움), 가짜 명부, 지운 환경 변수 목록(`HEJO_*`, `HERMES_HOME`, `HERMES_*` 중 시험이 쓰는 것), `PYTHONDONTWRITEBYTECODE=1`, `HERMES_DISABLE_LAZY_INSTALLS=1`이 같다. 결과표 머리에 두 판의 커밋, Python 버전, hejo 커밋을 적는다.
 - **AC-03(멈춤):** 시험 파일 하나 또는 `gate.tests.gateway_delivery` 실행이 제한 시간(기본 600초, 인자로 바꿈)을 넘으면 그 프로세스를 끝내고 해당 시험을 `멈춤`으로 적는다. 비교 도구 자체는 끝난다.
-- **AC-04(종료 코드):** 약속 묶음(REQ-HHF-04 표)에 `후보판만 실패` 또는 `멈춤 있음`이 하나라도 있으면 0이 아닌 값으로 끝난다. 없으면 0이다. 약속 묶음 밖의 `후보판만 실패`는 경고로 적는다.
-- **AC-05(부작용 없음):** 실행 전후로 두 Hermes 소스 폴더와 `~/.hermes`에 쓰기가 없다(소스 폴더 파일 목록·해시 전후 동일). 임시 폴더는 끝나면 남지 않는다. 출력은 지정한 출력 폴더에만 쓴다.
+- **AC-04(종료 코드):** 약속 묶음(REQ-HHF-04 표)의 모든 시험이 **후보판에서 `통과`로 관측될 때만** 0으로 끝난다. 약속 시험이 후보판에서 `실패`(기준판도 실패한 `둘 다 실패` 포함)·`멈춤`·`관측 못함`이면 0이 아닌 값으로 끝나고, 결과표에 "보류: 약속 미입증"과 해당 시험을 적는다. 약속 묶음 목록의 시험이 수집되지 않거나 이름이 바뀌어 결과에 없으면 `관측 못함`이다. 약속 묶음 밖의 `후보판만 실패`·`둘 다 실패`·`관측 못함`은 경고로 적고 종료 코드에는 영향이 없다. 수집 단계 오류로 시험 파일 전체를 못 돌리면 그 파일의 기대 시험 모두 `관측 못함`이다.
+- **AC-05(부작용 없음):** 시험 자식 프로세스는 `HOME`·`HERMES_HOME`이 실행마다 새 임시 폴더를 가리키게 해서 돌린다. 자식 프로세스 안에 쓰기 감시(Python audit hook 등, 비교 도구가 임시 폴더에 넣어 시험 프로세스에만 적용)를 켜서, 실제 사용자 홈의 Hermes 홈(인자로 받은 경로, 기본 `~/.hermes`)과 두 Hermes 소스 폴더 아래로 쓰기 모드 열기·생성·이름 바꾸기·삭제를 시도하면 기록한다. 그 기록이 0건이어야 한다. 실행 전후로 두 Hermes 소스 폴더의 파일 목록·해시가 같다. 다른 프로세스가 바꾸는 운영 홈 수정 시각은 판정에 쓰지 않는다. 임시 폴더는 끝나면 남지 않는다. 출력은 지정한 출력 폴더에만 쓴다.
 - **AC-06(공개판):** 도구와 출력 형식에 개인값·절대 경로가 박혀 있지 않다(`scripts/scan_private.py` 통과). 경로는 모두 인자로 받는다.
 
 ### REQ-HHF-04 후보판 차이를 없앤다
@@ -74,7 +76,7 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 
 | 약속 | 시험 |
 |---|---|
-| 허락된 사람만 | `gate/tests/test_boundaries.py`의 `test_yaml_env_precedence`(REQ-HHF-01로 고침)·`test_unreadable_auth_store_fails_closed`, REQ-HHF-01 AC-03·04 시험 |
+| 허락된 사람만 | `gate/tests/test_boundaries.py`의 `test_yaml_env_precedence`(REQ-HHF-01로 고침)·`test_unreadable_auth_store_fails_closed`, REQ-HHF-01 AC-03·04·05 시험 |
 | 맞는 직원에게 | `gate/tests/gateway_delivery.py`, `gate/tests/test_delivery_parity.py` |
 | 중지·완료 표시 | `gate/tests/test_progress.py`, `gate/tests/test_gateway_progress.py`, `gate/tests/test_result_done.py`, `gate/tests/test_threads.py`의 `test_at76_stop_reaches_real_busy_command_with_thread_scope` |
 | 이동 모듈 | REQ-HHF-02 시험 |
@@ -88,13 +90,13 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 ## 실패 후 남는 상태
 
 - 비교 도구가 중간에 끊겨도 두 Hermes 소스 폴더와 `~/.hermes`는 그대로다. 임시 폴더는 정리 처리(trap 등)로 지운다.
-- 주소 찾기가 두 주소 모두 실패하면, 기존과 같이 import 오류가 버튼 처리 호출자에게 올라간다(새 오류 처리는 추가하지 않음).
+- 주소 결정은 design 2절 규칙을 따른다. 새 주소의 모듈이나 그 상위 패키지가 없을 때만 옛 주소를 쓰고, 새 주소 모듈 안의 다른 import 오류는 그대로 올린다. 두 주소 모두 없으면 옛 주소의 import 오류가 버튼 처리 호출자에게 올라간다(새 오류 처리는 추가하지 않음).
 
 ## 따라가기 절차 (검증 뒤 `docs/spec/current/hermes-follow.md`로 반영)
 
 1. 공식 안정판 발표 → 바로 올리지 않는다.
 2. 후보판 소스를 `git archive <태그>`로 임시 폴더에 풀고, 그 판의 의존성으로 임시 Python 환경을 만든다(운영 `~/.hermes/installs`에는 설치하지 않음).
 3. 비교 도구로 기준판(현재 운영 커밋)과 후보판을 비교한다.
-4. 판정: 약속 묶음의 `후보판만 실패`·`멈춤`이 있으면 보류한다. 시험 장치 문제로 확인되면 시험을 고쳐 다시 비교한다. 원인 미상도 보류한다.
+4. 판정: 비교 도구 종료 코드가 0이 아니면(약속 시험이 후보판에서 통과로 관측되지 않음: 실패·멈춤·관측 못함) 보류한다. 시험 장치 문제로 확인되면 시험을 고쳐 다시 비교한다. 원인 미상도 보류한다. 사용량 약속은 hejo 시험 밖이므로, 운영 저장소에서 team-kit 장부가 가짜 영수증의 값 0과 영수증 미수신("없음")을 구별해 기록한 결과(tasks F1 완료 증거)가 없으면 운영 업데이트를 보류한다.
 5. hejo 쪽 판정은 그 작업의 `verdict.md`에 적는다. 운영 업데이트(사장 승인, 직원 기록 백업, 올리기, 실물 확인, 관찰, 되돌리기)는 운영 저장소 작업 폴더에서 한다.
 6. 운영판이 새 주소를 갖게 되면 REQ-HHF-02의 옛 주소 대체를 지운다.
