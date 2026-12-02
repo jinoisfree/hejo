@@ -1,4 +1,4 @@
-[설계 인계: HEJO-ROOM-SERVER-LINE APP / hejo 0.2.14 공개 통합 후보] · 2판(사용자 지시 "밀린 것 모두 최종으로 맞추고 릴리스" 반영)
+[설계 인계: HEJO-ROOM-SERVER-LINE APP / hejo 0.2.14 공개 통합 후보] · 3판(2판 + 앱 시험 버전 단언 보완, 7절)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -89,3 +89,27 @@ REQ-RSL-04: 공개 main을 빨리 감기로 한 커밋 전진시키는 0.2.14(�
   - 운영 담당·사용자 승인 대상이다.
 - 서버 줄 브랜치 `hejo-server-line-20261202`(`9047ebc`, 설치됨)는 로컬 전용이다. 이 대화는 `4c9a1ef`·`9047ebc`를 검토하지 않았다.
 - 다른 세션의 미커밋 개발 문서(397bab66 문서 4개와 `handoff-ops.md`, 여러 작업 폴더): 그 세션이 끝났는지 확인한 뒤 정리한다.
+
+## 7. 3판 보완(계획 담당 검토 2026-12-02, APP 보고 `1914f58`·`5a6b44d` 기준)
+
+검토 결과:
+- 04a·04b(`test_ship`)·04c·pytest·빌드·`scan_private`는 수락한다.
+- 시험 이름 충돌 때문에 `DrawerApprovalHeightTests.swift`를 별도 파일로 둔 처리도 수락한다(진입 함수 이름 한 곳 외 edb7b1c와 바이트 동일).
+- 남은 것은 앱 시험의 버전 단언 두 줄이다. 이 두 줄은 `test_ship.py` 218행과 같은 종류인 "릴리스 버전 단언"이므로 이번 범위에 넣는다(0.2.13 릴리스 `4366112`도 같은 방식으로 처리했다).
+
+- **AC-04f 앱 시험 버전 단언**
+  - `app/Tests/ShelfTests.swift:215`와 `app/Tests/PictureCropTests.swift:176`의 `"0.2.13"`/`"15"`를 `"0.2.14"`/`"16"`으로 바꾼다.
+  - 단언 메시지와 174행 주석도 0.2.14 / build 16으로 맞춘다.
+  - 이 외의 변경은 없다. `hejo-release-0.2.14-src`에 한 커밋으로 넣는다.
+- **다시 만들기**
+  1. `git update-ref refs/heads/public c0fda0d46f90d7e5654302b4a7e88c1e96d4c976 f686dc385a5fd96fe2b87933fb2c46c57db4641b`
+  2. `install/hejo-publish`로 새 P′를 만든다. 부모는 c0fda0d 하나이고, 트리는 새 브랜치 HEAD의 트리와 같아야 한다.
+  3. detach한 뒤 다음을 실행한다.
+     - `build.sh` 종료 0
+     - `test.sh`(짧은 임시 경로·`--basetemp`) 종료 0이고 `AT-DW SUMMARY 13/13 PASS`
+     - `scan_private`가 c0fda0d와 diff 0
+     - `hejo-ship prepare --output <릴리스 작업본>/.build/ship-0.2.14` 종료 0. 이전 준비물은 지우지 말고 `ship-0.2.14-f686dc3`로 이름을 바꿔 보존한다.
+- **pytest 재실행 조건**: P′와 P의 차이가 `app/Tests/*.swift` 두 파일뿐이면 pytest 전체는 다시 돌리지 않는다. `git diff --stat P P′`로 이를 증명한다.
+- **보고**: P′ 전체 해시, 부모·트리, `merge-base --is-ancestor github/main P′`, ZIP 크기·SHA-256·서명, 각 로그 경로. impl-report.md의 APP.7 절에 쓰고 그 파일만 `--only`로 커밋한다.
+- **다른 세션 후보**: S2.13의 `app-release-source/` ZIP과 `b7e3b904`는 대체된다. 게시 대상은 P′ 하나다.
+- 금지 사항은 3절과 같다.
