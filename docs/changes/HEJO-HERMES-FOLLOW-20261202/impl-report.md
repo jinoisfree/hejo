@@ -190,3 +190,33 @@ AT-HHF-20 (다)의 기준판에는 `beta` 홈에서 턴이 1회 실행되고 원
 `git diff --name-only 3546d2c..HEAD -- app schemas hub` 출력 0건. 3.2판에서 `gate/adapter.py` 변경도 0건이다. 수신 `handle_message` 호출은 `gate/adapter.py` 분배 한 곳이고, 보조 허용 목록은 설치 블록에서 공급한다. 개인값 검사는 빈 임시 홈으로 `python3 scripts/scan_private.py --home <임시 홈>`을 실행해 종료 0을 확인했다.
 
 실행용 아카이브 사본과 공통 시험 의존성 사본을 정리했다. 독립 검토를 위한 임시 후보 venv와 작업 트리의 증거 로그를 남겼다.
+
+## 3.3판 TASK-06 구현 인계
+
+3회차 판정 `dde46eb`의 V-6·V-7을 검증했다. 변경 전은 `55dd31c`, 시험 대상은 `c18f2dbd1c8fc652fe7112c93b76f12ffdaf1baa`다. 위험도 고위험이다. 작업의 실제 게이트웨이 경계 증거 수준 3은 위의 두 판 검증과 별도로 유지한다.
+
+- `app/Tests/rooms_fixture.py`는 기존 공용 시험 지원의 `use_fixture_ingress`로 가짜 명부의 보조 전달자를 연결한다.
+- `app/Tests/agent_management_fixture.py`는 같은 지원으로 초기 프로필을 연결한다. 직원 생성 요청 처리 뒤 대역 명부를 확인해 새 프로필을 해당 어댑터에 연결한다. 생성 후 응답을 잃는 기존 시험 경로도 포함한다. 새 어댑터는 시험 종료 시 해제한다.
+- 앱의 나머지 Python 연동 대역을 확인했다. 직원 턴을 사용하는 기존 방 요청·기록·카드 시험은 공용 대역을 이미 쓴다. 방 설명 호환 대역은 두 버전의 방 설정 변경 프레임만 주고받는다.
+- AST 비교로 기존 단언 46개를 모두 보존했음을 확인했다. 새 단언 1개는 전달자 연결 실패를 시험 준비 단계에서 검출한다. `.build/hermes-follow/v33-assertions.log`.
+
+| 앱 연동 대역 | 공개 기준 `3546d2c` | 3.2판 `55dd31c` | 3.3판 로그인 세션 |
+|---|---:|---:|---:|
+| 방 일반 | 0 | 1 | 0, 전달 14건 |
+| 방 멤버십 | 0 | 1 | 0 |
+| 직원 관리 | 0 | 1 | 0, 새 직원·기존 직원 턴 및 삭제 경로 확인 |
+
+정리 전 로그는 `.build/hermes-follow/v32-app-{rooms,rooms-membership,agents}-{before,current}.log`다. 3.3판은 직전 빌드와 같은 Swift 바이너리로 `rooms_fixture.py`, `rooms_fixture.py --membership`, `agent_management_fixture.py`를 각각 실행했다. 로그는 `.build/hermes-follow/v33-{rooms,rooms-membership,agents}.log`다.
+
+기준판 `ebb026eef8`의 소스는 `git archive`로 다시 풀었다. 기존 시험 venv는 읽기 전용으로 제공했다. 실제 로그인 `HOME`과 GUI 세션의 키체인을 사용하고 Hermes 홈과 실행 임시 파일은 분리했다. 앱 빌드의 `HEJO_SIGNING_IDENTITY`에는 그 세션에 이미 등록된 로컬 개발 인증서를 지정했다. 같은 로그인 세션에서 `network_fixture.py`가 페어링, 키체인 저장·재개, 연결 장애 복구를 통과했다. 로그는 `.build/hermes-follow/v33-network.log`다.
+
+### AT-HHF-16 결과
+
+GUI 로그인 세션에서 `bash scripts/test.sh`를 실행해 **종료 0**을 확인했다. 실행기는 `.build/hermes-follow/run-task06.py`이며 전체 로그는 `.build/hermes-follow/v33-full.log`다.
+
+- 기준판 Python 시험 1,253건과 하위 단언 62건 통과. 기존 허브 시험의 asyncio 표시 경고 1건.
+- 실제 게이트웨이 전달 `AT99_OFFICIAL_DELIVERY_PASS`, 앱 빌드·서명 `AT-HF-23 PASS`, 루프백 키체인 페어링·재접속, 방·방 멤버십·직원 관리, 마지막 버튼 연동 `RESULT_DONE_WIRE_PASS` 확인.
+- Python 쓰기 감시 활성화, 보호 경로 쓰기 시도 0건. 앱 설정과 다운로드의 실제 메타데이터 검사 통과.
+- `3546d2c` 이후 `app/`·`schemas/`·`hub/` 범위의 추적 변경은 `app/Tests/rooms_fixture.py`와 `app/Tests/agent_management_fixture.py`다. 3.3판의 `gate/`, 설치, 와이어, 스크립트 변경 0건. 개인값 검사와 `git diff --check` 종료 0.
+
+아카이브 소스와 공통 시험 의존성의 임시 사본은 정리했다. 최종 비교의 F7 운영 업데이트 보류는 계속 적용된다.
