@@ -531,15 +531,16 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
                 if ready.is_set() and runner and runner._running and runner._profile_adapters.get("beta"):
                     break
                 await asyncio.sleep(0.05)
-        if scenario is not None:
-            results = await scenario(runner, secondary)
-            print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
-            return
         if mode == "allowed":
-            results = await exercise(runner, secondary, sockets)
+            if scenario is None:
+                results = await exercise(runner, secondary, sockets)
+            else:
+                results = await scenario(runner, secondary)
             results["duplicate_checks"] = checks
             assert checks and not any(c["refused"] for c in checks)
             print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
+        if scenario is not None:
+            return
         authorization = await exercise_authorization(runner.adapters[Platform("hejo")], calls, mode, secondary)
         print("AUTHORIZATION_RESULT " + json.dumps(authorization), flush=True)
         if mode == "allowed":
