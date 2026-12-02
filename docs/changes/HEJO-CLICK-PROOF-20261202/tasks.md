@@ -8,7 +8,7 @@
 | TASK-04 | 운영 team-kit 후보: 노션 한도 거부·일찍 닫힘 진단 줄 + 시험 | REQ-CP-05 / AC-13~16 | AT-CP-40~44 | 없음 | 일반 · 2 | 완료(`e01c9c60`, verdict 4회차) |
 | TASK-05 | TASK-04 후보 서버 실행 원본 교체·재시작 | REQ-CP-05 / AC-17 | AT-CP-45 | TASK-04 검증 | 일반(재시작) · 3 | 완료(verdict 5회차) |
 | TASK-06 | 운영 team-kit 후보: append에서 첨부 세기 생략 + 시험 | REQ-CP-06 / AC-18~20 | AT-CP-50~53 | 없음 | 일반 · 2 | 완료(`c25bd22b`, verdict 7회차) |
-| TASK-07 | TASK-06 후보 서버 실행 원본 교체·재시작 | REQ-CP-06 / AC-21 | AT-CP-54 | TASK-06 검증 | 일반(재시작) · 3 | 실행 전 |
+| TASK-07 | TASK-06 후보 서버 실행 원본 교체·재시작 | REQ-CP-06 / AC-21 | AT-CP-54 | TASK-06 검증 | 일반(재시작) · 3 | 완료(verdict 8회차) |
 | 관측 | 사장 `승인` 다시 누르기 | AC-10 | AT-CP-22 | TASK-02 | 4 | 버튼 확인 통과(12-03 06:56, verdict 6회차). 노션 append 재관측 AT-CP-55는 TASK-07 뒤 |
 | 반영 | 현재 명세 반영(`docs/spec/current/`의 기록장 접기 설명), 공개 main 푸시 승인, 서버 문 줄 브랜치 정리 | — | — | 판정 | — | 대기 |
 
