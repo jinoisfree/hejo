@@ -9,6 +9,7 @@
 - base_commit: 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`(hejo 0.2.16). 개발 `main`과 이력이 다르므로 개발 `main`에서 시작하지 않는다.
 - 기준판 Hermes: `~/.hermes/hermes-agent` 커밋 `ebb026eef8`. 후보판 Hermes: 같은 저장소의 태그 `v0.23.6`(`a6d60eda2aa6`).
 - 문서: spec·design 3판(2026-12-03, 1회차 판정 [verdict.md](verdict.md) V-1에 대한 사용자 결정 반영), 승인 상태: 사용자 방향 승인(추천안 선택), 3판 계획 검증 대기.
+- 3.3판(2026-12-03): 3회차 판정 V-6(앱 연동 대역 범위 허가)·V-7(전체 검사 실행 환경) 반영. 구현 기준은 `55dd31c`이고 남은 일은 TASK-06이다.
 - 3.2판(2026-12-03): 2회차 판정 [verdict.md](verdict.md) V-4(설치 문장 수정)·V-5(사용자 결정: 프로젝트 이어 보내기 분리, F7) 반영.
 - 이미 끝난 것: TASK-01·01b·02·03 구현 커밋 `4a8b30c`(2회차 검증으로 동작 확인). 다음 구현은 이 커밋 위에서 TASK-03b → 03c → AT-HHF-21 → 04 → 05.
 - (이전 기록) TASK-01 구현 커밋 `8eaed11`(worktree 브랜치 `hejo-hermes-follow-public-20261202`). 다음 구현은 이 커밋 위에서 이어 간다. 운영 모드: 연합개발(교차 모델).
@@ -70,7 +71,7 @@ AT-HHF-01~26(3판). AT-HHF-08~13은 `8eaed11`에 코드가 있고, 나머지는 
   - `~/.hermes/hermes-agent`에서 `git worktree add`·`fetch`·checkout
   - 비밀 파일(`.env`, `auth.json`, 토큰 파일) 열기
   - 실제 Slack·디스코드·고객 메시지 전송
-  - `app/`·`schemas/`·`hub/` 변경, REQ-HHF-07 밖의 `install/` 변경
+  - `app/`·`schemas/`·`hub/` 변경(예외: 3.3판에서 `app/Tests/`의 Python 연동 대역이 가짜 보조 직원의 hejo 전달자를 연결하는 변경만 허가. Swift 코드·앱 제품·앱 번들 설정은 금지), REQ-HHF-07 밖의 `install/` 변경
   - team-kit·운영 저장소 변경
   - 수락 시험 기대값 변경
   - git push
