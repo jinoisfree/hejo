@@ -60,7 +60,31 @@
 
 ## TASK-02 · 서버 적용
 
-[미실행] 별도 지시 대기. AT-CP-20·21과 사장 관측 AT-CP-22는 이 구현 인계 범위 밖이다.
+**적용 성공(증거 수준 3).** 2026-12-03 KST 00:24에 승인된 게이트웨이 재시작 1회를 실행했다. AT-CP-20·21 통과. 복원은 사용하지 않았다.
+
+- 서버 작업본 브랜치 `hejo-server-line-20261202-click`의 커밋은 `4763b7238b6edb261d13d1d2fe6f2693f34f0bca`이다. 서버 기준 `a307916eaad3dc7799ed4f9859dfe94de57713c4` 위에 독립 검토를 통과한 공개 커밋 `3b7593483b69ceaeef9e09c0343a78d5789846ea`를 충돌 없이 이식했다.
+- 후보 릴리스는 `<공용 릴리스 폴더>/4763b7238b6e-click-proof/hejo`다. `RELEASE`의 전체 커밋과 표준 도구가 만든 릴리스 목록 76개를 대조했다. 직전 릴리스와 다른 항목은 `RELEASE`, `gate/journal.py`, `gate/adapter.py`였다.
+- 사전에는 문 링크 6개와 영수증이 `a307916eaad3-room-w5`를 가리켰고, 게이트웨이는 실행 중이며 처리 중인 작업 0개였다. 운영 서비스와 런타임 프로세스의 종료를 확인한 다음 백업·설치했다.
+- 백업은 `<사용자 폴더>/Library/Application Support/hejo-backups/click-proof-4763b7238b6e` (권한 `0700`)에 있다. 문 링크 원래 대상 목록, 설치 영수증, 설치 관여 설정 6개의 사본과 복원 매니페스트를 보관했고 사본의 지문과 모드를 대조했다. 정지 뒤부터 재개 전까지 설치 관여 설정, 키트 지문·동반 파일, 기록장 파일 크기·수정 시각이 같았다.
+- 서비스 PID는 `63389 → 85617`, 런타임 PID는 `63601 → 85719`로 바뀌었다. `hejo-install --check` 종료 0이며 문 링크와 영수증은 모두 새 릴리스를 가리킨다. hejo 6개와 Slack·메시지·디스코드가 연결됐다. 텔레그램은 설치 전부터 설정에서 꺼져 있었다.
+- 재개 이후 루트의 게이트웨이 로그와 오류 로그, 프로필 오류 로그에서 새 오류 0줄을 확인했다. 설치본의 `Journal.message`로 기록장 사본을 열어 대상 답글 6개 모두에서 해당 수신 직원을 확인했다. 사본 파일 2개의 지문은 검사 전후 일치했고 임시 폴더를 제거했다. 사장 버튼 관측 AT-CP-22는 아직 실행되지 않았다.
+
+### 서버 자체 시험과 적용 증거
+
+서버 작업본의 `.build/click-proof/`에 다음 로그가 있다. 시험은 이전 서버 줄과 같은 시험 인터프리터와 런타임 소스, 임시 홈을 사용했다. 앱 시험에는 기존 지문이 고정된 의존성 사본을 사용했다.
+
+| 실행 | 종료 | 관측 | 로그 |
+|---|---:|---|---|
+| `bash .build/click-proof/server-tests.sh focus` | 0 | 집중 시험 22개 통과 | `server-focus.log` |
+| `bash .build/click-proof/server-tests.sh suite`에서 `bash scripts/test.sh` | 1 | 파이썬 시험 1,573개 통과·16개 실패, 하위 시험 62개 통과. 스크립트가 이 단계에서 종료해 후속 세 단계는 따로 실행했다. | `server-suite.log`, `server-suite.xml` |
+| `python3 .build/click-proof/compare-server-suite.py` | 0 | 16개 실패 목록 모두 이전 서버 줄과 일치, 신규 실패 0개 | `server-suite-comparison.log` |
+| `bash .build/click-proof/server-tests.sh delivery`, 같은 시험 `baseline-delivery` | 각각 1 | 후보·기준 모두 시험 자식 프로세스의 `yaml` 모듈 누락 | `server-delivery.log`, `baseline-delivery.log` |
+| `bash .build/click-proof/server-tests.sh app`과 `button` | 각각 0 | 앱 검증과 버튼 전송 검증 통과. 앱 첫 실행은 AT89 애니메이션 단정과 설정 메타데이터 검사에서 실패했다. 메타데이터에 나타난 운영 앱 파일 수정 시각이 시험 실행 파일 생성보다 앞섰고 재시험에서는 두 검사 모두 통과했다. | `server-app.log`, `server-app-first.log`, `server-button.log` |
+| `bash .build/click-proof/check-release-contents.sh` | 0 | 임시 릴리스 목록과 읽기 호환 검사 통과 | `release-rehearsal.log` |
+| `bash .build/click-proof/operate.sh --preflight`, `bash .build/click-proof/operate.sh` | 각각 0 | 사전 대조, 정지·백업, 공식 포장·설치·검사, 재개 순서 통과 | `preflight.log`, `apply.log`, 단계별 로그 |
+| AT-CP-20·21 | 각각 0 | 활성 플랫폼 연결, 새 오류 0줄, 기록장 사본의 대상 답글 6건 모두 통과 | `at-cp-20.log`, `at-cp-21.log` |
+
+복원점은 설치 전 목록과 일치한 `a307916eaad3-room-w5` 릴리스다. 정지 상태에서 그 릴리스의 `hejo-install --home <HOME>`과 `--check`를 순서대로 실행하고 원래 서비스 설정으로 재개하는 절차를 적용 전에 준비했다. 서버 작업본은 로컬 설치 근거로 보존한다.
 
 ## TASK-03 · 노션 한도 진단
 
