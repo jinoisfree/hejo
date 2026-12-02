@@ -22,6 +22,7 @@ async def main():
         from gate.adapter import HejoAdapter
         from gate.room_catalog import RoomCatalogUnsupported
         from gate.room_delegation import ItemKind
+        from gate.tests.support import use_fixture_ingress
         from gateway.config import PlatformConfig,GatewayConfig
         from gateway.authz_mixin import GatewayAuthorizationMixin
         membership = '--membership' in sys.argv
@@ -93,6 +94,7 @@ async def main():
                 await gate.send_typing(event.source.chat_id,{'hermes_profile':event.source.profile,'thread_id':event.source.thread_id})
                 await gate.send(event.source.chat_id,'답 '+event.source.profile,metadata={'hermes_profile':event.source.profile,'thread_id':event.source.thread_id})
                 await gate.stop_typing(event.source.chat_id,{'hermes_profile':event.source.profile})
+        use_fixture_ingress(gate)
         gate.set_message_handler(Runner().handle);assert await gate.connect()
         registration = asyncio.create_task(register_catalog())
         try:

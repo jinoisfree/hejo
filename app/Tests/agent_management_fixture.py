@@ -20,6 +20,7 @@ async def exercise(binary, directory, supported, deletion=False):
     from gate import register
     from gate.adapter import HejoAdapter
     from gate.tests.agent_management_fixture import Provisioner, install_roster_double
+    from gate.tests.support import use_fixture_ingress
     from gate.tests.test_pictures import png
 
     home = directory / "airport"
@@ -48,7 +49,10 @@ async def exercise(binary, directory, supported, deletion=False):
                                      metadata={"hermes_profile": profile, "thread_id": event.source.thread_id})
             assert result.success
 
-    gate.set_message_handler(Runner().handle)
+    handle = Runner().handle
+    gate.set_message_handler(handle)
+    use_fixture_ingress(gate)
+    new_forwarders = []
     with pytest.MonkeyPatch.context() as patch:
         if provisions:
             install_roster_double(patch, provisions.roster)
@@ -60,6 +64,24 @@ async def exercise(binary, directory, supported, deletion=False):
         try:
             assert gate.server.agent_management.service is None
             gate.server.agent_management.service = provisions
+            if provisions and not deletion:
+                perform = gate.server.agent_management.perform
+
+                async def provision_and_connect(device, frame):
+                    result = await perform(device, frame)
+                    if frame["action"] == "create":
+                        # A create may commit even when the provisioner loses its reply.
+                        for profile in provisions.roster():
+                            if gate._recipient_adapter(profile) is not None:
+                                continue
+                            forwarder = HejoAdapter(PlatformConfig(enabled=True, extra={"role": "forwarder"}))
+                            forwarder.set_owner_profile(profile)
+                            forwarder.set_message_handler(handle)
+                            assert await forwarder.connect()
+                            new_forwarders.append(forwarder)
+                    return result
+
+                patch.setattr(gate.server.agent_management, "perform", provision_and_connect)
             photo_results = []
             picture = gate.server._picture
 
@@ -110,6 +132,8 @@ async def exercise(binary, directory, supported, deletion=False):
             else:
                 assert gate.journal.head == 0 and not gate.server.agent_management.audit.path.exists()
         finally:
+            for forwarder in reversed(new_forwarders):
+                await forwarder.disconnect()
             await gate.cancel_background_tasks()
             await gate.disconnect()
             from gateway.status import flush_runtime_status_async
