@@ -1,0 +1,84 @@
+# HEJO-HERMES-FOLLOW 구현 인계
+
+- 받은 설계는 개발 기록의 `HEJO-HERMES-FOLLOW-20261202/handoff.md` 2판이다. 계획 검증 2회차는 `678566c`에 기록됐다.
+- 기준 공개 hejo는 `3546d2c793a6d51b4a495eacf5e406d88342e979`다. 작업 브랜치는 `hejo-hermes-follow-public-20261202`다.
+- 위험도 일반, 요구 증거 수준 3, 운영 모드 연합개발이다.
+
+## 판단과 멈춤 근거
+
+**부분 구현, 제품 변경 보류.** 비교 도구와 정리 전 시험을 준비했다. 후보판의 실제 게이트웨이에서 유효한 기기 출입증으로 허용된 사용자가 보조 프로필 직원에게 보낸 글이 `AuthorityRefusal: profile_mismatch`를 반환했다. 기준판에서는 같은 글로 직원 턴과 답장이 각각 1건 생겼다. 이 실패는 REQ-HHF-02의 버튼·그림 모듈 주소와 별개인 분류 (다)다. 구현 인계서 6절과 10절의 멈춤 조건에 해당한다.
+
+- 두 판에 공개 기준 hejo의 `gate/`와 `schemas/`를 그대로 풀었다. 시험 모듈에서만 TCP 소켓 관찰 범위를 hejo로 좁히고, 같은 가짜 모델을 연결해 출입증과 YAML 목록을 거친 WebSocket 글을 보냈다. 실제 Hermes 시작·프로필 분배·인가·세션 수락·hejo 앱 통신 경로를 실행했다.
+- hejo `gate/adapter.py:1304`는 앱이 고른 직원을 `source.profile`에 넣고 기본 프로필 어댑터의 처리기로 보낸다. 후보판 `gateway/run_adapters.py:1722`는 처리 경로에 기본 프로필 전송 출처를 기록한다. 이어 `gateway/session_ingress_context.py:114` 및 `:170`의 세션 수락 경계는 수신 어댑터가 증명한 프로필과 글에 찍힌 런타임 프로필이 일치하는지 확인한다. 이 실행에서는 불일치가 거부됐다.
+- 범위 밖 결정은 후보판 공식 계약으로 단일 hejo 리스너의 보조 프로필 전송을 표현할 수 있는지부터 확인하는 것이다. 그 계약을 확인한 뒤 기존 분배 경로에서 구현할지, 후보판 운영 적용을 보류할지 계획 담당이 판단한다. 운영 적용에는 기존 F1 사용량 증거도 별도로 필요하다.
+
+## 비교 환경
+
+| 판 | Hermes archive 커밋 | Python |
+|---|---|---|
+| 운영 기준 | `ebb026eef8e800e1b7471ed147b7287e878f8aa4` | 3.14.7, 기존 시험 venv를 읽기 전용으로 사용 |
+| 공식 후보 v0.23.6 | `a6d60eda2aa6d0bf59189a79647ca8e35600a141` | 3.14.8, 새 임시 venv |
+
+Hermes 두 판은 지정된 저장소에서 `git archive <커밋> | tar -x -C <임시 소스 폴더>`로 풀었다. 후보판은 `uv sync --locked --python python3.14 --no-install-project --group dev --group test`로 아카이브의 잠금 파일을 사용해 설치했다. 기존 hejo 전달·진행 시험이 가져오는 PyYAML은 두 환경에 기본 설치돼 있지 않아, 후보판 잠금 파일의 `PyYAML==6.0.3`을 `uv pip install --target <임시 시험 의존성 폴더>`로 준비하여 두 판에 공통으로 제공했다. 운영 시험 venv에는 추가 설치를 하지 않았다. 설치 증거는 `.build/hermes-follow/{candidate-install,test-deps-install}.log`다.
+
+## 시험 분류
+
+| 시험 | 기준판 → 후보판 | 원인 | 근거 |
+|---|---|---|---|
+| `test_yaml_env_precedence` | 통과 → 실패 | (가) YAML 다리 정책을 상수로 고정 | 기준판 `gateway/platforms/_shared.py:151`, 후보판 같은 파일 `:367`. 후보판은 프로세스 환경과 운영자가 비밀 공급원으로 명시한 값을 구별한다 |
+| `gate.tests.gateway_delivery` | 통과 → 실패 | (라) Hermes 자체 TCP 포트까지 hejo 포트로 셈 | `.build/hermes-follow/probes/binds.log`. 후보판 `gateway/run_api.py:241`의 자체 API와 hejo `gate/server.py:197`의 소켓이 별도다. 원래 전달 시험은 두 소켓이 모두 있는 시점에 종료됐다 |
+| `test_real_gateway_progress` | 통과 → 실패 | (나) 실제 실행 전에 지워진 내부 메서드에 관찰기를 설치 | 기준판 `gateway/run_turn.py:4182`의 정리 메서드는 후보판에서 분리됐다. 후보판 `gateway/run_turn_bubble_cleanup.py` 참고 |
+| `test_official_successful_turn_cleans_progress_after_delivery` 2개, `test_ingress_final_delivery_cleans_edited_progress_on_owning_adapter` 4개 | 통과 → 실패 | (나) 시험이 같은 내부 메서드와 내부 턴 객체를 직접 호출 | `.build/hermes-follow/probes/compact-candidate-004.log`, 위 Hermes 위치 |
+| `test_at76_stop_reaches_real_busy_command_with_thread_scope` | 통과 → 실패 | (나) 시험이 직접 만든 Busy 객체에 후보판의 실행 상태가 없음 | 후보판 `gateway/run_busy.py:1188`에서 `_running_agents`를 읽는다. `.build/hermes-follow/probes/compact-candidate-001.log` |
+
+| `test_receive_exposes_same_message_id_in_real_gateway_context` | 통과 → 실패 | (나) 시험용 `SimpleNamespace`에 후보판 컨텍스트 필드가 없음 | 후보판 `gateway/run.py:3758`, `.build/hermes-follow/measured-before/candidate-023.log` |
+| `test_at_hf_22` | 통과 → 실패 | (라) 같은 전달 시험의 외부 실행 | `.build/hermes-follow/measured-before/candidate-067.log`. 같은 리스너 단정에서 종료 |
+| `test_at_hd_31_32_33_37_38_settling_names_titles_and_mentions`, `test_at_hd_46_follow_once_per_post_and_retry_after_failure` | 통과 → 실패 | 미확정. (라) 타이핑 정리 시점과 프레임 타이밍 가설 | 선택 재실행도 같았다. 기준판 `gateway/platforms/base.py:4661`은 타이핑 시작을 기다릴 수 있지만 후보판 `:4342`는 갱신 태스크를 시작한 뒤 바로 핸들러를 부른다. 외부 Discord 전송 없이 가짜 연결에서만 재현했다. `.build/hermes-follow/discord-rerun/` |
+| `test_at_hf_08[True]` | 실패 → 실패 | (라) 공개 격리 환경에 선택 사항인 team-kit `hermes_facility`가 없음 | `tests/acceptance/test_gate_foundation.py:168`. 두 판 모두 같은 모듈을 가져오지 못한다 |
+| 보조 프로필 직원에게 보내기(AT-HHF-03) | 통과 → 실패 | (다) 후보판의 세션 수락과 기존 hejo 분배 계약이 맞지 않음 | 위 멈춤 근거 및 `.build/hermes-follow/ingress-confirmed/` |
+
+## 구현 대응표
+
+| 항목 | 변경 전 확인 | 이번 작업에서 관찰한 확인 |
+|---|---|---|
+| 전체 시험 | 공개 기준 hejo에는 같은 작업본을 두 판에 실행한 결과표가 없었다 | 비교 도구가 판별 시험 상태, 약속 미입증, 소스 목록·해시, 쓰기 감시 기록을 남긴다 |
+| 리스너 검사 | 프로세스의 TCP 포트 전체에서 hejo 한 개를 기대 | 격리 조사본이 hejo 바인딩 1개, 기본 포트 리스닝, 보조 프로필의 리스너·기록장 미소유를 확인했다. 추적 제품 시험은 교체 대기 |
+| 허용된 사용자의 직원 턴 | 기존 전달 시험은 직원→앱 흐름만 확인 | 별도 격리 조사에서 앱→보조 직원 흐름과 역방향 답장을 관찰했다. 후보판에서 동일 입력이 거부됐다 |
+| 허용 목록 밖 사용자 | 기존 전달 시험에 없음 | 별도 격리 조사에서 유효 출입증을 사용하고 Hermes의 거부 기록, 직원 턴과 답장, 앱 프레임을 확인했다 |
+| 나머지 시험과 모듈 주소 | 기존 확인을 그대로 유지 | 차단 판정 뒤 추적 제품·수락 시험 파일 변경 없음. 회귀 대응은 후속 계획 필요 |
+
+## 변경본과 검증 범위
+
+- `scripts/hermes_compare.py`는 파일별 시험 실행과 결과표를 맡는다. `scripts/hermes_compare_audit.py`는 각 Python 시험 실행의 운영 홈·두 소스 쓰기 시도를 기록하고 차단한다. `scripts/test_hermes_compare.py`는 약속 누락·건너뜀·수집 오류·멈춤과 쓰기 차단 및 자식 프로세스 정리를 확인한다.
+- 주소 변경 시제품과 게이트웨이 조사본은 `.build/hermes-follow/` 증거에만 있다. 제품·수락 기준·운영 인가 정책의 변경을 기다리는 동안 자동 적용되지 않는다.
+- Hermes 본체·운영 설정·게이트웨이·team-kit에 대한 운영 변경은 미실행이다. 실제 외부 메시지 전송 없이 임시 홈과 가짜 명부로만 실행했다.
+- 실제 Hermes 실행(수준 3)까지 도달했다. 모델 응답만 대역이다. 최종 동등성, `scripts/test.sh` 및 앱 시험, 운영 환경 검증은 미실행이다.
+- 임시 소스·홈·의존성 사본·설치 캐시는 치웠다. 약 208 MiB인 후보판 venv만 다음 검토용으로 남겼다. 상위 경로는 `.build/hermes-follow/local-sandbox`에 있으며, 재현 확인 후 치운다.
+
+## 증거 결과
+
+### 정리 전 전체 비교
+
+`zsh .build/hermes-follow/run-compare.sh measured-before` 종료 1, 판정 `보류: 약속 미입증`. `.build/hermes-follow/measured-before/{compare.json,compare.md}`에 정리 전 기준 공개 커밋의 판별 결과가 있다. 실행 결과표는 양쪽 통과 1,235건, 후보판만 실패 14건, 양쪽 실패 1건, 관측 못함 5건, 제한 시간 초과 0건이다. 정리 전 코드에 아직 없는 새 수락 시험의 이름도 약속 목록에서 빠지지 않고 관측 못함으로 남았다.
+
+판별로 81개 프로세스 실행을 기록했다. 쓰기 감시 기록, 감시 시작 누락, 도구 임시 홈 잔류가 각 0건이며, 두 Hermes 아카이브의 파일 목록·내용 해시는 각각 실행 전후 동일하다. 앞선 도구 조정 중 기존 시험 대역이 작업 트리의 무시 경로에 남긴 Python 바이트코드 한 파일은 정리했다. 쓰기 감시는 Python 프로세스의 감사 이벤트를 관찰한다.
+
+TASK-01의 도구와 정리 전 측정을 인계한다. TASK-02의 시제품은 추적 변경에 넣지 않았다. TASK-03의 분배 문제는 범위 재설계가 필요하다. TASK-04의 최종 두 판 비교와 기존 전체 검사(앱 포함)는 차단 상태에서 미실행이다.
+
+### 보조 프로필 재현 결과
+
+실행은 `PYTHONDONTWRITEBYTECODE=1 python3 .build/hermes-follow/check-ingress.py`다. 추적 제품 코드가 공개 기준과 동일한 격리 사본을 썼다. 두 게이트웨이는 각 시험에 필요한 임시 홈에서 기동 및 종료했다. 소켓 관찰 범위를 조정한 시험 코드는 `.build/hermes-follow/ingress-probe/gate/tests/gateway_delivery.py`에 있다.
+
+| 입력 | 기준판 | 후보판 |
+|---|---|---|
+| 보조 직원의 즉시 발신·예약 발신, 접속 중·재접속 후 | 4건 전달. hejo TCP 리스너 1개 | 4건 전달. hejo TCP 리스너 1개 |
+| 허용 목록의 `owner`가 유효 출입증으로 보조 직원에게 발신 | 직원 턴 1, 답장 1 | 직원 턴 0, 답장 0. 세션 수락 중 `profile_mismatch` |
+| 목록에서 `owner`를 뺀 상태에서 유효 출입증으로 같은 직원에게 발신 | Hermes 인가 거부. 직원 턴 0, 답장 0. 앱 프레임 `message, typing, message, typing` | Hermes 인가 거부. 직원 턴 0, 답장 0. 앱 프레임 `message, message` |
+
+판별 하위 종료 코드는 0/1이며 쓰기 감시 기록은 각각 0건이다. 원본은 `.build/hermes-follow/ingress-confirmed/{probe.json,base-000.log,candidate-000.log}`다.
+
+### 도구 자체 검증
+
+- `python scripts/test_hermes_compare.py -v`(후보판 Python) 종료 0, 시험 4개 통과. `.build/hermes-follow/tool-tests-final.log`.
+- `python3 scripts/scan_private.py --home <임시 빈 홈>` 종료 0. 트리 구조 검사를 수행했다. `.build/hermes-follow/private-scan.log`.
+- 변경 체크에서 `gate/`, `schemas/`, `app/`, `install/`, `hub/`, `tests/acceptance/`의 추적 변경 0.
