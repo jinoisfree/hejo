@@ -83,3 +83,10 @@ HEJO_HISTORY_SPARKLE="$PWD/.build/sparkle-2.10.0" bash Tests/HistoryTransport.sh
   "${HEJO_PYTHON:-python3}" -m pytest app/Tests/HistoryQuestionOpinionFixture.py -q -s \
     -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider
 )
+drawer_card_output="$PWD/.build/drawer-card/run"
+mkdir -p "$drawer_card_output"
+if [[ -d .build/drawer-card/baseline ]]; then export HEJO_DW_BASELINE_DIR="$PWD/.build/drawer-card/baseline"; fi
+if [[ -d .build/drawer-card/rail-baseline ]]; then export HEJO_DW_RAIL_BASELINE_DIR="$PWD/.build/drawer-card/rail-baseline"; fi
+.build/app-tests --drawer-card "$drawer_card_output"
+
+"${HEJO_PYTHON:-python3}" Tests/result_done_fixture.py .build/app-tests drawer-card

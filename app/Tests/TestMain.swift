@@ -245,6 +245,10 @@ final class MemoryCredentials: GateCredentialStore {
                     try await cardDoneTests(args)
                 } else if args.count == 3 && args[1] == "--button-hover" {
                     try await buttonHoverTests(args)
+                } else if args.count == 3 && args[1] == "--drawer-card" {
+                    try await drawerCardTests(args)
+                } else if args.count == 5 && args[1] == "--drawer-card" {
+                    try await drawerApprovalHeightTests(args)
                 } else if args.count == 5 && args[1] == "--buttons" {
                     try await buttonsTests(args)
                 } else if args.count == 5 && args[1] == "--result-done" {
