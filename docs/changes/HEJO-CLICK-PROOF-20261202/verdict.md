@@ -102,3 +102,17 @@
    - (3) 푸시: 공개 `3b75934` → github main. 운영은 실행 원본 `api.py`를 04:30 자동 기록이 모으므로 `e01c9c60` 브랜치는 운영 main과 내용이 겹치는지 확인한 뒤 정리한다.
    - (4) 백업 두 개(`click-proof-4763b7238b6e`, `notion-diag-e01c9c60`)는 완료 판정 뒤 지운다.
    - 노션 실패가 다시 나면 `notion_budget_exceeded reason=…` 줄로 갈래를 확정하고, 고침을 새 작업으로 계획한다.
+
+---
+
+## 관측 기록: 사장 버튼 재시도 (2026-12-03 06:56 KST, 6회차)
+
+사장이 노션 실패 스레드(신고 (나))의 마지막 직원 글에서 `승인`을 눌렀다. 실제 값은 ops-targets와 기록장 seq 2814~2825.
+
+1. **버튼 사장 확인(REQ-CP-02·03): 실물 통과(수준 4).** 방 안 버튼 답 직후 `team_work` 시작이 성공했다(06:56:49 `tool team_work completed`). 11-30에는 같은 단계가 "Current owner message index is unavailable"로 막혔다. 이번에는 그 문구가 0건이고, `reason=gate_none`도 0건이다. 같은 시각 `row_missing` 2줄은 준비 단계 훅이 세션 행 기록 전에 확인하는 기존 줄이며, 도구 실패와 이어지지 않았다. AT-CP-22는 신고 (가) 스레드를 지정했지만 같은 경로(방 안 버튼 답 → 사장 확인)를 실제 사장 클릭으로 통과했으므로 같은 증거로 인정한다.
+2. **노션 실패 갈래 확정(REQ-CP-05의 목적 달성).** 같은 append 재시도가 30.60초 뒤 다시 `NOTION_BUDGET_EXCEEDED`로 실패했다. 진단 줄이 `notion_budget_exceeded reason=http http=100 age_ms=30430`을 남겼다. 즉 **HTTP 100회 한도**다. 한 호출 안에서 페이지 전체 블록 트리를 여러 번 훑은 것이 원인이다.
+   - `attachment_count`는 승인 전 준비, 실행 준비, 실행 뒤 검증에서 매번 전체 트리를 훑는다(`api.py` 1472·1922행).
+   - TASK-03 대역에서 같은 모양으로 HTTP 100회·30.62초를 재현했고, 그 소비처도 `attachment_count`·`prepare`였다(`reproduce.log`).
+   - 해당 페이지는 매주 보고가 붙어 하위 블록이 늘어나므로 append가 점점 더 확실히 실패한다.
+3. **부수 관측:** 작업 시작 전 노션 호출이 `team_work` 가드로 거부될 때 `notion_budget_closed_early http=0`이 남는다(정상 거부 뒤 정리 순서). 오해를 부르는 소음이지만 해롭지 않다. 노션 고침 때 함께 정리한다.
+4. **결론:** HEJO-CLICK-PROOF의 원래 결함(버튼 사장 확인)은 해결됐다. 노션 append 실패는 원인이 확정됐고, 고침은 사용자 결정 뒤 진행한다(안전 검증 동작이 바뀌기 때문).
