@@ -51,6 +51,10 @@ struct AgentConnectionItem: Codable, Identifiable {
     let scope: Account?, reconnect: Account?
     let capabilities: [String], rules: [String]
     /// Added by the Hermes command; absent in output from older commands, which then offer no buttons.
+    /// What disconnecting this row means, as the row itself declares it (never inferred from the id).
+    var disconnect_mode: String? = nil
+    /// The meanings this app version can send; a row declaring any other value is not disconnected from here.
+    static let knownDisconnectModes: Set<String> = ["forget_account"]
     var hidden_by_default: Bool? = nil
     var fields:[AgentActionReply.Field]? = nil
     var next:ConnectionNext? = nil

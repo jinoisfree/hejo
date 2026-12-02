@@ -92,6 +92,8 @@ final class MemoryCredentials: GateCredentialStore {
                     try await connectionStuckReproduction()
                 } else if args.contains("--connection-stuck") {
                     try await connectionRestartTests(outputDirectory:args.last=="--connection-stuck" ? nil:URL(fileURLWithPath:args.last!))
+                } else if args.count == 3 && args[1] == "--disconnect-mode-frames" {
+                    try await disconnectModeTests(dumpTo:URL(fileURLWithPath:args[2]))
                 } else if args.contains("--connections") {
                     try await connectionsTests()
                 } else if args.contains("--hejo-typing-boundaries") || args.contains("--hejo-typing-manual") {

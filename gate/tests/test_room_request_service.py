@@ -90,22 +90,25 @@ async def test_factory_holds_with_no_installed_workshop(airport, workshop_gate, 
     capture = room_request_service.capture
 
     async def observe(argv, **kwargs):
-        assert Path(argv[0]) == airport / "bin" / "hermes-room-request"
-        captured.append(json.loads(kwargs["input_bytes"]))
+        captured.append(argv)
         return await capture(argv, **kwargs)
 
     monkeypatch.setattr(room_request_service, "capture", observe)
+    flow = workshop_gate.room_requests
+    looked = []
+    real = flow.observe_delivery
+    monkeypatch.setattr(flow, "observe_delivery", lambda request: (looked.append(request), real(request))[1])
     async with ClientSession(trust_env=False) as session:
         owner, _ = await connect_owner(session, workshop_gate)
         _, _, request_id = await offer(owner)
-        await until(lambda: captured and not workshop_gate.room_requests._discoveries)
-        # The gate asks which version the CLI speaks before it starts a request. With no CLI that fails
-        # and the request never starts, so discovery is not even attempted.
-        assert [call["method"] for call in captured] == ["version"]
-        assert workshop_gate.room_requests._latest(request_id) is None
+        await until(lambda: looked and not flow._discoveries and not flow._negotiations)
+        # With no CLI installed the gate does not even start a process to ask which version it speaks (AC-W1-d):
+        # the request never starts, and discovery is not attempted.
+        assert captured == []
+        assert flow._latest(request_id) is None
         assert not (airport / "workshop-effects").exists()
         assert not any(row.get("buttons") for row in workshop_gate.journal.records)
-        assert channels == []   # negotiation needs no authority channel and no discovery channel was opened
+        assert channels == []   # no negotiation and no discovery channel was opened
 
 
 @pytest.mark.asyncio

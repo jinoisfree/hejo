@@ -112,6 +112,10 @@ class RoomRequestService:
     async def _run(self, speak, method, authority, params, *, proofless=False):
         if authority is None:
             raise EffectDeferred("workshop call has no journal authority")
+        # Looked at on every call and remembered nowhere: a kit installed later works from the next message on,
+        # and a missing one costs no process at all.
+        if not (os.path.isfile(self.executable) and os.access(self.executable, os.X_OK)):
+            raise OSError("workshop CLI is not installed")
         request = {"version": speak, "method": method, "params": params}
         if not VALIDATORS[speak][0].is_valid(request):
             raise OSError("invalid workshop request")

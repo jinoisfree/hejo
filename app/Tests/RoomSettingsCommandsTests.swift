@@ -391,7 +391,7 @@ import AppKit
     let actions = page.roomActions, controller = view.controller
     let model = controller.model, store = controller.client.store
     let board = NSPasteboard.withUniqueName()
-    let previousBoard = actions.photoPasteboard, previousDialog = RoomDialogs.present
+    let previousBoard = actions.photoPasteboard, previousDialog = RoomDialogs.present, previousCrop = PictureCropDialog.present
     let previousMenu = NSApp.mainMenu
     let editMenu = AppDelegate().makeEditMenu()
     NSApp.mainMenu = editMenu
@@ -403,6 +403,8 @@ import AppKit
         board.clearContents()
         actions.photoPasteboard = previousBoard
         RoomDialogs.present = previousDialog
+        PictureCropDialog.present = previousCrop
+        controller.pictureSender = nil
         settings.window.orderOut(nil)
         NSApp.mainMenu = previousMenu
     }
@@ -458,9 +460,9 @@ import AppKit
     board.setData(firstImage, forType: .png)
     var photoPreviews = 0
     var nativePreview = false
-    RoomDialogs.present = { alert in
+    PictureCropDialog.present = { alert in
         photoPreviews += 1
-        nativePreview = (alert.accessoryView as? NSImageView)?.image != nil && alert.buttons.map(\.title) == ["바꾸기", "취소"]
+        nativePreview = alert.accessoryView is PictureCropControls && alert.buttons.map(\.title) == ["넣기", "취소"]
         return .alertSecondButtonReturn
     }
     try check(settings.window.makeFirstResponder(actions.picture) &&
@@ -488,14 +490,14 @@ import AppKit
     print("AT_RW_02_PASTE_SELECTION_ROUND_TRIP_APPKIT_PASS")
 
     var previewTarget: String?
-    RoomDialogs.present = { alert in
+    PictureCropDialog.present = { alert in
         previewTarget = alert.messageText
         do { try select(other) } catch { return .alertSecondButtonReturn }
         return .alertFirstButtonReturn
     }
     try pasteShortcut()
     try await waitFor { model.groups[target]?.picture != nil && actions.pastePhoto.isEnabled }
-    try check(previewTarget == "‘함께 일하는 방’의 사진을 바꿀까요?" &&
+    try check(previewTarget == "사진 자르기" &&
               model.groups[other]?.picture == nil && actions.pasteNotice.stringValue.isEmpty,
               "switching rooms preserves the captured upload target and the new selection")
     _ = try menuAction("사진 지우기", room: target)
@@ -504,11 +506,45 @@ import AppKit
     let tiff = try homeRequire(NSBitmapImageRep(data: secondImage)?.tiffRepresentation, "TIFF clipboard fixture")
     board.clearContents()
     board.setData(tiff, forType: .tiff)
-    RoomDialogs.present = { _ in .alertFirstButtonReturn }
+    PictureCropDialog.present = { _ in .alertFirstButtonReturn }
     actions.pastePhoto.performClick(nil)
     try await waitFor { actions.pasteNotice.stringValue == "사진을 바꿨어요." && model.groups[other]?.picture != nil }
     let otherPicture = try homeRequire(model.groups[other]?.picture, "other room photo")
     let preservedBytes = try await controller.files.picture(otherPicture)
+
+    // AC-W1-b: a pasted photo goes through the same crop window as a chosen file. Cancel uploads nothing;
+    // confirm uploads exactly the PNG of the square the owner chose, through the existing room picture path.
+    let wide = try homeRequire(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 480, pixelsHigh: 240, bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), "wide fixture bitmap")
+    for x in 0..<480 { for y in 0..<240 { wide.setColor(NSColor(calibratedRed: CGFloat(x) / 480, green: CGFloat(y) / 240, blue: 0.5, alpha: 1), atX: x, y: y) } }
+    let widePNG = try homeRequire(wide.representation(using: .png, properties: [:]), "wide fixture PNG")
+    var sends = [(kind: String, id: String, png: Data?)]()
+    controller.pictureSender = { kind, id, png in
+        sends.append((kind, id, png))
+        return try await controller.files.writePicture(kind: kind, id: id, data: png).picture
+    }
+    try select(target)
+    board.clearContents();board.setData(widePNG, forType: .png)
+    var crops = 0
+    PictureCropDialog.present = { _ in crops += 1;return .alertSecondButtonReturn }
+    actions.pastePhoto.performClick(nil)
+    try await waitFor { crops == 1 && actions.pastePhoto.isEnabled }
+    try check(sends.isEmpty && actions.pasteNotice.stringValue.isEmpty, "AC-W1-b cancelling the crop window uploads nothing and shows no failure")
+    var picked: Data?
+    PictureCropDialog.present = { alert in
+        guard let controls = alert.accessoryView as? PictureCropControls else { return .alertSecondButtonReturn }
+        controls.setZoom(2);controls.move(dx: 40, dy: -12)
+        picked = try? controls.png()
+        return .alertFirstButtonReturn
+    }
+    actions.pastePhoto.performClick(nil)
+    try await waitFor { sends.count == 1 && actions.pastePhoto.isEnabled && !actions.pasteNotice.stringValue.isEmpty }
+    let centered = try PictureCodec.png(try PictureCodec.decode(widePNG), crop: PictureCrop(imageSize: CGSize(width: 480, height: 240)))
+    try check(picked != nil && picked != centered, "AC-W1-b the fixture crop differs from the automatic centered square")
+    try check(sends[0].kind == "room" && sends[0].id == target && sends[0].png == picked && actions.pasteNotice.stringValue == "사진을 바꿨어요.",
+              "AC-W1-b confirming uploads the chosen crop's PNG once for the pasted room")
+    controller.pictureSender = nil
+    _ = try menuAction("사진 지우기", room: target)
 
     view.changeHomeChannel(nil)
     try select(target)

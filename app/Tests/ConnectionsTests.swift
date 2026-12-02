@@ -93,6 +93,7 @@ import SwiftUI
     try await connectionFilteringTests(outputDirectory:outputDirectory)
     try await finderConnectionsLevelTests()
     try await connectionsScreenTests()
+    try await disconnectModeTests()
     try await connectionManagementTests(outputDirectory:outputDirectory)
     try await connectionIncompleteReplyTests(document:document)
     try await connectionRestartTests(outputDirectory:outputDirectory)
@@ -288,6 +289,55 @@ import SwiftUI
         try check(correct,"V-3 \(state) undo confirmation matches the row action")
     }
     live.close();window.window.close();print("AT-HC-20~29 APP PASS")
+}
+
+/// AC-W1-a: the app sends the meaning a row declares, never one inferred from its id. Fake gate replies only.
+@MainActor func disconnectModeTests(dumpTo:URL?=nil) async throws {
+    func row(_ id:String,mode:String?)->[String:Any] {
+        var item:[String:Any]=["id":id,"service":"google","label":"계정 연결","group":"account","state":"connected","reason":"GOOGLE_VERIFIED","checked_at":"2026-01-01T00:00:00Z","account":"old"+"@example.test","scope":"personal","capabilities":[],"rules":[],"actions":[["id":"account_disconnect","label":"연결 해제","primary":true]]]
+        if let mode {item["disconnect_mode"]=mode}
+        return item
+    }
+    var item=row("team:renamed-row",mode:"forget_account")
+    var frames:[[String:Any]]=[],confirmation="",asked=0,authenticated=0
+    let model=ConnectionsModel(send:{frame in
+        frames.append(frame)
+        if frame["type"] as? String=="connections" {
+            return ["document":["schema":"hermes-connections/1","checked_at":"2026-01-01T00:00:00Z","agents":[["profile":"alpha","display_name":"직원 A","connections":[item]]]]]
+        }
+        return ["reply":["outcome":"done","reason":"DISCONNECTED"]]
+    },confirm:{authenticated += 1;return true})
+    model.confirmDisconnect={confirmation=$0;asked += 1;return true}
+    func disconnectFrames()->[[String:Any]] {frames.filter{$0["action"] as? String=="account_disconnect"}}
+    func reset(_ mode:String?) async {
+        item=row("team:renamed-row",mode:mode);frames=[];confirmation="";asked=0;authenticated=0;model.notice=""
+        await model.refresh();model.selected="alpha";model.detail="team:renamed-row"
+    }
+    // Known meaning on a row whose id is not any fixed name: deletion wording, value and reauthentication on the wire.
+    await reset("forget_account")
+    await model.perform("account_disconnect")
+    try check(confirmation=="직원 A의 계정 연결 계정 연결·이메일·전용 인증 정보를 지웁니다. 다른 직원과 회사 연결은 유지합니다. 다음 연결에서 계정을 다시 선택해 주세요.","AC-W1-a declared meaning shows the deletion sentence with the row label")
+    try check(!confirmation.contains("넣어 둔 값은 남아"),"AC-W1-a the keep-values sentence is not used for a declared meaning")
+    let sent=disconnectFrames()
+    var dump:[String:Any]=["declared":sent.first ?? [:]]
+    try check(sent.count==1 && (sent[0]["values"] as? [String:String])==["disconnect_mode":"forget_account"] && sent[0]["reauth"] as? Bool==true && asked==1 && authenticated==1,"AC-W1-a declared meaning crosses the wire once with reauth")
+    // Unknown meaning: nothing is asked, authenticated or sent; the user is told to update.
+    await reset("forget_everything")
+    await model.perform("account_disconnect")
+    try check(disconnectFrames().isEmpty && asked==0 && authenticated==0 && model.notice.contains("최신 판으로 업데이트"),"AC-W1-a unknown meaning sends no frame and asks for an update")
+    // No declaration: the old sentence and the old frame, byte for byte (no values key).
+    await reset(nil)
+    await model.perform("account_disconnect")
+    try check(confirmation=="직원 A의 계정 연결 연결을 해제할까요? 넣어 둔 값은 남아 다시 연결할 때 그대로 써요.","AC-W1-a no declaration keeps the old sentence")
+    let plain=disconnectFrames()
+    dump["legacy"]=plain.first ?? [:]
+    try check(plain.count==1 && plain[0]["values"]==nil && plain[0]["reauth"] as? Bool==true && Set(plain[0].keys)==["v","type","profile","connection","action","reauth"],"AC-W1-a no declaration keeps the old frame without values")
+    // Declined confirmation sends nothing, even with a known meaning.
+    await reset("forget_account");model.confirmDisconnect={confirmation=$0;asked += 1;return false}
+    await model.perform("account_disconnect")
+    try check(disconnectFrames().isEmpty && authenticated==0,"AC-W1-a declined confirmation sends nothing")
+    if let dumpTo {try JSONSerialization.data(withJSONObject:dump,options:[.sortedKeys]).write(to:dumpTo)}
+    print("AC-W1-a PASS")
 }
 
 /// AT-CM-30~38: fake server frames with the real model, SwiftUI view and AppKit windows.

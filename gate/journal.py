@@ -60,6 +60,8 @@ class Journal:
         self.room_policies = {}
         self.room_delegations = {}
         self.has_compact_rooms = False
+        # msg_id -> the first `message` row of that id. Derived from `records`, memory only, rebuilt on every read.
+        self._first_messages, self._first_counted = {}, 0
 
     def open(self):
         # mkdir's mode applies only to the final component, so create the shared root first.
@@ -122,11 +124,30 @@ class Journal:
         self.has_compact_rooms = False
         self.deleted_messages = set()
         self.history = HistoryIndex()
+        self._first_messages, self._first_counted = {}, 0
         for row in records:
             self._index(row)
 
+    def first_message(self, msg_id):
+        """The first `message` row written for msg_id (never an edit, state or delete), or None.
+
+        The same row a linear scan of `records` finds first. The index follows every journal read and write;
+        if rows were put into `records` any other way, it is rebuilt from `records` before answering.
+        """
+        if self._first_counted != len(self.records):
+            self._first_messages, self._first_counted = {}, 0
+            for row in self.records:
+                self._index_first_message(row)
+        return self._first_messages.get(msg_id)
+
+    def _index_first_message(self, row):
+        self._first_counted += 1
+        if row["type"] == "message":
+            self._first_messages.setdefault(row["msg_id"], row)
+
     def _index(self, row):
         self.history.apply(row)
+        self._index_first_message(row)
         if row["type"] == "delete" and row.get("scope") != "thread":
             self.deleted_messages.add(row["msg_id"])
         if row["type"] == "room":

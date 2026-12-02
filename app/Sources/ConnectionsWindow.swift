@@ -181,8 +181,16 @@ import Combine
         let version=inputVersion
         let requested=verb=="secret_set" && !submitted ? "secret_guide":verb
         let read=["secret_guide","check","check_all","oauth_guide","mcp_login"].contains(requested)
-        if !submitted && ["app_disconnect","account_disconnect"].contains(requested) {
-            guard await confirmDisconnect("\(agent.display_name)의 \(target.label) 연결을 해제할까요? 넣어 둔 값은 남아 다시 연결할 때 그대로 써요.") else{return}
+        let isDisconnect=["app_disconnect","account_disconnect"].contains(requested)
+        let declaredMode=isDisconnect ? target.disconnect_mode : nil
+        if let declaredMode,!AgentConnectionItem.knownDisconnectModes.contains(declaredMode) {
+            notice="앱을 최신 판으로 업데이트한 뒤 해제할 수 있어요.";return
+        }
+        if !submitted && isDisconnect {
+            let text=declaredMode != nil
+                ? "\(agent.display_name)의 \(target.label) 계정 연결·이메일·전용 인증 정보를 지웁니다. 다른 직원과 회사 연결은 유지합니다. 다음 연결에서 계정을 다시 선택해 주세요."
+                : "\(agent.display_name)의 \(target.label) 연결을 해제할까요? 넣어 둔 값은 남아 다시 연결할 때 그대로 써요."
+            guard await confirmDisconnect(text) else{return}
         }
         if requested=="app_undo" {guard await confirmUndo(target.actions?.first{$0.id=="app_undo"}?.label ?? "되돌리기") else{return}}
         if !read {guard await authenticated(),version==inputVersion else{return}}
@@ -203,6 +211,10 @@ import Combine
         let employeeAccount=requested=="account_connect" && target.verified_by=="employee_binding"
         if employeeAccount,let projectQuestion {
             frame["values"]=["project_question":projectQuestion]
+        }
+        if let declaredMode {
+            var sent=frame["values"] as? [String:String] ?? [:]
+            sent["disconnect_mode"]=declaredMode;frame["values"]=sent
         }
         do {
             let result=try await send(frame)

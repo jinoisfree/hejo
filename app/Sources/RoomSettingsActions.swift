@@ -235,11 +235,8 @@ import AppKit
         picture.canPaste = false
         pasteNotice.stringValue = "사진을 확인하는 중이에요."
         Task { [weak self] in
-            // A pasted photo keeps the automatic centered square (zoom 1); no crop window is opened for it.
-            let png = try? await Task.detached {
-                let image = try PictureCodec.decode(data)
-                return try PictureCodec.png(image, crop: PictureCrop(imageSize: CGSize(width: image.width, height: image.height)))
-            }.value
+            // The owner chooses the square in the same crop window as a chosen file (cancel: nothing is uploaded).
+            let image = try? await Task.detached { try PictureCodec.decode(data) }.value
             guard let self else { return }
             defer {
                 self.pasting = false
@@ -248,14 +245,18 @@ import AppKit
             }
             guard isCurrent() else { return }
             self.pasteNotice.stringValue = ""
-            guard let target = self.pasteTarget(room.id, controller: controller, epoch: epoch) else { return }
-            guard let png else {
+            guard self.pasteTarget(room.id, controller: controller, epoch: epoch) != nil else { return }
+            guard let image else {
                 self.pasteNotice.stringValue = "사진을 붙여넣지 못했어요."
                 return
             }
-            guard RoomDialogs.confirmPastedPicture(png, in: target),
-                  self.pasteTarget(room.id, controller: controller, epoch: epoch) != nil else { return }
-            let uploaded = await controller.changePicture(kind: "room", id: room.id, png: png)
+            let picked: Data?
+            do { picked = try PictureCropDialog.choose(image: image) } catch {
+                self.pasteNotice.stringValue = "사진을 붙여넣지 못했어요."
+                return
+            }
+            guard let chosen = picked, self.pasteTarget(room.id, controller: controller, epoch: epoch) != nil else { return }
+            let uploaded = await controller.changePicture(kind: "room", id: room.id, png: chosen)
             guard self.selectedID == room.id, controller.client.connectionEpoch == epoch else { return }
             self.pasteNotice.stringValue = uploaded == nil ? "사진을 붙여넣지 못했어요." : "사진을 바꿨어요."
         }

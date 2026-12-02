@@ -90,3 +90,13 @@ if [[ -d .build/drawer-card/rail-baseline ]]; then export HEJO_DW_RAIL_BASELINE_
 .build/app-tests --drawer-card "$drawer_card_output"
 
 "${HEJO_PYTHON:-python3}" Tests/result_done_fixture.py .build/app-tests drawer-card
+
+# AC-W1-a: the frames the app really builds, handled by this repository's gate with a fake team-kit.
+# Set HEJO_SERVER_LINE_GATE to a checkout of a gate that enforces the declared disconnect meaning to check that one too.
+disconnect_mode_frames="$(mktemp)"
+.build/app-tests --disconnect-mode-frames "$disconnect_mode_frames"
+"${HEJO_PYTHON:-python3}" Tests/disconnect_mode_loopback.py "$disconnect_mode_frames" .. public
+if [[ -n "${HEJO_SERVER_LINE_GATE:-}" ]]; then
+  "${HEJO_PYTHON:-python3}" Tests/disconnect_mode_loopback.py "$disconnect_mode_frames" "$HEJO_SERVER_LINE_GATE" server-line
+fi
+rm -f "$disconnect_mode_frames"

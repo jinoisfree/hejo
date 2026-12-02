@@ -242,36 +242,52 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     async def _record(self, frame, internal=None):
         # Keep journal commit and publication in the same ordered lane.
         async with self._publish_lock:
-            key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
-                   if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
-            cleanup = getattr(self.server, "agent_deletion", None)
-            if cleanup and (cleanup.history_locked or cleanup.blocked(frame.get("employee"))
-                            or key and cleanup.blocked(key[0])):
-                raise HejoJournalError("agent_retired")
-            if key and key[0] in self.journal.deleted_rooms:
-                log.warning("room_deleted_drop")
-                raise RoomDeleted()
-            room = self.journal.rooms.get(key[0]) if key else None
-            if room is not None:
-                if not room['members']:
-                    raise RoomReadOnly()
-                if frame['type'] == 'message' and frame['employee'] not in room['members']:
-                    raise ValueError('room_member_required')
-            if frame["type"] != "delete" and key in self.journal.deleted_threads:
-                log.warning("thread_deleted_drop")
-                raise ThreadDeleted()
-            self._validate_frame(frame)
-            try:
-                saved = await self.journal.append(dict(frame, v=1), internal)
-            except HejoJournalError:
-                # A click/retract request reports this failure once, with its request id.
-                # Background writes still broadcast the journal fault.
-                if _reply_task.get() is not asyncio.current_task():
-                    await self.server.error("journal_write_failed")
-                raise
-            await self.server.broadcast(saved)
+            saved = await self._write_record(frame, internal)
         if self.discord:
             self.discord.recorded(saved)
+        return saved
+
+    async def record_held(self, frame, internal=None):
+        """`_record` for a caller that already holds `_publish_lock` (the room request flow).
+
+        The lock is not reentrant, so the same checks, journal write, broadcast and Discord mirror run
+        here without taking it again. There is one write body: `_record` and this path cannot drift apart.
+        """
+        saved = await self._write_record(frame, internal)
+        if self.discord:
+            self.discord.recorded(saved)
+        return saved
+
+    async def _write_record(self, frame, internal):
+        """The write itself; the caller holds `_publish_lock`."""
+        key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
+               if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
+        cleanup = getattr(self.server, "agent_deletion", None)
+        if cleanup and (cleanup.history_locked or cleanup.blocked(frame.get("employee"))
+                        or key and cleanup.blocked(key[0])):
+            raise HejoJournalError("agent_retired")
+        if key and key[0] in self.journal.deleted_rooms:
+            log.warning("room_deleted_drop")
+            raise RoomDeleted()
+        room = self.journal.rooms.get(key[0]) if key else None
+        if room is not None:
+            if not room['members']:
+                raise RoomReadOnly()
+            if frame['type'] == 'message' and frame['employee'] not in room['members']:
+                raise ValueError('room_member_required')
+        if frame["type"] != "delete" and key in self.journal.deleted_threads:
+            log.warning("thread_deleted_drop")
+            raise ThreadDeleted()
+        self._validate_frame(frame)
+        try:
+            saved = await self.journal.append(dict(frame, v=1), internal)
+        except HejoJournalError:
+            # A click/retract request reports this failure once, with its request id.
+            # Background writes still broadcast the journal fault.
+            if _reply_task.get() is not asyncio.current_task():
+                await self.server.error("journal_write_failed")
+            raise
+        await self.server.broadcast(saved)
         return saved
 
     def _validate_frame(self, frame):
@@ -876,8 +892,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 if error := self._question_error(original, conn):
                     return await self.server.error(error, frame.get("id"), conn)
                 # The row the flow first wrote decides, not the merged view: a later edit replaces the merged _meta.
-                first = next((row for row in self.journal.records
-                              if row["type"] == "message" and row["msg_id"] == identifier), None)
+                first = self.journal.first_message(identifier)
                 request_prompt = (first or original).get("_meta", {}).get(ROOM_REQUEST_META)
                 if request_prompt is not None and "state" in request_prompt:
                     # Anything written by the room request flow, answered or not: its own journal state decides.

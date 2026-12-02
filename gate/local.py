@@ -223,8 +223,7 @@ class LocalIngress:
         async with self.lock:
             a = self.adapter
             row = self.authored(request.match_info['msg_id'], data['employee'])
-            if ROOM_REQUEST_META in next(r for r in a.journal.records
-                                         if r['type'] == 'message' and r['msg_id'] == row['msg_id']).get('_meta', {}):
+            if ROOM_REQUEST_META in a.journal.first_message(row['msg_id']).get('_meta', {}):
                 # The room request flow owns every message it wrote; a local edit must not turn one into an ordinary question.
                 raise Rejected('message_not_found')
             chat = self.scope(data['employee'], row.get('room'), row['thread'])

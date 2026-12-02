@@ -86,19 +86,6 @@ import AppKit
         alert.addButton(withTitle: "취소")
         return present(alert) == .alertFirstButtonReturn
     }
-    static func confirmPastedPicture(_ png: Data, in room: Room) -> Bool {
-        guard let image = NSImage(data: png) else { return false }
-        let preview = NSImageView(frame: NSRect(x: 0, y: 0, width: 160, height: 160))
-        preview.image = image
-        preview.imageScaling = .scaleProportionallyUpOrDown
-        preview.setAccessibilityLabel("붙여넣을 방 사진 미리보기")
-        let alert = NSAlert()
-        alert.messageText = "‘\(room.title)’의 사진을 바꿀까요?"
-        alert.accessoryView = preview
-        alert.addButton(withTitle: "바꾸기")
-        alert.addButton(withTitle: "취소")
-        return present(alert) == .alertFirstButtonReturn
-    }
     static func invite(_ people:[Employee],room:Room)->[String]? {
         let (alert,picks,_,_)=dialog(people:people,room:room)
         return OptionWindows.runModal(alert) == .alertFirstButtonReturn && !picks.chosen.isEmpty ? room.members+picks.chosen:nil
