@@ -128,3 +128,33 @@
 7. **미검증 범위**: 실제 설치(격리 포함)와 v6 키트 트리 조합은 아직이다(S2).
 
 8. **남은 조건**: S2 설계·실행·독립 검토, 그다음 운영 키트 6affdb96 반영과 서버 설치 계획.
+
+## APP 판정 · hejo 0.2.14 공개 후보 P′ · 완료(푸시·게시 대기)
+
+검토 대상: P′ `3eb97e1d7f3980b4394d034ebd287a610376fd9c`(부모 `c0fda0d` 하나, 트리 `921c6893` = 작업 브랜치 `b01c5c7`의 트리, 작성자 noreply). 인계 `handoff-app.md` 3판, 보고 APP.0–APP.7(`1914f58`·`5a6b44d`·`64e7186`).
+
+**설계 적합성.**
+- 화면 칸 하나만 바뀌었다(가운데 창 카드 두 작업, 앱 버전, 공개 문서).
+- 서버 전용 층은 없다(사용자 결정 2026-12-02).
+- 이식할 때 생긴 test.sh 충돌은 양쪽을 보존해 정리했다. TodoDrawerView에는 추가된 제품 줄이 없다.
+- 연속 승인 시험은 이름 충돌 때문에 별도 파일(`DrawerApprovalHeightTests.swift`)로 두었으며, 이 처리를 수락한다.
+
+**계획 담당 직접 확인(읽기).**
+- `git diff f686dc3 P′`: 시험 2파일 3줄(버전 단언·메시지·주석)뿐이므로 APP.4의 pytest 결과(E_PUB 4쌍 차이 0)를 승계한다.
+- `merge-base --is-ancestor github/main P′` 성공(`github/main` = `c0fda0d`).
+- 릴리스 작업본: HEAD = P′, 미추적 0.
+- 로그 `ship-logs-0.2.14/`:
+  - `build.exit`·`test.exit`·`prepare.exit` 모두 0
+  - test.log에 `AT-DW SUMMARY 13/13 PASS`, `APP_TEST_OK`
+  - `scan-P2.txt`와 c0fda0d 정렬 출력이 같음
+- `prepared.json`:
+  - commit·tree = P′·`921c6893`
+  - 0.2.14/16
+  - size 7,300,289
+  - sha256 `fff4a438…0b3d` = ZIP 실측과 같음
+
+**[미실행].** AT-DW-08·14 기준 영상 픽셀 비교(기준 폴더 없음, 단언은 통과)와 실제 설치 화면 확인.
+
+**판정.** 완료 · 조건 교차 모델(구현 Sonnet, 검토 Opus).
+- 남은 것: 사용자 화면 푸시 승인(github/main ← P′), 그 뒤 사장이 직접 `hejo-ship publish --prepared`.
+- 다음은 대체되어 게시하지 않는다: 이전 P `f686dc3`, `b7e3b904`, S2.13의 앱 ZIP.
