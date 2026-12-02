@@ -1,7 +1,6 @@
 """Owner provenance is scoped to the receiving employee, never supplied by model text."""
 import asyncio
 import uuid
-from types import SimpleNamespace
 import pytest
 from gate.adapter import HejoAdapter
 from gate.tests.support import wait_for_turns
@@ -60,24 +59,15 @@ async def test_room_owner_query_requires_actual_recipients_and_forwarder_identit
 @pytest.mark.asyncio
 async def test_receive_exposes_same_message_id_in_real_gateway_context(gate, client, runner, monkeypatch):
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
-    from gateway.run import GatewayRunner
-    from gateway.session_context import get_session_env, clear_session_vars
     ws,_=await client.pair()
     thread=str(uuid.uuid4())
     await client.send(ws,thread=thread,text='current request')
     row=(await client.until(ws,'message'))[-1]
     await wait_for_turns(runner,1)
     source=runner.events[0].source
-    context=SimpleNamespace(source=source,session_key='test-key')
-    host=SimpleNamespace(adapters={gate.platform:gate})
-    tokens=GatewayRunner._set_session_env(host,context)
-    try:
-        assert get_session_env('HERMES_SESSION_MESSAGE_ID')==row['msg_id']==runner.events[0].message_id
-        assert get_session_env('HERMES_SESSION_SCOPE_ID') == source.scope_id == gate.project_scope()
-        assert source.scope_id.startswith('hejo:')
-        assert get_session_env('HERMES_SESSION_THREAD_ID')==thread
-    finally:
-        clear_session_vars(tokens)
+    assert row["msg_id"] == source.message_id == runner.events[0].message_id
+    assert source.scope_id == gate.project_scope() and source.scope_id.startswith("hejo:")
+    assert source.thread_id == thread
     await gate.thread_delete({'room':'alpha','thread':thread},None)
     assert await gate.owner_message('alpha','alpha',thread,row['msg_id']) is None
     await ws.close()

@@ -436,9 +436,6 @@ def plan(home, port=None):
                 if present and not isinstance(parent, dict):
                     raise ValueError("config parent must be a mapping")
             present, before = lookup(document, keys)
-            if profile_home != home and keys == CONFIG_KEYS[1] and present and before not in (LEGACY_FORWARDER, FORWARDER):
-                print(f"conflict {file}#{'.'.join(keys)}")
-                raise ValueError("owner forwarder configuration")
             receipt["targets"].append({"kind": "config", "path": file + "#" + ".".join(keys),
                 "file": file, "keys": list(keys), "existed": present,
                 "before": before, "after": after, "state": "pending"})

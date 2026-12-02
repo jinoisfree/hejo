@@ -38,8 +38,8 @@ class ComparisonTests(unittest.TestCase):
                         extra: {"nodes": {extra: compare.FAIL if title == "non-promise failure" else compare.PASS}, "exit_code": 0},
                     }
                     rows = compare.comparison([file, extra], base_runs, candidate_runs)
-                    unproven, warnings = compare.decisions(rows)
-                    self.assertEqual(compare.exit_code(unproven, []), expected_exit)
+                    unproven, warnings, known = compare.decisions(rows)
+                    self.assertEqual(compare.exit_code(unproven, [], known), expected_exit)
                     self.assertEqual(unproven, [node] if expected_exit else [])
                     self.assertEqual(warnings, [extra] if title == "non-promise failure" else [])
 
@@ -53,10 +53,32 @@ class ComparisonTests(unittest.TestCase):
         absent = next(row for row in rows if row["test"] == missing)
         self.assertTrue(absent["promise"])
         self.assertEqual(absent["candidate"], compare.UNOBSERVED)
-        unproven, warnings = compare.decisions(rows)
+        unproven, warnings, known = compare.decisions(rows)
         self.assertEqual(unproven, [missing])
         self.assertEqual(warnings, [])
-        self.assertEqual(compare.exit_code(unproven, []), 1)
+        self.assertEqual(compare.exit_code(unproven, [], known), 1)
+
+    def test_known_blocker_is_reported_separately_and_still_blocks(self):
+        project, = compare.KNOWN_BLOCKERS
+        other = f"{compare.DELIVERY}::owner_allowed"
+        with patch.object(compare, "PROMISE_NODES", {other}):
+            for project_result, other_result in ((compare.FAIL, compare.PASS),
+                                                 (compare.PASS, compare.PASS),
+                                                 (compare.FAIL, compare.FAIL)):
+                with self.subTest(project=project_result, other=other_result):
+                    baseline = {compare.DELIVERY: {"nodes": {project: compare.PASS, other: compare.PASS}, "exit_code": 0}}
+                    candidate = {compare.DELIVERY: {"nodes": {project: project_result, other: other_result}, "exit_code": 0}}
+                    rows = compare.comparison([compare.DELIVERY], baseline, candidate)
+                    missing, warnings, known = compare.decisions(rows)
+                    self.assertEqual(missing, [other] if other_result == compare.FAIL else [])
+                    if project_result == compare.FAIL:
+                        self.assertEqual([(item["test"], item["followup"]) for item in known], [(project, "F7")])
+                        self.assertEqual(warnings, [])
+                        self.assertEqual(compare.exit_code(missing, [], known), 1)
+                    else:
+                        self.assertEqual(known, [])
+                        self.assertIn("막힘 해소됨: 목록에서 지울 것", warnings[0])
+                        self.assertEqual(compare.exit_code(missing, [], known), 0)
 
     def test_collection_and_skip_are_unobserved(self):
         node = "test_probe.py::test_contract"

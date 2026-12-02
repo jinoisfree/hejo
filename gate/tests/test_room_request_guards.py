@@ -121,7 +121,7 @@ async def test_a_delivery_that_fails_does_not_hold_the_thread_for_the_safety_lim
             async def failing(event):
                 raise RuntimeError("the agent could not take this message")
 
-            monkeypatch.setattr(gate, "handle_message", failing)
+            monkeypatch.setattr(gate._recipient_adapter("alpha"), "handle_message", failing)
             await owner.send_json({"v": 1, "type": "send", "employee": "alpha", "room": room, "thread": thread,
                                    "text": "또 하나", "client_msg_id": str(uuid.uuid4())})
             failed = await receive(owner, lambda frame: frame.get("role") == "owner" and frame.get("text") == "또 하나")
