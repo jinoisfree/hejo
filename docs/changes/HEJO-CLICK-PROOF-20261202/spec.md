@@ -1,6 +1,6 @@
 # HEJO-CLICK-PROOF 명세·설계
 
-- 5판(2026-12-03: 노션 관측 보강 REQ-CP-05 추가, 사용자 '2번 진행') · 4판 상태: 승인(계획 검증 3회차 APPROVED) + 검증 1회차 V-1 반영(AC-07 허가 추가) · 계획 검증 1·2회차 지적 반영( [plan-review.md](plan-review.md)) · 2026-12-02
+- 6판(2026-12-03: 노션 append 고침 REQ-CP-06 추가, 사용자 결정 '붙이기는 세기 생략') · 5판(2026-12-03: 노션 관측 보강 REQ-CP-05 추가, 사용자 '2번 진행') · 4판 상태: 승인(계획 검증 3회차 APPROVED) + 검증 1회차 V-1 반영(AC-07 허가 추가) · 계획 검증 1·2회차 지적 반영( [plan-review.md](plan-review.md)) · 2026-12-02
 - 신고: 사장이 두 스레드를 "해결하자"로 넘겼다. (가) 학습 보고 스레드에서 `승인` 버튼을 눌렀는데 직원이 "학습 승인 실패 — Current owner message index is unavailable"을 두 번 보고했다. (나) 다른 직원의 메일 보고 스레드에서 `승인` 버튼을 누른 뒤 노션 이어 붙이기가 `NOTION_BUDGET_EXCEEDED`로 실패했고, 같은 턴의 `team_work` 시작도 같은 "index unavailable"로 거부됐다.
 - 실제 대상(직원 id·방·스레드·글 id·로그 시각·노션 페이지): 운영 저장소 `docs/changes/HEJO-CLICK-PROOF-20261202/ops-targets.md`. 이 공개 저장소에는 개인값을 적지 않는다.
 - 기준 커밋
@@ -82,6 +82,21 @@
 - AC-17(서버 적용): 서버 실행 원본 `<HOME>/plugin-store/team-kit/lib/hermes_packs/notion/api.py`를 후보로 바꾸고(백업 0700), `hermes-plugin-store --check` 0, 게이트웨이 1회 재시작, 모든 플랫폼 연결, 새 오류 줄 0. 롤백 = 백업 복원 + 재시작.
 - 칸: 공항 시설·기본 선반(team-kit) 한 파일, 쓰기 주체 개발, 새 원본·새 파일·설정 키 없음. 로그는 기존 게이트웨이 로그(새 저장소 아님). 기존 append 진단 파일(`state/notion-append-diagnostics.jsonl`)은 append 쓰기 전용 측정이라 한도 거부(모든 동작에서 남)와 다른 사실이다 → 유지, 겹치지 않음.
 - 위험도: 일반(동작 불변 관측 줄) + 운영 게이트웨이 재시작 1회. 증거: 코드 2, 서버 3.
+
+**REQ-CP-06 노션 append는 페이지 크기와 관계없이 HTTP 한도 안에서 끝난다(사용자 결정 2026-12-03 "붙이기는 세기 생략").**
+근거([확인], verdict 6회차): 12-03 06:57 실제 재시도가 `notion_budget_exceeded reason=http http=100`으로 실패했다. HTTP를 쓴 곳은 `attachment_count`(페이지 전체 블록 트리 훑기)다. 이 함수는 append 한 번에 승인 전 준비·실행 준비(`prepare`, `api.py` 1471~1472행)와 실행 뒤 검증(1921~1931행)에서 불린다. append 승인 문구는 이 값을 쓰지 않는다(1501행, 휴지통 문구만 씀).
+- AC-18(정상): `action == 'append'`(단독·batch 안 모두)일 때 `prepare`와 실행 뒤 검증은 `attachment_count`를 부르지 않는다. 결과 검증 필드는 다음과 같다.
+  - `attachments_before`·`attachments_after` = null(문서화된 "확인 불가" 값)
+  - `attachments_expected_increase` = `image_count(op)`
+  - `attachments_increase_matches` = 새로 붙인 블록(`append_insertion_proof`가 확인한 새 블록, 또는 PATCH 응답의 새 블록) 가운데 `MEDIA_TYPES` 개수가 `image_count(op)`와 같은지. 새 블록을 확인하지 못하면 null.
+  - `attachment_loss` = false. append는 기존 블록을 지우거나 고치지 않는 API라서다. 코드 주석에 이 근거를 적는다.
+  - 경고 문구 조건은 바뀌지 않는다.
+- AC-19(크기 무관): TASK-03 대역과 같은 입력(상위 10블록, 하위 3·2·2)에서 기존 중첩 부모 수를 1·35·200으로 바꿔도 append가 성공한다. 세 경우의 HTTP 수가 같거나, 기존 중첩 부모 수에 따라 늘지 않는다. 35개 경우의 HTTP 수와 경과를 기록한다.
+- AC-20(다른 동작 불변): `update`·`edit`·`trash`는 지금처럼 `attachment_count`를 부르고, 결과·경고·승인 문구가 같다. append의 삽입 증명(`appended_children_proof`)·`seen_last_edited` 확인·`after` 확인·되돌리기 기록은 바뀌지 않는다.
+- AC-21(서버 적용): TASK-05와 같은 방식으로 실행 원본 `notion/api.py`를 교체한다(백업 0700, `hermes-plugin-store --check` 0, 재시작 1회, 연결·새 오류 0). 사용자 결정이 재시작 1회·롤백 1회를 허가한다.
+- AC-22(사장 관측): 사장이 노션 실패 스레드에서 다시 `승인`을 누르면 append가 성공한다. 직원이 노션 반영 완료를 보고하고, 그 시각 `notion_budget_exceeded` 줄이 0이어야 한다.
+- 칸: 공항 시설·기본 선반(team-kit) `notion/api.py` 한 파일. 새 원본·설정 없음. 위험도 일반(append 검증 의미 변경. 기존 첨부 손실은 append로 생길 수 없음). 증거: 코드 2, 서버 3, 사장 4.
+- 함께 정리(선택, 같은 파일): 작업 가드로 거부된 호출에서 남는 `notion_budget_closed_early http=0` 소음. 원인을 확인해 `execution`이 `next_call` 전에 끝난 경우를 일찍 닫힘으로 세지 않게 할 수 있으면 고친다. 확인이 어려우면 그대로 두고 보고한다.
 
 NFR-CP-01: `Journal.message`의 비용은 지금과 같은 차수다(같은 줄 훑기, 사전 합치기만 추가).
 

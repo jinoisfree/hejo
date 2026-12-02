@@ -38,3 +38,16 @@
 | AT-CP-43 | AC-15 | 가짜 페이지 id·본문·도구 호출 id를 넣은 (a)~(e) | 모든 줄이 정규식 `^notion_budget_(exceeded reason=(deadline|http|closed|duplicate|capacity) |closed_early )http=\d+ age_ms=\d+ mark=[0-9a-f]{8}$`에 맞고, 넣은 가짜 값 문자열이 하나도 없음 |
 | AT-CP-44 | AC-16 | 성공 호출, 기존 `test_hna.py`·`test_hna_r1.py`·`test_notion*.py` | 성공은 줄 0. 기존 시험의 기대값 변경 없이 통과(기준 대비 실패 노드 같거나 줄어듦) |
 | AT-CP-45 | AC-17 | 서버 적용 | 실행 원본 sha256 = 후보, `hermes-plugin-store --check` 0, 재시작 뒤 플랫폼 연결, 새 오류 줄 0. 수준 3 |
+
+## 노션 append 고침(REQ-CP-06) — 운영 저장소 team-kit 시험
+
+- 상태: 명세 확정, 코드 미작성(구현 담당이 `hermes/plugin-store/team-kit/tests/test_notion_append_budget.py`로 옮긴다). 가짜 opener·임시 홈만 쓴다. TASK-03 대역(`reproduce.py`)의 입력 모양을 재사용해도 된다.
+
+| 시험 ID | AC | 입력 | 기대값 |
+|---|---|---|---|
+| AT-CP-50 | AC-18·19 | 상위 10블록(하위 3·2·2) append, `after`·`seen_last_edited` 지정, 기존 중첩 부모 1·35·200 | 세 경우 모두 `ok` 성공. `attachment_count` 호출 0. HTTP 수가 중첩 부모 수에 따라 늘지 않음. 기준 커밋(`e01c9c60`)에서 35·200은 `NOTION_BUDGET_EXCEEDED`(원인 재현, `cause.log`) |
+| AT-CP-51 | AC-18 | 이미지 2개를 포함한 append | `attachments_expected_increase=2`, 새 블록의 미디어가 2면 `attachments_increase_matches=true`, 1이면 false. `attachments_before/after=null`, `attachment_loss=false` |
+| AT-CP-52 | AC-18 | batch 안의 append + update | append 쪽은 세기 0, update 쪽은 지금처럼 세기 |
+| AT-CP-53 | AC-20 | 기존 notion·hna 시험 전체 | 기대값 변경 없이 통과. 기준 대비 신규 실패 0. append 첨부 필드를 직접 단정하던 기존 시험이 있으면 멈추고 보고(계획 담당이 허가 여부 결정) |
+| AT-CP-54 | AC-21 | 서버 적용 | 실행 원본 sha256 = 후보, `--check` 0, 연결 12, 새 오류 0. 수준 3 |
+| AT-CP-55 | AC-22 | 사장 재시도 | append 성공 보고, `notion_budget_exceeded` 0. 수준 4 |

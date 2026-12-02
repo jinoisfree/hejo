@@ -1,4 +1,4 @@
-[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 5판(TASK-04·05 노션 진단 줄 추가)
+[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 6판(TASK-06·07 노션 append 고침 추가)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -58,6 +58,17 @@
    - 실패 시: 백업 복원 → `--check` → 재시작.
    - 운영 저장소 `./sync`·main 커밋은 하지 않는다(매일 자동 기록이 실행 원본을 모으므로 푸시 단계에서 계획 담당이 정리한다).
    - 사용자 결정 '2번 진행'(2026-12-03)이 이 재시작 1회·롤백 1회를 허가한다.
+
+   **TASK-06 (노션 append 고침 후보, 운영 저장소)**
+   - worktree = AGENTS.local.md의 'HEJO-CLICK-PROOF TASK-06' 줄(운영 진단 브랜치 커밋 `e01c9c60f3ffdcc73a780068cc9703c75caa9d2c`에서 새 브랜치, 구현 담당이 생성). 기준을 `e01c9c60`으로 두는 이유: 운영 main(`5a7aa76f`)은 아직 진단 줄을 모으지 않았고, 서버 실행 원본은 `e01c9c60`과 같다(2026-12-03 확인). 증거 = 그 worktree의 `.build/notion-append/`.
+   - spec REQ-CP-06(AC-18~20)대로 `hermes/plugin-store/team-kit/lib/hermes_packs/notion/api.py`만 고친다. 선택 정리(`closed_early` 소음)는 spec의 조건을 따른다.
+   - 수락 시험 AT-CP-50~53을 `team-kit/tests/test_notion_append_budget.py`로 작성한다(기대값 변경 금지). 기준에서 AT-CP-50의 35·200 경우가 실패함을 먼저 `cause.log`에 기록한다.
+   - notion·hna 관련 시험 전부를 기준·후보로 비교한다(TASK-04의 `notion-suite.sh` 방식). AT-CP-53의 멈춤 조건을 지킨다. `./airport-check`도 돌린다(`--rebaseline` 금지).
+   - 고친 파일과 새 시험만 그 worktree 브랜치에 `git commit --only`.
+
+   **TASK-07 (서버 적용, 계획 담당이 TASK-06을 검증한 뒤에만)**
+   - TASK-05와 같은 절차다. 사전 대조 기준은 실행 원본 sha256 = `e01c9c60`의 같은 파일이다. 백업은 `notion-append-<짧은 해시>`, 이어서 교체 → `--check` → 재시작 1회 → AT-CP-54. 실패하면 백업을 복원한다.
+   - 운영 `./sync`·main 커밋·푸시는 하지 않는다.
 
    **병렬 갈래: 없음(갈래 3개 미만: TASK-02는 TASK-01에 선행 의존, 독립 갈래는 TASK-01·03 두 개)**
 
