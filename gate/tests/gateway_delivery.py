@@ -490,9 +490,9 @@ async def exercise_busy_stop(runner, primary, forwarder, held, entered):
                           "primary_replied": True, "secondary_typing_cleared": True}}
 
 
-async def child(sandbox, mode):
+async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
     isolate(sandbox)
-    secondary = setup(Path(os.environ["HERMES_HOME"]), mode)
+    secondary = fixture_setup(Path(os.environ["HERMES_HOME"]), mode)
     from gateway import run
     from gateway.config import Platform
 
@@ -531,6 +531,10 @@ async def child(sandbox, mode):
                 if ready.is_set() and runner and runner._running and runner._profile_adapters.get("beta"):
                     break
                 await asyncio.sleep(0.05)
+        if scenario is not None:
+            results = await scenario(runner, secondary)
+            print("ACCEPTANCE_RESULT " + json.dumps(results, ensure_ascii=False), flush=True)
+            return
         if mode == "allowed":
             results = await exercise(runner, secondary, sockets)
             results["duplicate_checks"] = checks

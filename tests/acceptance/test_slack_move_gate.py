@@ -529,15 +529,13 @@ import asyncio, os, runpy, sys
 from pathlib import Path
 from gate.tests import gateway_delivery as harness
 scenario = runpy.run_path(sys.argv[1])
-harness.exercise = scenario['exercise_room_scheduling']
-original_setup = harness.setup
-def setup(root):
-    secondary = original_setup(root)
+def setup(root, mode):
+    secondary = harness.setup(root, mode)
     from hermes_cli.profiles import create_profile
     create_profile('alpha', no_alias=True, no_skills=True)
     return secondary
-harness.setup = setup
-asyncio.run(harness.child(Path(os.environ['HEJO_GATE_TEST_SANDBOX'])))
+asyncio.run(harness.child(Path(os.environ['HEJO_GATE_TEST_SANDBOX']), 'allowed',
+                          scenario=scenario['exercise_room_scheduling'], fixture_setup=setup))
 '''
         process = await asyncio.create_subprocess_exec(sys.executable, '-c', program, str(Path(__file__).resolve()),
             cwd=sandbox, env=env, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
