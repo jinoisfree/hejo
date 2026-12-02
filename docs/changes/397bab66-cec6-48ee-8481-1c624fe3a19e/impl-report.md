@@ -1153,3 +1153,45 @@ appcast는 `publish` 단계에서 만들어진다. 로그는 `<W1 작업본>/.bu
 8. 턴 보기(`room_catalog`)는 구현하지 않았다.
 
 - **푸시대상(승인은 화면에서)**: `{repository: <W4 작업본>(공개 후보 ref `refs/heads/public`), remote: github, branch: main, commit: 3546d2c793a6d51b4a495eacf5e406d88342e979}`. 이 커밋은 아직 원격에 없다(읽기 명령으로 확인). 서버 줄 후보 S4는 로컬 전용이며 푸시 대상이 아니다.
+
+## W5 · 서버 문 S4 + 운영 키트 e8bb5780 실제 설치
+
+작성: 구현 담당 · 2026-12-02(KST 22:44 전후) · 승인: `handoff-w5.md`(계획 담당이 사용자 전권 위임으로 승인). 범위 안에서만 실행했다: 서비스 `ai.hermes.gateway` 한 개, 문 `97646a8…` → S4 `a307916eaad3dc7799ed4f9859dfe94de57713c4`, 키트 `d0a2e9c7…` → `e8bb5780…`(키트 SHA `7c91f4ff…`, 6→6 일반 갱신). 푸시·`publish`·운영 저장소 쓰기·비밀 파일 열람·실제 Slack·고객 메시지·실제 방 고정 쓰기는 없었다. 경로는 자리표시자(`<HOME>`·`<공용 릴리스 폴더>`·`<W5 산출물>`=S4 작업본의 `.build/w5/ops/`)만 쓴다.
+
+### W5.1 결과: 적용 성공, 복원 사용 안 함
+
+| 항목 | 값 |
+|---|---|
+| 새 공용 릴리스 | `<공용 릴리스 폴더>/a307916eaad3-room-w5/hejo`(모드 `0755`), `RELEASE` = S4 |
+| 릴리스 목록 | 77항목, 목록 SHA-256 `d23cb2d4fe459f52296bb6e19c5b8a4b375656acf742cf027e78382eefcfa58b` = W4 후보 목록 = 운영 결합 검증의 `s4-release-list.tsv`와 같음 |
+| 설치·검사 | 공식 `hejo-release`·`hejo-install --home <HOME>` 종료 0, `--check` 종료 0(스크립트 안 2회, 설치 뒤 독립 실행 1회) |
+| 문 링크 6개 | 루트와 프로필 5개 모두 새 릴리스 `gate`를 가리킴. 영수증 `installed` `0600`, 새 영수증 SHA-256 `48b7a087aaab3c133cc25fbfa33396f7c1d51559dfddc4bdc40e7b4377b750ba`(이전 `d8c038c1…`) |
+| 키트 | 지문 `d0a2e9c7…` → `7c91f4ff02fe0f9a51cc435222db598170a2533c874816e023efb487c845d798`, 6경로 모두 번들 선언과 일치, `bin/hermes-room-request` 모드 `0755`. 배포기 `bin/hermes-team-kit-deploy` SHA-256 `34a4e323…`(고정 후보와 다른 유일한 파일이며 운영 결합 검증이 이미 기록) |
+| 별도 카탈로그 CLI | `<HOME>/bin/hermes-room-catalog` 새로 설치, 모드 `0755`, SHA-256 `41cac7ff144da0002cfe997ca24b21d35c5aa2595b2c6c7e0ae8bebf71fdb3a7`(설치 전에는 없었음) |
+| 사장 칸·설정 | 사장 칸·기록장·기기·짝짓기 파일은 열지 않고 크기·수정 시각·모드만 대조해 불변. 설치 관여 `config.yaml`들 불변, 루트 `config.yaml` 수정 시각·크기 `1795745558 31294` 전후 동일 |
+| 서비스 | `bootout`(`active_agents 0` 확인 직후) → 이전 프로세스 종료 확인 → 원래 plist로 `bootstrap`. **서비스 PID 82374 → 63389**, **런타임 PID 82472 → 63601**, 프로필 6개 모두 hejo `connected`, `active_agents 0` |
+| 공용 릴리스 폴더 | 16 → 17개, 이전 릴리스(`97646a8108f9-room-w2`, `9047ebce7944-room-s2` 등) 보존 |
+
+### W5.2 순서와 안전장치
+
+1. **사전 대조**(읽기 전용 관측기 `observe_w5.py`, 설치 직전 스크립트가 다시 대조): 문 링크 6개 = `97646a8108f9-room-w2`, 현재 릴리스 인벤토리 SHA-256 = W2b가 설치한 `8c6e8f90…`, 영수증 `d8c038c1…`, 키트 `d0a2e9c7…`·6경로 지문·모드, 카탈로그 CLI 부재, 서비스 `running`·런타임 신선·`active_agents 0`·`active_work` 없음. 새 키트 번들은 운영 커밋 `e8bb5780c38f8ca9f5e5bdc1688b2de4335b5b38`에서 `git archive`로 직접 만들었고(커밋 ID 확인) 운영 결합 검증의 `team-bundle`과 `diff -r` 차이 0, 키트 SHA `7c91f4ff…`, S4 검증기 판정 `_transition` = `general`. 로컬에서 공식 `hejo-release`로 만든 후보 목록이 77항목 `d23cb2d4…`와 같음을 먼저 확인했다.
+2. **리허설**: 실제 서버 전에 격리 홈(키트 `ec449e95` + 문 97646a8)에서 같은 순서를 돌렸다 — S4 설치 → `--bundle-transition`(general) → 설치된 배포기로 일반 갱신 → 카탈로그 CLI 복사 → `--check` → 백업 키트를 같은 배포기로 되돌리고 카탈로그 CLI 제거 → 97646a8 재설치. 전부 종료 0이고 복원 뒤 전체 홈이 갱신 전과 차이 0(`W5_REHEARSAL_OK`, 실제 서버 관측값 전후 동일). 복원 절차를 쓰지 않았어도 쓸 수 있음을 확인한 것이다.
+3. **적용**(`apply_w5.py`, W2b 스크립트의 파생본: 키트 단계 추가, 실패 시 키트 복원 분기 추가, 사장 칸은 열지 않고 stat만): 사전 점검만 하는 드라이런 통과 → 실제 실행: `bootout` → 정지 확인 → 백업 → 공식 포장 → 인벤토리 대조 → 문 설치 → `--check` → 키트 `--bundle-transition`(general) → 설치된 배포기로 일반 갱신(`hermes-team-kit-deploy apply --root <HOME> --bundle <번들>`) → 카탈로그 CLI 복사·지문 대조 → `--check` → 링크·영수증·설정·키트·사장 칸 단언 → `bootstrap`·귀속 확인. 각 단계 종료 0.
+4. **백업** `<사용자 폴더>/Library/Application Support/hejo-backups/room-w5-a307916eaad3`(모드 `0700`, 내용 `0600`): 현재 키트 폴더 전체와 동반물 6(`kit/`, 권한·링크 보존, 설치 전 지문 `d0a2e9c7…`로 검증), 문 링크 원래 대상, 영수증, 설치 관여 설정, 복원 매니페스트. 내용은 출력하지 않았다.
+
+### W5.3 실물 확인(읽기만)
+
+1. **인증된 사장 보기 GET 200: [미실행].** 기기 토큰은 `devices.json`에 해시로만 저장돼 있고 평문은 앱의 키체인에만 있다. 이 접속을 하려면 새 기기를 만들어 사장 기기 파일에 쓰거나(사장 데이터 변경), 앱 화면을 자동 조작해야 한다. 둘 다 이번 승인 범위(읽기 GET, 사장 데이터 불변, 비밀 파일 열람 금지) 밖이라 하지 않았다. 사장이 앱 0.2.15 이상으로 메뉴 막대 설정 "작업실"의 "방 선반"을 열어 확인하면 같은 GET이 실행된다(새 문은 `pinned`를 보내고 구판 앱은 무시한다).
+2. **대체 증거**(읽기 전용):
+   - 새 문이 서비스 중임을 인증 없는 요청으로 확인했다: `GET …/shelf/{employee}`·`PUT …/pins`·`DELETE …/pins` 모두 `401`(경로 있음, 인증 강제), 없는 경로는 `404`. 임의 값 요청이라 사장 데이터에는 닿지 않는다.
+   - 설치된 새 문 코드로 실제 `<HOME>`·실제 키트의 읽기 명령(`status`)을 돌려 연결 문서를 만들면 `dark-jarvis`의 `team:google-personal` 행이 `disconnect_mode = forget_account`를 계속 투영한다.
+   - 카탈로그 CLI는 게이트웨이 부모의 커널 신원을 요구하므로 문 밖에서 부르는 직접 호출은 의도적으로 하지 않았다(운영 결합 검증의 정의와 같다).
+   - 격리 환경의 같은 조합(S4 + e8bb5780 키트 + 카탈로그 CLI)은 운영 결합 검증이 인증 GET 200·빈 결과·403·503·고정을 이미 확인했다(`05a-s4/joint.log`). 이번 설치는 그 조합과 같은 지문들(릴리스 목록 `d23cb2d4…`, 키트 `7c91f4ff…`, 카탈로그 CLI `41cac7ff…`)이다.
+3. **고정 PUT·DELETE**: 실제 방에서 하지 않았다(지시대로).
+4. **게이트웨이 로그**: 재시작(22:44:29) 뒤 `gateway.log`·`gateway.error.log` 오류·Traceback 0줄. 프로필 6개 `hejo connected`, 디스코드 연결 유지. 로그 본문은 열람하지 않고 줄 수와 식별자 없는 구절만 확인했다.
+
+### W5.4 산출물
+
+- 스크립트·로그: `<W5 산출물>`(`observe_w5.py`, `apply_w5.py`, `observations.json`, `apply.log`·`apply.exit`(종료 0), `apply-logs/`(단계 로그·단계 JSON), 두 릴리스 인벤토리, `real-after.txt`, `new-receipt.sha256`, 리허설 `rehearsal.log`·`w5_rehearsal.py`), 번들 `bundle-src/`. **`w5-evidence.sha256`**(25개): SHA-256 `c2c9ef413d35fa82562c79468958b2e19f899aaec1ec036140456f054feeca59`.
+- 복원점: 백업 `room-w5-a307916eaad3`(위치 위). 복원 방법: 서비스 `bootout` → 현재(새) 설치된 배포기로 백업의 키트를 일반 갱신(`hermes-team-kit-deploy apply --root <HOME> --bundle <백업>/kit`) → `<HOME>/bin/hermes-room-catalog` 삭제 → `d0a2e9c7…` 확인 → `<공용 릴리스 폴더>/97646a8108f9-room-w2/hejo/install/hejo-install --home <HOME>`·`--check` → `bootstrap`. 이 순서를 격리 홈에서 리허설로 확인했다.
+- `/tmp/hjs0.*` 임시 폴더 0개, S4 작업본 변경 0건. 기존 브랜치·다른 세션 증거 변경 없음.
