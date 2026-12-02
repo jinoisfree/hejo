@@ -24,6 +24,11 @@ gateway:
     hejo: {enabled: false, extra: {port: 1}} # Keep door comment
 other: unchanged
 """
+LEGACY_FORWARDER = {"enabled": True, "extra": {"role": "forwarder"}}
+FORWARDER = {"enabled": True, "extra": {"role": "forwarder", "allowed_users": ["owner"]}}
+ORIGINAL_FORWARDER = ORIGINAL.replace("{enabled: false, extra: {port: 1}}",
+                                      "{enabled: true, extra: {role: forwarder}}")
+
 
 
 @pytest.fixture
@@ -75,7 +80,7 @@ def managed(home):
 def seed_existing(home):
     for profile in PROFILES:
         root = home / profile
-        (root / "config.yaml").write_text(ORIGINAL)
+        (root / "config.yaml").write_text(ORIGINAL_FORWARDER if profile else ORIGINAL)
         (root / "plugins").mkdir(exist_ok=True)
         (root / "plugins/hejo").symlink_to("../previous-gate")
 
@@ -91,7 +96,7 @@ def test_at_hf_27_install_twice_and_check(install_airport):
         assert config["plugins"]["enabled"] == ["hejo"]
         block = config["gateway"]["platforms"]["hejo"]
         if profile:
-            assert block == {"enabled": True, "extra": {"role": "forwarder"}}
+            assert block == FORWARDER
         else:
             # Port and Tailscale address depend on the machine: first free port, loopback first.
             extra = dict(block["extra"])
@@ -118,7 +123,7 @@ def test_at_hf_28_uninstall_restores_both_profiles_including_comments(install_ai
     assert cli(home, "--uninstall").returncode == 0
     for profile in PROFILES:
         root = home / profile
-        assert (root / "config.yaml").read_text() == ORIGINAL
+        assert (root / "config.yaml").read_text() == (ORIGINAL_FORWARDER if profile else ORIGINAL)
         assert os.readlink(root / "plugins/hejo") == "../previous-gate"
     assert (home / "hejo/devices.json").is_file()
     assert (shared / "kept.txt").read_text() == "retained data"
@@ -142,7 +147,7 @@ def test_at_hf_38_owner_port_change_is_preserved_and_force_is_explicit(install_a
     assert document["gateway"]["platforms"]["hejo"]["extra"]["port"] == 47999
     assert document["plugins"]["enabled"] == ["x", "y"]
     assert os.readlink(home / "plugins/hejo") == "../previous-gate"
-    assert (home / "profiles/beta/config.yaml").read_text() == ORIGINAL
+    assert (home / "profiles/beta/config.yaml").read_text() == ORIGINAL_FORWARDER
     assert receipt(home)["status"] == "uninstalled"
     assert cli(home, "--uninstall", "--force").returncode == 0
     assert yaml.load(config_path.read_text())["gateway"]["platforms"]["hejo"] == {
@@ -876,3 +881,53 @@ def test_at85_cleanup_upgrade_rollback_and_owner_change(install_airport,installe
     assert cli(home,'--check').returncode==0
     assert cli(home,'--uninstall').returncode==0
     assert yaml.load(path.read_text())['display']['platforms']['hejo']['cleanup_progress'] is False
+
+
+@pytest.mark.parametrize("starting", ["empty", "legacy", "owner-edited"])
+def test_forwarder_block_respects_preexisting_config_and_uninstalls(install_airport, starting):
+    path = install_airport / "profiles/beta/config.yaml"
+    yaml = YAML()
+    old = deepcopy(LEGACY_FORWARDER)
+    if starting == "owner-edited":
+        old["extra"]["allowed_users"] = ["someone-else"]
+    if starting != "empty":
+        with path.open("w") as stream:
+            yaml.dump({"gateway": {"platforms": {"hejo": old}}}, stream)
+    original = path.read_text()
+
+    result = cli(install_airport)
+    if starting == "owner-edited":
+        assert result.returncode != 0 and "conflict profiles/beta/config.yaml" in result.stdout
+        assert path.read_text() == original
+        return
+
+    assert result.returncode == 0, result.stdout
+    assert yaml.load(path.read_text())["gateway"]["platforms"]["hejo"] == FORWARDER
+    target = next(target for target in receipt(install_airport)["targets"]
+                  if target["path"] == "profiles/beta/config.yaml#gateway.platforms.hejo")
+    assert target["before"] == (LEGACY_FORWARDER if starting == "legacy" else None)
+    assert cli(install_airport, "--uninstall").returncode == 0
+    assert yaml.load(path.read_text()) == yaml.load(original)
+
+
+def test_forwarder_upgrade_keeps_original_uninstall_snapshot(install_airport):
+    path = install_airport / "profiles/beta/config.yaml"
+    receipt_path = install_airport / "hejo/install-receipt.json"
+    yaml = YAML()
+    assert cli(install_airport).returncode == 0
+    document = yaml.load(path.read_text())
+    document["gateway"]["platforms"]["hejo"] = deepcopy(LEGACY_FORWARDER)
+    with path.open("w") as stream:
+        yaml.dump(document, stream)
+    data = receipt(install_airport)
+    target_path = "profiles/beta/config.yaml#gateway.platforms.hejo"
+    target = next(target for target in data["targets"] if target["path"] == target_path)
+    target["after"] = LEGACY_FORWARDER
+    receipt_path.write_text(json.dumps(data))
+
+    assert cli(install_airport).returncode == 0
+    assert yaml.load(path.read_text())["gateway"]["platforms"]["hejo"] == FORWARDER
+    target = next(target for target in receipt(install_airport)["targets"] if target["path"] == target_path)
+    assert target["before_forwarder_upgrade"] == LEGACY_FORWARDER and target["before"] is None
+    assert cli(install_airport, "--uninstall").returncode == 0
+    assert yaml.load(path.read_text()) == {}

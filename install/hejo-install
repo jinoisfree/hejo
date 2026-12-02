@@ -87,7 +87,8 @@ def primary_block(port=None):
     if address:
         block["extra"]["listen"].append(address)
     return block
-FORWARDER = {"enabled": True, "extra": {"role": "forwarder"}}
+LEGACY_FORWARDER = {"enabled": True, "extra": {"role": "forwarder"}}
+FORWARDER = {"enabled": True, "extra": {"role": "forwarder", "allowed_users": ["owner"]}}
 HOME_KEYS = ("platforms", "hejo", "home_channel")
 CLEANUP_KEYS = ("display", "platforms", "hejo", "cleanup_progress")
 OWNED_KEYS = (HOME_KEYS, CLEANUP_KEYS)
@@ -435,6 +436,9 @@ def plan(home, port=None):
                 if present and not isinstance(parent, dict):
                     raise ValueError("config parent must be a mapping")
             present, before = lookup(document, keys)
+            if profile_home != home and keys == CONFIG_KEYS[1] and present and before not in (LEGACY_FORWARDER, FORWARDER):
+                print(f"conflict {file}#{'.'.join(keys)}")
+                raise ValueError("owner forwarder configuration")
             receipt["targets"].append({"kind": "config", "path": file + "#" + ".".join(keys),
                 "file": file, "keys": list(keys), "existed": present,
                 "before": before, "after": after, "state": "pending"})
@@ -459,6 +463,17 @@ def replace_link(path, target):
         temporary.unlink(missing_ok=True)
 
 
+def is_forwarder_target(target):
+    return (target["kind"] == "config" and target["file"] != "config.yaml"
+            and target["keys"] == list(CONFIG_KEYS[1])
+            and target["after"] in (LEGACY_FORWARDER, FORWARDER))
+
+
+def matches_config(target, present, value):
+    return present and (value == target["after"]
+                        or (is_forwarder_target(target) and value in (LEGACY_FORWARDER, FORWARDER)))
+
+
 def matches(home, target):
     path = safe_path(home, target.get("file", target["path"]), link=target["kind"] == "link")
     if target["kind"] == "link":
@@ -467,7 +482,7 @@ def matches(home, target):
         return path.is_file() and stat.S_IMODE(path.stat().st_mode) == 0o600
     _, text, _ = read_config(path)
     present, value = lookup(yaml_load(text), target["keys"])
-    return present and value == target["after"]
+    return matches_config(target, present, value)
 
 
 def apply(home, receipt, target):
@@ -499,7 +514,7 @@ def restore_config(home, receipt, targets, force):
     selected, conflicts = [], []
     for target in targets:
         present, value = lookup(document, target["keys"])
-        if force or (present and value == target["after"]):
+        if force or matches_config(target, present, value):
             selected.append(target)
         else:
             conflicts.append(target["path"])
@@ -584,6 +599,31 @@ def remove_home_channels(home, receipt, targets):
             failed.append(target["path"])
             print(f"restore_failed {target['path']} {type(exc).__name__}")
     return failed
+
+
+def upgrade_forwarder_blocks(home, receipt):
+    for target in receipt["targets"]:
+        if target["state"] != "applied" or not is_forwarder_target(target):
+            continue
+        path = safe_path(home, target["file"])
+        _, text, mode = read_config(path)
+        document = yaml_load(text)
+        present, value = lookup(document, target["keys"])
+        if not matches_config(target, present, value):
+            print(f"conflict {target['path']}")
+            return 2
+        if value == LEGACY_FORWARDER:
+            # Keep the install-time snapshot for uninstall. A retry accepts either generated value
+            # if the atomic config write or receipt write was interrupted.
+            target["before_forwarder_upgrade"] = LEGACY_FORWARDER
+            target["after"] = FORWARDER
+            save_receipt(home, receipt)
+            assign(document, target["keys"], FORWARDER)
+            write_config(path, document, mode)
+        elif target["after"] != FORWARDER:
+            target["after"] = FORWARDER
+            save_receipt(home, receipt)
+    return 0
 
 
 def upgrade_home_channels(home, receipt):
@@ -715,7 +755,7 @@ def remove_unreceipted_platform(home):
                 valid = valid and (len(addresses) == 1 or ipaddress.ip_address(addresses[1]) in ipaddress.ip_network("100.64.0.0/10"))
             except (ValueError, TypeError): valid = False
             if valid: expected["extra"].update(port=port, listen=addresses)
-        if block != expected:
+        if block != expected and not (path.parent != home and block == LEGACY_FORWARDER):
             conflicts.append(path.relative_to(home).as_posix())
             continue
         restore_key(document, {}, CONFIG_KEYS[1])
@@ -905,6 +945,9 @@ def run_locked(home, *, check=False, uninstall=False, uninstall_home_channel=Fal
         print("Gateway was not restarted; review changes before restarting it.")
         return 2 if conflicts else 0
     if receipt and receipt["status"] == "installed":
+        result = upgrade_forwarder_blocks(home, receipt)
+        if result:
+            return result
         update_code_links(home, receipt, compatibility)
         result = upgrade_home_channels(home, receipt)
         if result == 0 and not admin_support.prepare(home, receipt, save_receipt): return 1

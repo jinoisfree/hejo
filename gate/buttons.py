@@ -1,6 +1,7 @@
 """Native Hermes prompt construction and public resolver dispatch."""
 import re
 from agent.i18n import t
+from .hermes_modules import load
 from .reply_rules import styled
 
 
@@ -27,14 +28,13 @@ def native_metadata(kind, session_key, choices, **fields):
 async def resolve(button):
     kind = button["kind"]
     if kind == "approval":
-        from tools.approval import resolve_gateway_approval
-        return bool(resolve_gateway_approval(button["session_key"], button["response"]))
+        return bool(load("approval").resolve_gateway_approval(button["session_key"], button["response"]))
     if kind == "clarify":
-        from tools.clarify_gateway import resolve_gateway_clarify, mark_awaiting_text
+        clarify = load("clarify_gateway")
         if button.get("other"):
-            return bool(mark_awaiting_text(button["clarify_id"]))
-        return resolve_gateway_clarify(button["clarify_id"], button["response"])
+            return bool(clarify.mark_awaiting_text(button["clarify_id"]))
+        return clarify.resolve_gateway_clarify(button["clarify_id"], button["response"])
     if kind == "slash":
-        from tools.slash_confirm import resolve as resolve_slash
-        return await resolve_slash(button["session_key"], button["confirm_id"], button["response"]) is not None
+        slash = load("slash_confirm")
+        return await slash.resolve(button["session_key"], button["confirm_id"], button["response"]) is not None
     return False

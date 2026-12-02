@@ -198,13 +198,18 @@ def comparison(files, baseline, candidate):
     for file in files:
         base_run, candidate_run = baseline[file], candidate[file]
         expected = {node for node in PROMISE_NODES if node.startswith(file + "::")}
-        for node in sorted(expected | base_run["nodes"].keys() | candidate_run["nodes"].keys() or {file}):
+        if file in PROMISE_FILES:
+            expected.update(base_run["nodes"])
+            if not expected and not candidate_run["nodes"]:
+                expected.add(file)
+        discovered = base_run["nodes"].keys() | candidate_run["nodes"].keys()
+        for node in sorted(expected | discovered or {file}):
             outcomes = [
                 run["nodes"].get(node, TIMEOUT if run["exit_code"] is None else UNOBSERVED)
                 for run in (base_run, candidate_run)
             ]
             base, new = outcomes
-            promise = file in PROMISE_FILES or node in PROMISE_NODES
+            promise = node in expected or file in PROMISE_FILES
             rows.append({
                 "test": node, "baseline": base, "candidate": new,
                 "classification": classify(base, new),

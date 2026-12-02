@@ -20,6 +20,7 @@ from .hub import HubLink
 from .journal import Journal, HejoJournalError
 from . import owner, roster, reply_rules
 from . import buttons as native_buttons
+from .hermes_modules import load as load_hermes_module
 from .files import FileStore, UnknownFile, RETENTION_SECONDS
 from .server import FrameError, GateServer, LIMITS
 from .context import conversation_lines, with_context, split_text
@@ -32,9 +33,8 @@ from . import room_request_proposal as room_proposals
 
 log = logging.getLogger(__name__)
 _primary = None
-# The primary is the transport for routed profiles too. Background delivery and
-# its scheduled callbacks inherit the admitted event's scope, not the listener's
-# default profile. No process-global current employee or second message store.
+_forwarders = {}
+# Profile turns inherit the admitted event scope while using the primary transport.
 _delivery_scope = ContextVar("hejo_delivery_scope", default=None)
 _reply_task = ContextVar("hejo_reply_task", default=None)
 _project_delivery = ContextVar("hejo_project_delivery", default=None)
@@ -54,6 +54,11 @@ class RoomDeleted(ValueError):
 class RoomReadOnly(ValueError):
     def __init__(self):
         super().__init__("room_read_only")
+
+
+class ProfileUnserved(ValueError):
+    def __init__(self):
+        super().__init__("hejo_profile_unserved")
 
 
 class HejoAdapter(RoomCommands, BasePlatformAdapter):
@@ -104,18 +109,26 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     def forwarder(self):
         return getattr(self, "_owner_profile", None) not in {None, "default"}
 
-    def register_post_delivery_callback(self, session_key, callback, *, generation=None):
-        # Ingress and final delivery belong to the primary even for a multiplexed turn.
-        if self.forwarder:
-            if _primary is not None:
-                _primary.register_post_delivery_callback(session_key, callback, generation=generation)
-            return
-        return super().register_post_delivery_callback(session_key, callback, generation=generation)
+    def _recipient_adapter(self, profile):
+        adapter = _primary if profile == "default" else _forwarders.get(profile)
+        return adapter if adapter is not None and adapter.is_connected else None
 
-    def pop_post_delivery_callback(self, session_key, *, generation=None):
-        if self.forwarder:
-            return _primary.pop_post_delivery_callback(session_key, generation=generation) if _primary is not None else None
-        return super().pop_post_delivery_callback(session_key, generation=generation)
+    def _owner_source(self, profile, *args, **kwargs):
+        adapter = self._recipient_adapter(profile)
+        if adapter is None:
+            log.warning("hejo_profile_unserved")
+            raise ProfileUnserved()
+        source = adapter.build_source(*args, **kwargs)
+        source.profile = profile
+        return adapter, source
+
+    async def _dispatch_owner_event(self, adapter, event, *, require_idle=False):
+        if self._recipient_adapter(event.source.profile) is not adapter:
+            log.warning("hejo_profile_unserved")
+            raise ProfileUnserved()
+        if require_idle and adapter._event_session_key(event) in adapter._active_sessions:
+            raise ValueError("recipient_busy")
+        await adapter.handle_message(event)
 
     async def _forward(self, method, *args, metadata=None, chat_id=None, **kwargs):
         target = _primary
@@ -150,6 +163,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         global _primary
         if self.forwarder:
             self._mark_connected()
+            _forwarders[self._owner_profile] = self
             return True
         self.journal = Journal(get_hermes_home())
         try:
@@ -211,6 +225,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if _primary is self:
             _primary = None
         if self.forwarder:
+            if _forwarders.get(self._owner_profile) is self:
+                del _forwarders[self._owner_profile]
             self._mark_disconnected()
             return
         if self._room_request_recovery is not None:
@@ -600,8 +616,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     async def delete_message(self, chat_id, message_id):
         owner = getattr(self, "_owner_profile", None) or "default"
-        scope = _delivery_scope.get() if not self.forwarder else None
+        scope = _delivery_scope.get()
         if scope is not None:
+            if self.forwarder and scope[0] != owner:
+                return False
             # Local deletion supplies the address and thread without an origin message.
             owner, scoped_chat, scoped_thread = scope[:3]
             if chat_id != scoped_chat:
@@ -833,18 +851,15 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         row = self.journal.message(msg)
         if not original or not row or row["files"] or original.get("answer_to"):
             raise ValueError("original_unavailable")
-        transport = self.build_source(chat, user_id="owner", thread_id=thread, message_id=msg,
-                                      scope_id=self.project_scope())
-        transport.profile = target
-        if self._source_session_key(transport) in self._active_sessions:
-            raise ValueError("recipient_busy")
+        adapter, transport = self._owner_source(target, chat, user_id="owner", thread_id=thread,
+                                               message_id=msg, scope_id=self.project_scope())
         event = MessageEvent(text=original["text"], source=transport, user_id="owner", message_id=msg,
             allow_gateway_control=False, raw_message={"text": original["text"]},
             metadata={"project_continuation": True, "project_delivery": delivery_id})
         token = _project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
         scope = _delivery_scope.set((target, chat, thread, msg))
         try:
-            await self.handle_message(event)
+            await self._dispatch_owner_event(adapter, event, require_idle=True)
         finally:
             _delivery_scope.reset(scope)
             _project_delivery.reset(token)
@@ -1201,18 +1216,23 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             or self.journal.deleted(request.room_id, request.thread_id)
         ):
             return False
-        source = self.build_source(chat_id="room:" + request.room_id, chat_type="dm", user_id="owner",
-                                   thread_id=request.thread_id, message_id=start_id)
-        source.profile = request.employee_id
+        try:
+            adapter, source = self._owner_source(request.employee_id, chat_id="room:" + request.room_id,
+                                                 chat_type="dm", user_id="owner",
+                                                 thread_id=request.thread_id, message_id=start_id)
+        except ProfileUnserved:
+            return False
         description = (room.get("description") or "")
         shelf = await self.room_shelf_context(request.room_id, request.thread_id, request.employee_id)
         token = _delivery_scope.set((request.employee_id, source.chat_id, request.thread_id, start_id))
         try:
-            await self.handle_message(MessageEvent(
+            await self._dispatch_owner_event(adapter, MessageEvent(
                 text=note, source=source, user_id="owner", message_id=start_id,
                 channel_context="\n\n".join(part for part in (
                     f"[방 역할]\n{description}" if description.strip() else None, shelf) if part) or None,
                 raw_message={"hejo_start_delivery": basis}))
+        except ProfileUnserved:
+            return False
         finally:
             _delivery_scope.reset(token)
         return True
@@ -1304,10 +1324,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 return
             if room and target not in self.journal.rooms.get(room_id, {}).get('members', ()):
                 return
-            source = self.build_source(chat_id="room:"+room_id if room else employee, chat_type="dm",
-                                       user_id="owner", thread_id=thread, message_id=msg_id,
-                                       scope_id=self.project_scope(), **source_name)
-            source.profile = target
+            try:
+                adapter, source = self._owner_source(
+                    target, chat_id="room:"+room_id if room else employee, chat_type="dm", user_id="owner",
+                    thread_id=thread, message_id=msg_id, scope_id=self.project_scope(), **source_name)
+            except ProfileUnserved:
+                return False
             text = with_context(contexts.get(target, ""), frame["text"], "방 대화 — 받기 전 글") if room else frame["text"]
             text = with_context(branch, text, "이전 스레드 대화")
             restored = None
@@ -1318,8 +1340,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     restored = f"[{heading}]\n{context}"
                 text = frame["text"]
             if history:
-                store = getattr(self, "_session_store", None)
-                entry = store.lookup_by_session_key(self._source_session_key(source)) if store else None
+                store = getattr(adapter, "_session_store", None)
+                entry = store.lookup_by_session_key(adapter._source_session_key(source)) if store else None
                 if entry is None or entry.suspended:
                     names = {item["id"]:item["name"] for item in self.employees()}
                     context = conversation_lines(history, names, owner=name or "나", limit=50, characters=16000, line_characters=2000)
@@ -1336,12 +1358,16 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 primary.room_requests.turn_started((target, room_id, thread), msg_id)
             token = _delivery_scope.set((target, source.chat_id, thread, msg_id))
             try:
-                await self.handle_message(MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
+                await self._dispatch_owner_event(adapter, MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
                     channel_context=channel_context,
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))
                 if room_id and event_id is None and self.room_requests.service is not None:
                     self.room_requests.observe_delivery(RoomRequest(msg_id, room_id, thread, target))
+            except ProfileUnserved:
+                if room_id and primary is not None:
+                    primary.room_requests.turn_ended((target, room_id, thread), msg_id)
+                return False
             except BaseException:
                 # A delivery that failed has no turn whose end hook will ever run: end it here so it never holds
                 # a start for the whole safety limit. A normal return leaves the end to the end-of-turn hook.
@@ -1350,7 +1376,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 raise
             finally:
                 _delivery_scope.reset(token)
-        await asyncio.gather(*(deliver(target) for target in targets))
+        results = await asyncio.gather(*(deliver(target) for target in targets))
+        if False in results:
+            await self.server.error("hejo_profile_unserved", frame.get("id"), conn)
+            return False
         return True
 
     async def send_typing(self, chat_id, metadata=None):
@@ -1470,16 +1499,16 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if self.forwarder:
             return await self._forward("send_image", image_url, chat_id=chat_id, caption=caption,
                                        reply_to=reply_to, metadata=metadata)
-        from tools.url_safety import create_ssrf_safe_async_client, is_safe_url, redirect_target_from_response
+        safety = load_hermes_module("url_safety")
         import httpx
         async def guard(response):
-            target = redirect_target_from_response(response)
-            if target and not is_safe_url(target):
+            target = safety.redirect_target_from_response(response)
+            if target and not safety.is_safe_url(target):
                 raise ValueError("unsafe_image")
         try:
-            if not is_safe_url(image_url):
+            if not safety.is_safe_url(image_url):
                 raise ValueError("unsafe_image")
-            async with asyncio.timeout(30), create_ssrf_safe_async_client(
+            async with asyncio.timeout(30), safety.create_ssrf_safe_async_client(
                     timeout=30, follow_redirects=True, event_hooks={"response":[guard]}) as client:
                 async with client.stream("GET", image_url) as response:
                     response.raise_for_status()
@@ -1525,8 +1554,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if self.forwarder:
             return await self._forward("send_clarify", question, choices, clarify_id, session_key, chat_id=chat_id, metadata=metadata)
         if not choices:
-            from tools.clarify_gateway import mark_awaiting_text
-            mark_awaiting_text(clarify_id)
+            load_hermes_module("clarify_gateway").mark_awaiting_text(clarify_id)
             return await self.send(chat_id, question, metadata=metadata)
         native = native_buttons.native_metadata("clarify", session_key,
             [(str(choice), str(choice), "default") for choice in choices], clarify_id=clarify_id)
