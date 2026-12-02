@@ -57,3 +57,24 @@
    - (2) 관측 뒤 현재 명세 반영과 공개 main 푸시 승인(`3b75934`).
    - (3) 노션 관측 보강 진행 여부는 사용자 결정이다.
    - (4) 백업 `click-proof-4763b7238b6e`는 완료 판정 뒤 지운다.
+
+---
+
+## 검증 판정: HEJO-CLICK-PROOF-20261202 / TASK-04 노션 진단 줄 후보 (4회차)
+
+1. **판정: 부분 완료.** TASK-04는 완료 조건(증거 수준 2)을 충족한다. 남은 것은 TASK-05 서버 적용(수준 3), 사장 관측 AT-CP-22, 현재 명세 반영, 푸시 정리다.
+2. **검증 조건:** 교차 모델. 검토 대상은 운영 worktree 브랜치 `hermes-hejo-jino-notion-diag-20261203`의 `e01c9c60f3ffdcc73a780068cc9703c75caa9d2c`다(부모 `5a7aa76f`, 2파일: `notion/api.py` +49/-8, 새 시험 168줄). 작업 트리는 깨끗하다.
+3. **설계 적합성(4.2):**
+   - 거부 다섯 자리(duplicate·capacity·closed·deadline·http)에서 한도당 첫 거부만 기록한다(`reported`, 잠금 안에서 확인). `finished`가 먼저 꺼낼 때만 `notion_budget_closed_early`를 남긴다. 줄 필드는 event·http·age_ms·mark뿐이다(AC-13~15).
+   - 반환값·예외 문구·한도 수치는 그대로다. 로그 실패는 `_log_budget`의 try가 삼킨다(AC-16).
+   - 물려받는 한도(`inherited`)는 `operations.py:398`·`api.py:2215`의 `_BUDGET.get()`, 즉 같은 프로세스에서 `read_budget`이 만든 사전뿐이다. 그래서 새 열쇠(`started`·`mark`·`reported`)가 늘 있다.
+   - 새 원본·설정 키 없음. 기존 append 진단 파일과 겹치지 않는다.
+4. **직접 확인한 것:**
+   - `git diff 5a7aa76f e01c9c60 -- notion/api.py`를 전부 읽었다.
+   - `run-tests.sh -q test_notion_budget_diagnostic.py test_hna_r1.py`: 종료 0, 20 통과.
+   - `suite-comparison.log`: 후보 실패 0, 신규 실패 0. 기준에서만 실패한 것은 새 진단 시험 8개다.
+   - `inherited` 생산처를 `grep`으로 확인했다(위 2곳).
+   - TASK-05 사전 조건: 실행 원본 `api.py` sha256 앞 16자리 `55ece6a2de5e1707` = `5a7aa76f`의 같은 파일.
+5. **지적:**
+   - V-4(비차단, 기록): `_report_budget_exceeded`는 `budget['reported']`를 try 밖에서 읽는다. 지금의 생산처는 모두 새 모양이라 문제가 없다. 다만 옛 모양 사전을 직접 만드는 경로가 생기면 거부 대신 `KeyError`가 날 수 있다. 다음에 이 파일을 고칠 때 `.get`으로 바꾸는 것을 권한다. 이번 적용은 막지 않는다.
+6. **남은 조건:** TASK-05(백업 → 교체 → `hermes-plugin-store --check` → 재시작 1회 → AT-CP-45) → 사장 AT-CP-22 → 현재 명세 반영 → 푸시 정리(공개 `3b75934`, 운영 쪽 자동 기록과 맞춤).
