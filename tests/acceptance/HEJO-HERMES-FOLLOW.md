@@ -1,7 +1,7 @@
 # HEJO-HERMES-FOLLOW 수락 시험 명세
 
 - 대상: [spec](../../docs/changes/HEJO-HERMES-FOLLOW-20261202/spec.md) · 기준 공개판 `3546d2c793a6d51b4a495eacf5e406d88342e979`
-- 상태: 명세 2판(계획 검증 1회차 반영) / 코드 미작성 / 실행 전 / 독립 검토: 계획 검증 2회차 통과
+- 상태: 명세 3판(AT-HHF-19~26 추가, AT-HHF-16 수정) / AT-HHF-08~13 코드 작성(`8eaed11`, 1회차 검증 확인) / 나머지 코드 미작성 / 독립 검토: 2판 계획 검증 2회차 통과, 3판 계획 검증 대기
 - 코드 위치(구현 담당이 정함): 제품 동작 시험은 `gate/tests/`, 비교 도구 시험은 비교 도구 옆 또는 `gate/tests/`. 기대값과 합격 기준은 이 문서가 원본이며 구현 담당이 바꾸지 않는다.
 - 공통 조건: 임시 `HERMES_HOME`(짧은 경로, `mktemp -d /tmp/<접두어>.XXXXXX`, 끝나면 지움), 가짜 명부(직원 `alpha`·`beta` 등 자리표시 이름), 개인값 없음. "두 판"은 기준판 Hermes `ebb026eef8`과 후보판 `v0.23.6`(`a6d60eda2aa6`) 소스를 각각 `PYTHONPATH`로 쓴 실행이다. Hermes 소스는 `git -C <Hermes 저장소> archive <커밋>`으로 임시 폴더에 풀어 쓴다(`git worktree add` 금지: Hermes 저장소 메타데이터 쓰기).
 - 기대값 출처: 승인 명세의 AC, Hermes 공식 코드의 모듈 위치(spec·design에 적은 위치), 기존 hejo 시험의 기대값(정리 전 기준판 통과 집합).
@@ -25,4 +25,12 @@
 | AT-HHF-13 | REQ-HHF-04.AC-01·02 | `3546d2c`에서 비교 1회 | 결과표 증거 + 분류표(시험, 판별, 원인 (가)~(라), 근거 위치) |
 | AT-HHF-14 | REQ-HHF-04.AC-03·06 | 최종 커밋 비교 | 비교 도구 종료 코드 0(약속 시험 모두 후보판 통과 관측). 전체 `후보판만 실패` 0, `멈춤 있음` 0. 약속 묶음 밖 `둘 다 실패`·`관측 못함`은 시험 이름과 원인을 impl-report에 적는다. `gateway_delivery` 두 판 `delivered: 4` |
 | AT-HHF-15 | REQ-HHF-04.AC-04·05 | 정리 전·후 기준판 결과 | 후 통과 집합 ⊇ 전 통과 집합(대응표로 이름 변경·교체 연결). 고친 시험마다 "전 확인 → 후 확인" 칸이 비어 있지 않다 |
-| AT-HHF-16 | REQ-HHF-05.AC-01·03 | 최종 커밋, 기준판 환경 | `bash scripts/test.sh` 종료 0. `git diff --name-only 3546d2c..<최종> -- schemas app install hub` 출력 없음 |
+| AT-HHF-16 | REQ-HHF-05.AC-01·03 | 최종 커밋, 기준판 환경 | `bash scripts/test.sh` 종료 0. `git diff --name-only 3546d2c..<최종> -- schemas app hub` 출력 없음. `install/` diff는 `FORWARDER` 블록 값과 그 갱신·제거 인정에만 닿는다 |
+| AT-HHF-19 | REQ-HHF-06.AC-01 | 두 판. 실제 멀티플렉스 게이트웨이(기본+`beta`, 둘 다 hejo 켬, 보조 블록에 `allowed_users: [owner]`), 가짜 모델, 유효 출입증. 앱이 `beta`에게 1:1 글 | `beta` 홈 직원 턴 1, 앱이 받은 답장 1건이 `beta` 표시. 게이트웨이 로그에 `profile_mismatch` 0 |
+| AT-HHF-20 | REQ-HHF-06.AC-02 | AT-HHF-19 환경. (가) `beta`가 받을 직원인 방 글, (나) `beta` 방 요청 시작 전달, (다) `beta`로의 프로젝트 이어 보내기, (라) 기본 프로필 직원에게 1:1 글 | 네 경우 모두 해당 직원 홈 턴 1·답장 1. (라)는 기본 프로필 처리기 경유(턴의 어댑터가 기본 어댑터) |
+| AT-HHF-21 | REQ-HHF-06.AC-03 | AT-HHF-19 환경, 가짜 모델이 첫 턴을 붙잡는다. 같은 `beta` 스레드에 둘째 사장 글 → 그 뒤 앱 멈춤. 동시에 기본 직원 스레드 하나가 돈다 | 둘째 글이 버려지지 않고 Hermes 바쁜 대화 경로로 들어간다(두 판 각각 관찰한 처리 결과를 기록). 멈춤 뒤 `beta` 턴 종료, 기본 직원 턴은 계속 돌아 답장 도착, `beta` 진행 표시 정리됨 |
+| AT-HHF-22 | REQ-HHF-06.AC-04 | 두 판. `beta` 프로필의 hejo를 끈 게이트웨이(전달자 없음). 앱이 `beta`에게 글 | 직원 턴 0, 기본 프로필 턴 0, 앱에 실패 알림 1, 로그에 종류 이름만(본문 없음) |
+| AT-HHF-23 | REQ-HHF-06.AC-05·06 | 최종 커밋 `gate/`(시험 제외) | `grep -rn "self.handle_message(" gate --include=*.py`(시험 폴더 제외)가 분배 함수 한 곳에만 있다. 두 판 게이트웨이에서 hejo TCP 리스너 1개, 보조 전달자의 리스너·기록장 0 |
+| AT-HHF-24 | REQ-HHF-07.AC-01·02·03 | 가짜 홈 3종: 새 홈 / 보조 블록이 옛 값 / 보조 블록을 사장이 고친 값(예: 다른 `allowed_users`)으로 `install/hejo-install` 설치 | 새 홈·옛 값: 보조 블록이 새 값, 영수증에 바꾸기 전 값. 사장이 고친 값: 충돌 보고, 블록 그대로 |
+| AT-HHF-25 | REQ-HHF-07.AC-04 | AT-HHF-24의 새 홈·옛 값 홈에서 제거 | 영수증대로 hejo 키가 설치 전 상태로 돌아간다 |
+| AT-HHF-26 | REQ-HHF-07.AC-05 | 두 판. AT-HHF-19 환경에서 보조 블록의 `allowed_users`만 뺀다 | `beta`에게 보낸 글의 직원 턴 0(Hermes 인가 거부). `gate/`에 보조 허용 목록 기본값을 만드는 코드 없음(`grep -rn "allowed_users" gate --include=*.py`(시험 제외)는 YAML 다리 표 한 곳) |

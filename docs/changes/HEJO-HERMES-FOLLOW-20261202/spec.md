@@ -1,9 +1,9 @@
 # HEJO-HERMES-FOLLOW 명세
 
-- 상태: 승인 대기, 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md))(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
+- 상태: 승인 대기, 3판(1회차 검증 판정 [verdict.md](verdict.md) V-1에 따른 사용자 결정 2026-12-03 반영. 2판은 계획 검증 통과, [plan-review.md](plan-review.md))(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
 - 기준: 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`(hejo 0.2.16) · 기준판 Hermes `ebb026eef8`(운영) · 후보판 Hermes `v0.23.6`(`a6d60eda2aa6`)
-- 위험도: 일반(공통 4절). 근거: 버튼 처리·그림 안전 검사의 import 경로와 시험을 바꾸며, 외부 계약(안내판 규격·앱 프레임·설정 키)은 바뀌지 않는다. 실패하면 버튼이나 그림 전송이 동작하지 않지만 되돌릴 수 있다.
-- 필요한 증거 수준: 3(두 판 Hermes 실제 소스와 임시 `HERMES_HOME`·가짜 명부에서의 실행). 실물(4)은 범위 밖이다.
+- 위험도: **고위험**(공통 4절 보안·인증·권한). 근거: 3판에서 앱→직원 수신 분배 경로와 보조 프로필의 Hermes 허용 목록 설정(설치 블록)을 바꾼다. 잘못되면 허용되지 않은 글이 들어가거나 모든 보조 직원 대화가 막힌다. 2판까지의 모듈 주소·시험 정리는 일반이다.
+- 필요한 증거 수준: 3(두 판 Hermes 실제 소스와 임시 `HERMES_HOME`·가짜 명부에서의 실행, 다중 프로필 게이트웨이 실제 기동). 실물(4)은 서버 설치 후속(tasks F4)에서 얻는다. 이 작업은 실물 완료를 주장하지 않는다.
 
 ## 문제
 
@@ -15,8 +15,8 @@
 
 ## 범위
 
-- 안: `gate/`의 이동 모듈 주소 찾기, `gate/tests/`·`tests/acceptance/` 시험 정리, `scripts/`의 두 판 비교 도구.
-- 밖: Hermes 본체, `~/.hermes` 운영 설정·재시작, team-kit(사용량 "없음" 기록 포함), 운영판 본체 수정 처분, 서버 문 줄로의 포팅·설치, 앱(`app/`) 변경, 실제 메시지 전송.
+- 안: `gate/`의 이동 모듈 주소 찾기와 **앱→직원 수신 분배**(3판), `install/`의 **보조 프로필 hejo 블록**(3판), `gate/tests/`·`tests/acceptance/` 시험 정리, `scripts/`의 두 판 비교 도구.
+- 밖: Hermes 본체, `~/.hermes` 운영 설정·재시작, team-kit(사용량 "없음" 기록 포함), 운영판 본체 수정 처분, 서버 문 줄로의 포팅·실제 설치, 앱(`app/`)·`schemas/`·`hub/` 변경, 실제 메시지 전송.
 
 ## 4가지 약속과 이 작업의 관계
 
@@ -77,15 +77,36 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 | 약속 | 시험 |
 |---|---|
 | 허락된 사람만 | `gate/tests/test_boundaries.py`의 `test_yaml_env_precedence`(REQ-HHF-01로 고침)·`test_unreadable_auth_store_fails_closed`, REQ-HHF-01 AC-03·04·05 시험 |
-| 맞는 직원에게 | `gate/tests/gateway_delivery.py`, `gate/tests/test_delivery_parity.py` |
+| 맞는 직원에게 | `gate/tests/gateway_delivery.py`, `gate/tests/test_delivery_parity.py`, REQ-HHF-06 AC-01~04 시험, REQ-HHF-07 시험 |
 | 중지·완료 표시 | `gate/tests/test_progress.py`, `gate/tests/test_gateway_progress.py`, `gate/tests/test_result_done.py`, `gate/tests/test_threads.py`의 `test_at76_stop_reaches_real_busy_command_with_thread_scope` |
 | 이동 모듈 | REQ-HHF-02 시험 |
+
+### REQ-HHF-06 앱→보조 직원 글은 그 직원 프로필의 hejo 문으로 들어간다 (3판)
+
+사용자 결정(2026-12-03): Hermes 공식 계약을 따른다. 공식판은 보조 프로필 글을 그 프로필 어댑터의 처리기로만 받는다([확인] v0.23.6 `gateway/run_adapters.py` `_make_profile_message_handler`·`_make_profile_busy_session_handler`, `gateway/session_ingress_context.py` `_binding`). 같은 처리기가 기준판에도 있다([확인] `ebb026eef8` `gateway/run_adapters.py:1377,1684,1698`).
+
+- **AC-01(정상, 두 판):** Given 기본 프로필과 보조 프로필 `beta`가 함께 도는 게이트웨이(멀티플렉스), 두 프로필 모두 hejo 켬, 유효 출입증. When 앱이 `beta`에게 1:1 글을 보낸다. Then `beta` 홈에서 직원 턴 1, 답장이 `beta` 표시로 앱에 1건 온다. Hermes 오류 로그에 `profile_mismatch` 없음.
+- **AC-02(정상, 두 판):** 방 글(받을 직원 = `beta`), 방 요청 시작 알림(`room_requests` 시작 전달), 프로젝트 이어 보내기(`deliver_project`)도 같은 결과다. 기본 프로필 직원에게 보낸 글은 기본 프로필 처리기로 들어가 지금과 같다.
+- **AC-03(정상, 두 판):** `beta` 턴이 도는 동안 같은 스레드에 사장 글이 하나 더 오면, Hermes의 바쁜 대화 처리(그 프로필의 busy 처리기)로 들어간다. 버려지지 않는다. 중지(앱의 멈춤)를 누르면 그 `beta` 턴만 멈추고, 다른 직원 스레드는 계속 돈다. 진행 표시는 정리된다.
+- **AC-04(실패, 두 판):** Given 받을 직원의 프로필에 hejo 문(전달자)이 없거나 연결되지 않았다. When 앱이 그 직원에게 글을 보낸다. Then 직원 턴 0이다. 기본 프로필 처리기로 대신 넣지 않는다. 오류 로그에는 종류 이름(예: `hejo_profile_unserved`)만 남기고, 앱에는 기존 hejo 실패 알림 방식 중 하나로 실패가 보인다(구현 담당이 고르고 impl-report에 적는다). 사장 글은 기록장에 남는다(지금 수신 실패 때의 기록 동작과 같게).
+- **AC-05(구조):** 앱→직원 수신 분배(어느 어댑터의 처리기로 넣을지)는 `gate/` 안 한 곳에만 있다. `gate/`(시험 제외)에서 그 한 곳 밖의 `self.handle_message(` 호출은 0건이다.
+- **AC-06(유지):** "리스너는 기본 프로필 어댑터만 연다"가 유지된다(보조 전달자는 포트·기록장을 열지 않음). 보조 직원의 보내기(직원→앱)는 지금처럼 기본 프로필 문으로 모인다.
+
+### REQ-HHF-07 보조 프로필 hejo 블록에 허용 목록을 둔다 (3판)
+
+보조 프로필 처리기는 그 프로필의 허용 목록으로 인가한다. 그래서 설치 도우미는 보조 프로필 hejo 블록에도 `allowed_users: [owner]`를 쓴다. 값의 원본은 지시서(각 홈 `config.yaml`의 hejo 키)이고 코드는 기본값을 만들지 않는다(ARCHITECTURE 5절 3).
+
+- **AC-01(설치, 새 홈):** 가짜 홈에 기본+보조 2개 프로필로 설치하면, 보조 프로필 `config.yaml`의 `platforms.hejo`가 `{"enabled": true, "extra": {"role": "forwarder", "allowed_users": ["owner"]}}`다.
+- **AC-02(갱신, 옛 블록):** 보조 프로필 블록이 2판까지의 옛 값(`{"enabled": true, "extra": {"role": "forwarder"}}`)인 홈에 다시 설치(갱신)하면, 그 블록을 새 값으로 바꾸고 충돌로 보지 않는다. 영수증에는 바꾸기 전 값이 남는다.
+- **AC-03(사장이 고친 블록):** 보조 프로필 블록이 옛 값도 새 값도 아닌 경우(사장이 고침)에는 지금 규칙대로 충돌로 보고하고 바꾸지 않는다.
+- **AC-04(제거):** 제거하면 영수증대로 hejo 키를 되돌린다(지금 규칙 유지). 새 값·옛 값 모두 "hejo가 쓴 값"으로 인정한다.
+- **AC-05(코드가 정책을 만들지 않음):** `gate/`는 보조 프로필의 허용 목록 기본값을 코드로 넣지 않는다. 허용 목록이 없는 보조 프로필에서는 REQ-HHF-01 AC-05처럼 Hermes가 거부한다(두 판).
 
 ### REQ-HHF-05 기존 검사 유지
 
 - **AC-01:** 기준판 환경에서 `bash scripts/test.sh`가 통과한다(앱 시험 포함).
 - **AC-02:** `scripts/scan_private.py`가 통과한다.
-- **AC-03:** `schemas/`, `app/`, `install/`, `hub/`의 변경이 0이다.
+- **AC-03:** `schemas/`, `app/`, `hub/`의 변경이 0이다. `install/` 변경은 REQ-HHF-07 범위(보조 블록 값과 그 갱신·제거 인정)만이다.
 
 ## 실패 후 남는 상태
 
