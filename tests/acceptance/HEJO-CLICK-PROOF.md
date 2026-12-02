@@ -12,8 +12,9 @@
 | AT-CP-04 | AC-03 | 글 줄 `_meta={"buttons":{…},"files":[]}` → edit 줄 `buttons=[]` | `"buttons" not in _meta`, `"files" in _meta` | 통과 |
 | AT-CP-05 | AC-03 | 글 줄 → delete 줄 / 지운 스레드의 글 / 지운 방의 글 | 모두 None | 통과 |
 | AT-CP-06 | AC-04 | AT-CP-01 기록장의 `page(0)` 출력과 파일 줄 수 | 고치기 전과 같은 출력(`_meta` 없음), 파일 줄 수 변화 0 | 통과 |
-| AT-CP-07 | AC-05 | 가짜 문으로 방 안 직원 A 글(버튼 있음)에 사장이 `승인`을 누르는 흐름(`click` 처리 → `_deliver_answer` → 전달 표시 state 줄 기록까지). 그 뒤 `owner_message("A", "room:<방>", <스레드>, <답 글 id>)` | dict, `msg_id`=답 글 id, `text`="승인", `answer_to`=원 글 id | 실패(None) |
-| AT-CP-08 | AC-06 | AT-CP-07 뒤 `owner_message("B", …)` / 다른 스레드 / `chat_id`가 다른 방 / 방을 지운 뒤 / 직원 글 id | 모두 None | 통과 |
+| AT-CP-07 | AC-05 | 가짜 문으로 방 안 직원 A 글(버튼 있음)에 사장이 `승인`을 누르는 흐름(`click` 처리 → `_deliver_answer` → 전달 표시 state 줄 기록까지). 흐름이 끝나 `_project_delivery`가 None인 것을 확인한 뒤 `owner_message("A", "room:<방>", <스레드>, <답 글 id>)` | dict, `msg_id`=답 글 id, `text`="승인", `answer_to`=원 글 id, 그리고 `journal.message(답 글 id)["_meta"]["recipients"] == ["A"]` | 실패(None) |
+| AT-CP-08 | AC-06(가)(다) | AT-CP-07 뒤, 전달 문맥 없이 `owner_message("B", …)`(B는 방 구성원이지만 수신 아님) / 다른 스레드 / `chat_id`가 다른 방 / 방을 지운 뒤 / 직원 글 id | 모두 None | 통과 |
+| AT-CP-08b | AC-06(나) | AT-CP-07 뒤, `_project_delivery`를 `(target="B", chat="room:<방>", thread=<스레드>, message=<답 글 id>)`로 둔 문맥 안에서 `owner_message("B", …)` / 같은 문맥에서 방 구성원이 아닌 C / 문맥의 글 id만 다른 경우 | B는 dict(기존 예외 유지), C는 None, 글 id 다르면 None | 통과 |
 | AT-CP-09 | AC-05 | 1:1 대화(방 아님) 버튼 답에 같은 흐름 | dict(지금과 같음) | 통과 |
 
 ## 수동·실환경 시험
@@ -23,4 +24,4 @@
 | AT-CP-20 | AC-08 | 서버 적용 절차(handoff TASK-02) | `--check` 종료 0, 플랫폼 모두 연결, 새 오류 줄 0 | 3 |
 | AT-CP-21 | AC-09 | 재시작 뒤 기록장 사본(임시 폴더)을 설치본 코드 `Journal`로 열어 ops-targets의 버튼 답 글 id들을 `message()` | `_meta.recipients`에 해당 직원 | 3 |
 | AT-CP-22 | AC-10 | 사장이 신고 스레드에서 `승인`을 누름 | 직원 도구 성공, "index unavailable" 없음, 그 시각 `reason=gate_none` 줄 0 | 4 |
-| AT-CP-30 | AC-11·12 | 가짜 노션 재현(handoff TASK-03) | 오류를 낸 검사 하나와 HTTP 횟수·경과 시간·경로 목록을 근거와 함께 보고 | 2 |
+| AT-CP-30 | AC-11·12 | 가짜 노션 재현(handoff TASK-03) + 운영 로그·`state.db` 읽기 대조 | spec AC-12 표의 표지를 갈래마다 맞음/아님/근거 없음으로 채운 표. 모든 표지가 맞는 갈래가 하나일 때만 '확정', 아니면 [미확정]과 추가 관측 제안 | 2(재현) + 운영 로그 대조 |
