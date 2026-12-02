@@ -5,8 +5,10 @@ CLI. A child gets its own session so the whole group can be reaped, its stdout i
 cancelled or timed-out run never leaves a process or a pipe behind.
 """
 import asyncio
+import json
 import os
 import signal
+from socket import SHUT_WR
 
 
 class OutputLimitExceeded(ValueError):
@@ -120,3 +122,26 @@ async def run(executable, arguments, *, home, timeout, limit):
         (str(executable), *arguments), timeout=timeout, max_output=limit,
         env={**os.environ, 'HERMES_HOME': str(home), 'HERMES_DISABLE_LAZY_INSTALLS': '1',
              'PYTHONDONTWRITEBYTECODE': '1'})
+
+
+async def exchange_authority(parent, payload, proof, *, limit):
+    """The parent end of a per-call authority channel shared by the room request CLI and the room catalog CLI.
+
+    The child echoes the exact bytes it read from stdin, then closes its write side. Only when those bytes equal
+    `payload` and nothing more follows does the parent send the one proof document (`proof()` is called last, so
+    it is built after the child has proved it read the same request) and half-close. A mismatch raises OSError.
+    """
+    loop = asyncio.get_running_loop()
+    offset = 0
+    while offset < len(payload):
+        block = await loop.sock_recv(parent, len(payload) - offset)
+        if not block or block != payload[offset:offset + len(block)]:
+            raise OSError("authority request did not match the call")
+        offset += len(block)
+    if await loop.sock_recv(parent, 1):
+        raise OSError("authority channel accepts one request")
+    wire = json.dumps(proof(), ensure_ascii=False).encode("utf-8")
+    if len(wire) > limit:
+        raise OSError("authority exceeds byte limit")
+    await loop.sock_sendall(parent, wire)
+    parent.shutdown(SHUT_WR)

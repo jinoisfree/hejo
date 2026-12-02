@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "hejo room settings HTTP",
-  "description": "Three authenticated HTTP routes of the gate for the app's room settings (four calls). Every route needs `Authorization: Bearer <device token>` from an allowed address and its answers carry `Cache-Control: no-store`. Unknown body fields are rejected. The room request protocol with the installed workshop is a different contract (hejo-room-request-v1.json, hejo-room-request-v2.json). The shelf route reads the same shared originals as the employee shelf (`shelf` websocket frame), narrowed to one room, thread and member; it keeps no copy of them.",
+  "description": "Authenticated HTTP routes of the gate for the app's room settings. Every route needs `Authorization: Bearer <device token>` from an allowed address and its answers carry `Cache-Control: no-store`. Unknown body fields are rejected. The room request protocol with the installed workshop is a different contract (hejo-room-request-v1.json, hejo-room-request-v2.json). The shelf route reads the same shared originals as the employee shelf (`shelf` websocket frame), narrowed to one room, thread and member; it keeps no copy of them. The pin routes keep one reference per (kind, id) on the room: only an item the owner's own view of that employee's shelf lists right now can be pinned, an unpin removes the exact key even when the item is gone, and the reference carries no name, path or permission.",
   "x-routes": {
     "permissionPreview": {
       "method": "POST",
@@ -52,11 +52,36 @@
       "path": "/v1/rooms/{room}/threads/{thread}/shelf/{employee}",
       "response": "#/$defs/shelf",
       "statuses": {
-        "200": "the items this member may see in this room thread (no-store)",
+        "200": "the items this member may see in this room thread, each with `pinned` (no-store)",
         "401": "missing or rejected token",
         "403": "the employee is not a member of the active room, or the thread is not live",
         "501": "this gate has no room catalog",
         "503": "the catalog could not be read in time"
+      }
+    },
+    "roomShelfPin": {
+      "method": "PUT",
+      "path": "/v1/rooms/{room}/threads/{thread}/shelf/{employee}/pins",
+      "request": "#/$defs/shelfPinRequest",
+      "statuses": {
+        "204": "pinned, or already pinned (no write, seq unchanged); no-store",
+        "400": "malformed or oversized body, an unknown kind, an id outside the limit, or the room is at its pin limit",
+        "401": "missing or rejected token",
+        "403": "the employee is not a member of the active room, the thread is not live, or the owner's view of this employee's shelf does not list the item",
+        "501": "this gate has no room catalog",
+        "503": "the catalog could not be read in time, or the record could not be written"
+      }
+    },
+    "roomShelfUnpin": {
+      "method": "DELETE",
+      "path": "/v1/rooms/{room}/threads/{thread}/shelf/{employee}/pins",
+      "request": "#/$defs/shelfPinRequest",
+      "statuses": {
+        "204": "unpinned, or not pinned (no write, seq unchanged); no-store",
+        "400": "malformed or oversized body, an unknown kind, or an id outside the limit",
+        "401": "missing or rejected token",
+        "403": "the employee is not a member of the active room, or the thread is not live",
+        "503": "the record could not be written"
       }
     }
   },
@@ -187,12 +212,16 @@
         "title": {
           "type": "string",
           "minLength": 1
+        },
+        "pinned": {
+          "type": "boolean"
         }
       },
       "required": [
         "kind",
         "id",
-        "title"
+        "title",
+        "pinned"
       ],
       "additionalProperties": false
     },
@@ -208,6 +237,27 @@
       },
       "required": [
         "items"
+      ],
+      "additionalProperties": false
+    },
+    "shelfPinRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "tool",
+            "guidebook"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "kind",
+        "id"
       ],
       "additionalProperties": false
     }

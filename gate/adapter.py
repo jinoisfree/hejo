@@ -1165,6 +1165,26 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         target = _primary if self.forwarder else self
         return target is not None and target.room_requests.wake(request_id, scope)
 
+    async def room_shelf_context(self, room_id, thread, employee):
+        """The "[방 선반]" lines for one recipient: the room's pins that this employee's owner view of the shelf lists.
+
+        Kinds and names only. Nothing is asked of the catalog when the room has no pin, and a lookup that fails or a
+        CLI that is not installed only leaves the lines out: the delivery itself never waits on, or fails with, the shelf.
+        """
+        pins = self.journal.room_shelf_pins.get(room_id, ())
+        provider = self.room_catalog
+        if not pins or provider is None:
+            return None
+        try:
+            async with asyncio.timeout(5):
+                items = await provider(room_id, employee, thread)
+        except Exception:
+            return None
+        names = {"tool": "도구", "guidebook": "가이드북"}
+        lines = [f"- {names[item['kind']]}: {item['title']}" for item in items
+                 if (item["kind"], item["id"]) in pins and item["kind"] in names]
+        return "[방 선반]\n" + "\n".join(lines) if lines else None
+
     async def deliver_start(self, request, start_id, note, basis):
         """One employee turn in the request's room thread, caused by the owner's recorded start approval.
 
@@ -1182,11 +1202,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                                    thread_id=request.thread_id, message_id=start_id)
         source.profile = request.employee_id
         description = (room.get("description") or "")
+        shelf = await self.room_shelf_context(request.room_id, request.thread_id, request.employee_id)
         token = _delivery_scope.set((request.employee_id, source.chat_id, request.thread_id, start_id))
         try:
             await self.handle_message(MessageEvent(
                 text=note, source=source, user_id="owner", message_id=start_id,
-                channel_context=f"[방 역할]\n{description}" if description.strip() else None,
+                channel_context="\n\n".join(part for part in (
+                    f"[방 역할]\n{description}" if description.strip() else None, shelf) if part) or None,
                 raw_message={"hejo_start_delivery": basis}))
         finally:
             _delivery_scope.reset(token)
@@ -1300,9 +1322,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     context = conversation_lines(history, names, owner=name or "나", limit=50, characters=16000, line_characters=2000)
                     if context:
                         restored = "[이전 스레드 대화]\n" + context
-            # The saved room role comes first, then the restored conversation.
+            # The saved room role comes first, then the pinned shelf references, then the restored conversation.
+            shelf = await self.room_shelf_context(room_id, thread, target) if room else None
             channel_context = "\n\n".join(
-                part for part in (f"[방 역할]\n{room_role}" if room_role.strip() else None, restored) if part) or None
+                part for part in (f"[방 역할]\n{room_role}" if room_role.strip() else None, shelf, restored) if part) or None
             primary = _primary if self.forwarder else self
             # Every delivery of a room thread is a running turn, a button answer (event_id set) as well as an owner
             # message; only a genuine owner message may start a request discovery (below).

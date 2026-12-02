@@ -212,7 +212,7 @@ private func mark(_ text: String) { FileHandle.standardError.write(Data(("SHELF-
     mark("AT-SV-27")
     // AT-SV-27
     let plist = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: "Resources/Info.plist")), format: nil) as? [String: Any]
-    try check(plist?["CFBundleShortVersionString"] as? String == "0.2.15" && plist?["CFBundleVersion"] as? String == "17", "AT-SV-27 version 0.2.15 build 17")
+    try check(plist?["CFBundleShortVersionString"] as? String == "0.2.16" && plist?["CFBundleVersion"] as? String == "18", "AT-SV-27 version 0.2.16 build 18")
 
     mark("AT-SV-28")
     // AT-SV-28: captures, light and dark, with nothing cut off.

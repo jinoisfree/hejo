@@ -214,6 +214,8 @@ final class MemoryCredentials: GateCredentialStore {
                     try await roomShelfLegacyNetwork(args)
                 } else if args.count == 5 && args[1] == "--room-shelf-process" {
                     try await roomShelfProcessNetwork(args)
+                } else if args.count == 5 && args[1] == "--room-shelf-pins" {
+                    try await roomShelfPinsNetwork(args)
                 } else if args.count == 6 && args[1] == "--room-approval-network" {
                     try await roomApprovalNetwork(args)
                 } else if args.count == 9 && args[1] == "--room-description-versions" {

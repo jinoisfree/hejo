@@ -2,9 +2,12 @@
 
 import json
 from pathlib import Path
+import socket
 import subprocess
 from tempfile import TemporaryDirectory
+import threading
 import unittest
+import uuid
 
 from gate.tests.room_catalog_fixture import install_room_catalog
 
@@ -26,16 +29,38 @@ class RoomCatalogFixtureTests(unittest.TestCase):
         }
 
     def run_catalog(self, scenario):
+        """Run the double the way the gate does: stdin plus the per-call authority channel (05A contract 3)."""
         install_room_catalog(self.bin_dir, scenario, self.request_log)
-        return subprocess.run(
-            ["hermes-room-catalog"],
-            cwd=self.root,
-            env={"PATH": str(self.bin_dir), "HERMES_HOME": str(self.home)},
-            input=json.dumps(self.request),
-            capture_output=True,
-            encoding="utf-8",
-            timeout=5,
-        )
+        payload = json.dumps(self.request).encode()
+        proof = json.dumps({
+            "version": 1, "purpose": "room_catalog_owner", "call_id": str(uuid.uuid4()),
+            "room": self.request["room"], "profile": self.request["profile"], "thread": self.request["thread"],
+        }).encode()
+        parent, child = socket.socketpair()
+        with parent, child:
+            process = subprocess.Popen(
+                ["hermes-room-catalog"], cwd=self.root, pass_fds=(child.fileno(),),
+                env={"PATH": str(self.bin_dir), "HERMES_HOME": str(self.home),
+                     "HEJO_ROOM_CATALOG_AUTHORITY_FD": str(child.fileno())},
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            )
+            child.close()
+
+            def exchange():
+                parent.settimeout(5)
+                echoed = b""
+                while len(echoed) < len(payload):
+                    echoed += parent.recv(len(payload) - len(echoed))
+                assert echoed == payload
+                assert parent.recv(1) == b""
+                parent.sendall(proof)
+                parent.shutdown(socket.SHUT_WR)
+
+            worker = threading.Thread(target=exchange)
+            worker.start()
+            stdout, stderr = process.communicate(payload, timeout=5)
+            worker.join(5)
+        return subprocess.CompletedProcess(process.args, process.returncode, stdout.decode(), stderr.decode())
 
     def assert_request_captured(self):
         self.assertEqual(json.loads(self.request_log.read_text(encoding="utf-8")), self.request)

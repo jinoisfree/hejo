@@ -1,11 +1,18 @@
 """Read-only room shelf process and its team-kit wire codec."""
 import json
 import os
+from socket import socketpair
+import uuid
 
-from .command import capture
+from .command import capture, exchange_authority
 
 
 VERSION = 1
+AUTHORITY_FD = "HEJO_ROOM_CATALOG_AUTHORITY_FD"
+# The gate, never the caller, decides the view: the owner's own room settings, the pin check, and the context of
+# a room message are all "owner" views (05A contract 3). The turn view is the operations side's next step.
+PURPOSE_OWNER = "room_catalog_owner"
+PROOF_LIMIT = 4096
 
 
 class RoomCatalogUnsupported(Exception):
@@ -51,13 +58,29 @@ class RoomCatalogProcess:
         self.env = dict(env)
         self.timeout = timeout
 
+    def installed(self):
+        """Looked at on every call and remembered nowhere, like the room request CLI."""
+        return os.path.isfile(self.executable) and os.access(self.executable, os.X_OK)
+
     async def __call__(self, room, employee, thread):
+        if not self.installed():
+            raise RoomCatalogUnsupported
         payload = self.encode_request(room, employee, thread)
+        call_id = str(uuid.uuid4())
+
+        def proof():
+            return {"version": VERSION, "purpose": PURPOSE_OWNER, "call_id": call_id,
+                    "room": room, "profile": employee, "thread": thread}
+
+        parent, child = socketpair()
         try:
-            status, output = await capture(
-                (self.executable,), env=self.env, timeout=self.timeout,
-                max_output=512 * 1024, input_bytes=payload,
-            )
+            with parent, child:
+                parent.setblocking(False)
+                status, output = await capture(
+                    (self.executable,), env={**self.env, AUTHORITY_FD: str(child.fileno())}, timeout=self.timeout,
+                    max_output=512 * 1024, input_bytes=payload, child_socket=child,
+                    exchange=lambda: exchange_authority(parent, payload, proof, limit=PROOF_LIMIT),
+                )
         except FileNotFoundError:
             raise RoomCatalogUnsupported from None
         if status:

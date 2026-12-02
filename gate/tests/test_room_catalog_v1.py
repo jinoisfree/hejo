@@ -21,8 +21,8 @@ pytestmark = pytest.mark.asyncio
 TOOL = {"kind": "tool", "id": "sample-tool", "name": "시험 도구"}
 GUIDE = {"kind": "guidebook", "id": "sample-guide", "name": "시험 가이드북"}
 ITEMS = [
-    {"kind": "tool", "id": "sample-tool", "title": "시험 도구"},
-    {"kind": "guidebook", "id": "sample-guide", "title": "시험 가이드북"},
+    {"kind": "tool", "id": "sample-tool", "title": "시험 도구", "pinned": False},
+    {"kind": "guidebook", "id": "sample-guide", "title": "시험 가이드북", "pinned": False},
 ]
 
 
@@ -99,8 +99,19 @@ root = Path(os.environ["HERMES_HOME"])
 assert os.environ["HERMES_DISABLE_LAZY_INSTALLS"] == "1"
 assert os.environ["PYTHONDONTWRITEBYTECODE"] == "1"
 assert len(sys.argv) == 1
-request = json.load(sys.stdin)
+sys.path.insert(0, %r)
+from room_catalog_authority import authenticate
+raw = sys.stdin.buffer.read()
+request = json.loads(raw)
 mode = (root / "mode").read_text()
+fault = mode.split(":", 1)[1] if mode.startswith("authority:") else None
+expect = "room_catalog" if fault == "turn-view" else "room_catalog_owner"
+proof = authenticate(raw, expect=expect, fault=fault if fault in ("silent", "wrong-bytes") else None)
+if proof:
+    with (root / "proofs").open("a") as trace:
+        trace.write(json.dumps(proof) + chr(10))
+if fault:
+    mode = "reply"
 if mode == "deadline":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     helper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(20)"])
@@ -116,8 +127,9 @@ elif mode == "negotiate":
     assert request["version"] == 2
 else:
     assert type(request["version"]) is int and request["version"] == 1
-sys.stdout.buffer.write((root / "reply").read_bytes())
-''', encoding="utf-8")
+per_profile = root / ("reply-" + str(request.get("profile")))
+sys.stdout.buffer.write((per_profile if per_profile.exists() else root / "reply").read_bytes())
+''' % str(Path(__file__).resolve().parent), encoding="utf-8")
     executable.write_text("#!/bin/sh\nexec " + shlex.join([sys.executable, str(script)]) + "\n",
                           encoding="utf-8")
     executable.chmod(0o700)
@@ -188,8 +200,9 @@ async def test_v1_wire_and_process_failures_never_publish_items(gate, shelf, cat
     assert await lookup() == (503, "503: Service Unavailable")
     assert "result" not in catalog_calls[-1]
     Path(gate.room_catalog.executable).unlink()
+    calls_before = len(catalog_calls)
     assert await lookup() == (501, "501: Not Implemented")
-    assert "result" not in catalog_calls[-1]
+    assert len(catalog_calls) == calls_before        # a missing CLI is never started (AC-W1-d for the catalog)
     print(f"AT-05A-02/03 invalid_responses={len(expected) - 1} HTTP=503 unsupported=501 nonzero=503 output_limit=503 missing=501")
 
 

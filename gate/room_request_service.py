@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from socket import SHUT_WR, socketpair
+from socket import socketpair
 
 from jsonschema import Draft202012Validator
 
@@ -13,7 +13,7 @@ from .room_request_flow import (
     EffectDeferred, Receipt, Status, UsageEvidence, _effect_key, _encode, _plan, _progress, _referral,
 )
 from .room_request_proposal import SCHEMA_V2
-from .command import capture
+from .command import capture, exchange_authority
 
 
 SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "schemas" / "hejo-room-request-v1.json").read_text())
@@ -81,20 +81,7 @@ def _receipt(result, key):
 
 
 async def _exchange_authority(parent, payload, proof):
-    loop = asyncio.get_running_loop()
-    offset = 0
-    while offset < len(payload):
-        block = await loop.sock_recv(parent, len(payload) - offset)
-        if not block or block != payload[offset:offset + len(block)]:
-            raise OSError("workshop authority request did not match the call")
-        offset += len(block)
-    if await loop.sock_recv(parent, 1):
-        raise OSError("workshop authority channel accepts one request")
-    wire = json.dumps(proof(), ensure_ascii=False).encode("utf-8")
-    if len(wire) > 2 * MESSAGE_LIMIT:
-        raise OSError("workshop authority exceeds byte limit")
-    await loop.sock_sendall(parent, wire)
-    parent.shutdown(SHUT_WR)
+    await exchange_authority(parent, payload, proof, limit=2 * MESSAGE_LIMIT)
 
 
 class RoomRequestService:

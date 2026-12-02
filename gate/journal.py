@@ -11,6 +11,7 @@ from pathlib import Path
 from tempfile import mkstemp
 
 from .history import HistoryIndex
+from .room_pins import ROOM_SHELF_PINS_META, decode_pins
 from .room_policy import ROOM_DELEGATIONS_META, ROOM_POLICY_META, StoredRoomPolicy, decode_delegations
 
 log = logging.getLogger(__name__)
@@ -121,6 +122,7 @@ class Journal:
         self.room_revisions = {}
         self.room_policies = {}
         self.room_delegations = {}
+        self.room_shelf_pins = {}
         self.has_compact_rooms = False
         self.deleted_messages = set()
         self.history = HistoryIndex()
@@ -163,12 +165,22 @@ class Journal:
                     raise HejoJournalError("invalid_room_policy") from exc
             if ROOM_DELEGATIONS_META in internal:
                 self.room_delegations[room["id"]] = self._room_delegations(row, internal)
+            if ROOM_SHELF_PINS_META in internal:
+                try:
+                    pins = decode_pins(internal[ROOM_SHELF_PINS_META])
+                except ValueError as exc:
+                    raise HejoJournalError("invalid_room_shelf_pins") from exc
+                if pins:
+                    self.room_shelf_pins[room["id"]] = pins
+                else:
+                    self.room_shelf_pins.pop(room["id"], None)
         if row["type"] == "room_delete":
             self.deleted_rooms[row["room"]] = row
             self.rooms.pop(row["room"], None)
             self.room_revisions.pop(row["room"], None)
             self.room_policies.pop(row["room"], None)
             self.room_delegations.pop(row["room"], None)
+            self.room_shelf_pins.pop(row["room"], None)
         if row["type"] == "message":
             self.message_threads[row["msg_id"]] = (row.get("room", row["employee"]), row["thread"])
         if row["type"] == "delete" and row.get("scope") == "thread":
@@ -278,6 +290,11 @@ class Journal:
                         raise HejoJournalError("invalid_room_policy") from exc
                 if row["type"] == "room" and ROOM_DELEGATIONS_META in internal:
                     self._room_delegations(row, internal)
+                if row["type"] == "room" and ROOM_SHELF_PINS_META in internal:
+                    try:
+                        decode_pins(internal[ROOM_SHELF_PINS_META])
+                    except ValueError as exc:
+                        raise HejoJournalError("invalid_room_shelf_pins") from exc
             data = (json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
             month = datetime.now(timezone.utc).strftime("%Y-%m")
             month = max([month] + [p.stem for p in self.path.glob("????-??.jsonl")])

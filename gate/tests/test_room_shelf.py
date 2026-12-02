@@ -48,7 +48,7 @@ async def test_shelf_requires_a_current_room_member_and_projects_only_item_metad
             assert response.status == 403
         async with session.get(route + "/alpha") as response:
             assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
-            assert await response.json() == {"items": [{"kind": "guidebook", "id": "guide", "title": "합성 지침"}]}
+            assert await response.json() == {"items": [{"kind": "guidebook", "id": "guide", "title": "합성 지침", "pinned": False}]}
 
         async def pending_read():
             async with session.get(route + "/beta") as response:
@@ -134,7 +134,7 @@ async def test_shelf_withholds_pending_items_after_device_revocation(gate, clien
             revoked, allowed = await asyncio.gather(*pending)
             assert revoked[0] == 401
             assert item["id"] not in revoked[1] and item["title"] not in revoked[1]
-            assert allowed[0] == 200 and json.loads(allowed[1]) == {"items": [item]}
+            assert allowed[0] == 200 and json.loads(allowed[1]) == {"items": [{**item, "pinned": False}]}
             assert (await read(first))[0] == 401
             # The successful response leaves this device's hub cache warm.
             revoke(second["device_id"])
@@ -239,8 +239,8 @@ async def test_shelf_process_uses_authenticated_scope_and_reaps_children(gate, c
                 assert response.status == status and response.headers["Cache-Control"] == "no-store"
                 if status == 200:
                     assert await response.json() == {"items": [
-                        {"kind": "tool", "id": "sample-tool", "title": "시험 도구"},
-                        {"kind": "guidebook", "id": "sample-guide", "title": "시험 가이드북"},
+                        {"kind": "tool", "id": "sample-tool", "title": "시험 도구", "pinned": False},
+                        {"kind": "guidebook", "id": "sample-guide", "title": "시험 가이드북", "pinned": False},
                     ]}
                 else:
                     data = await response.text()

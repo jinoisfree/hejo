@@ -31,6 +31,7 @@ from .room_catalog import RoomCatalogUnsupported
 from .room_delegation import RoomPolicy
 from .room_delegation_prompt import delegation_detail, draft_delegations, split_prompt
 from .room_permission_preview import MAX_PROMPT_BYTES, interpret, named_original_kinds
+from .room_pins import MAX_PINS, ROOM_SHELF_PINS_META, encode_pins, valid_key as valid_pin_key
 from .room_policy import ROOM_DELEGATIONS_META, ROOM_POLICY_META, StoredRoomPolicy, encode_delegations
 from .rooms import ROOM_DESCRIPTION_PRESERVE, ROOM_MEMBERSHIP
 from hermes_constants import get_hermes_home
@@ -40,6 +41,7 @@ PONG_TIMEOUT = 30.0
 log = logging.getLogger(__name__)
 SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "schemas" / "hejo-wire-v1.json").read_text())
 LIMITS = SCHEMA["x-limits"]
+PIN_BODY_LIMIT = 1024
 HISTORY_SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "schemas" / "hejo-history-v1.json").read_text())
 HISTORY_VALIDATORS = {kind: Draft202012Validator({**HISTORY_SCHEMA, "oneOf": [{"$ref": "#/$defs/" + kind}]})
                       for kind in ("context", "query", "content")}
@@ -184,6 +186,8 @@ class GateServer:
         app.router.add_get("/v1/rooms/{room}/permission-policy", self.read_room_policy)
         app.router.add_put("/v1/rooms/{room}/permission-policy", self.save_room_policy)
         app.router.add_get("/v1/rooms/{room}/threads/{thread}/shelf/{employee}", self.room_shelf)
+        app.router.add_put("/v1/rooms/{room}/threads/{thread}/shelf/{employee}/pins", self.room_shelf_pin)
+        app.router.add_delete("/v1/rooms/{room}/threads/{thread}/shelf/{employee}/pins", self.room_shelf_pin)
         # Access logs contain no credential-bearing frame data or query strings.
         self.runner = web.AppRunner(app, access_log=None)
         await self.runner.setup()
@@ -493,21 +497,21 @@ class GateServer:
         return (room is not None and employee in room["members"]
                 and any(person["id"] == employee for person in self.adapter.employees()))
 
-    async def room_shelf(self, request):
-        await self.http_auth(request, fresh=True)
-        room_id, employee = request.match_info["room"], request.match_info["employee"]
-        headers = {"Cache-Control": "no-store"}
-        thread = request.match_info["thread"]
+    def shelf_scope_allowed(self, room_id, employee, thread):
+        return self.shelf_member(room_id, employee) and self.adapter.journal.has_live_thread(room_id, thread)
 
-        def allowed_scope():
-            return (self.shelf_member(room_id, employee)
-                    and self.adapter.journal.has_live_thread(room_id, thread))
+    async def shelf_items(self, request, room_id, employee, thread, headers):
+        """The owner's view of one employee's shelf in one room thread.
 
-        if not allowed_scope():
+        Authentication, membership and the live thread are checked before the catalog child runs and again before
+        its answer leaves, so a revoked device or a deleted thread never receives an item.
+        """
+        if not self.shelf_scope_allowed(room_id, employee, thread):
             raise web.HTTPForbidden(headers=headers)
         provider = self.adapter.room_catalog
         if provider is None:
             raise web.HTTPNotImplemented(headers=headers)
+
         async def lookup():
             return await provider(room_id, employee, thread)
 
@@ -535,9 +539,68 @@ class GateServer:
                 pending.cancel()
             await asyncio.gather(pending, return_exceptions=True)
         await self.http_auth(request, fresh=True)
-        if not allowed_scope():
+        if not self.shelf_scope_allowed(room_id, employee, thread):
             raise web.HTTPForbidden(headers=headers)
-        return web.json_response({"items": projected}, headers=headers)
+        return projected
+
+    async def room_shelf(self, request):
+        await self.http_auth(request, fresh=True)
+        room_id, employee = request.match_info["room"], request.match_info["employee"]
+        headers = {"Cache-Control": "no-store"}
+        thread = request.match_info["thread"]
+        projected = await self.shelf_items(request, room_id, employee, thread, headers)
+        pins = set(self.adapter.journal.room_shelf_pins.get(room_id, ()))
+        return web.json_response(
+            {"items": [{**item, "pinned": (item["kind"], item["id"]) in pins} for item in projected]}, headers=headers)
+
+    @staticmethod
+    async def room_shelf_pin_input(request, headers):
+        """The one pin named by the body: exactly {"kind", "id"}; anything else is 400."""
+        try:
+            if request.content_type != "application/json":
+                raise ValueError("pin input must be JSON")
+            raw = await request.content.read(PIN_BODY_LIMIT + 1)
+            if len(raw) > PIN_BODY_LIMIT:
+                raise ValueError("pin input too large")
+            body = json.loads(raw)
+            if not isinstance(body, dict) or set(body) != {"kind", "id"} or not valid_pin_key(body["kind"], body["id"]):
+                raise ValueError("invalid pin")
+        except (ValueError, RecursionError, UnicodeDecodeError):
+            raise web.HTTPBadRequest(headers=headers) from None
+        return body["kind"], body["id"]
+
+    async def room_shelf_pin(self, request):
+        """Pin (PUT) or unpin (DELETE) one shelf reference of a room. The gate alone writes it (05A write contract)."""
+        await self.http_auth(request, fresh=True)
+        room_id, employee = request.match_info["room"], request.match_info["employee"]
+        thread = request.match_info["thread"]
+        headers = {"Cache-Control": "no-store"}
+        key = await self.room_shelf_pin_input(request, headers)
+        pin = request.method == "PUT"
+        if pin:
+            # Only what the owner can see for this employee right now may be pinned; checked again at the write.
+            items = await self.shelf_items(request, room_id, employee, thread, headers)
+            if not any((item["kind"], item["id"]) == key for item in items):
+                raise web.HTTPForbidden(headers=headers)
+        elif not self.shelf_scope_allowed(room_id, employee, thread):
+            raise web.HTTPForbidden(headers=headers)
+        async with self.adapter.files.lock, self.adapter._publish_lock:
+            await self.http_auth(request, fresh=True)
+            room = self.active_room(room_id)
+            if room is None or not room["members"] or not self.shelf_scope_allowed(room_id, employee, thread):
+                raise web.HTTPForbidden(headers=headers)
+            current = self.adapter.journal.room_shelf_pins.get(room_id, ())
+            wanted = current if (key in current) == pin else (
+                (*current, key) if pin else tuple(item for item in current if item != key))
+            if wanted != current:
+                if len(wanted) > MAX_PINS:
+                    raise web.HTTPBadRequest(headers=headers)
+                try:
+                    await self.adapter.record_held({"v": 1, "type": "room", "room": room},
+                                                   {ROOM_SHELF_PINS_META: encode_pins(wanted)})
+                except (HejoJournalError, OSError, ValueError):
+                    raise web.HTTPServiceUnavailable(headers=headers) from None
+        return web.Response(status=204, headers=headers)
 
     async def history_capabilities(self, request):
         if not allowed_address(request.remote):

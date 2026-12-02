@@ -122,6 +122,7 @@ async def read_shelf(session, gate, scope):
         assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
         payload = await response.json()
         assert set(payload) == {"items"}
+        assert all(item.pop("pinned") is False for item in payload["items"])   # nothing is pinned in these rooms
         return payload["items"]
 
 

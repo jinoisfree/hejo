@@ -156,6 +156,10 @@ struct RoomPermissionState: Decodable {
             guard let controller else { throw GateFailure.notConnected }
             return try await controller.files.roomShelf(scope)
         }
+        shelf.pinChange = { [weak controller = view.controller] scope, kind, id, pinned in
+            guard let controller else { throw GateFailure.notConnected }
+            try await controller.files.setRoomShelfPin(scope, kind: kind, id: id, pinned: pinned)
+        }
     }
 
     func refresh(from controller: ConversationController) {

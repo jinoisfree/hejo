@@ -31,7 +31,11 @@ def test_the_schema_rejects_what_the_gate_rejects():
     assert save.is_valid({"prompt": "x", "approval": approval, "reauth": True})
     assert not save.is_valid({"prompt": "x", "approval": approval, "reauth": False})
     assert not save.is_valid({"prompt": "x", "approval": "ABC", "reauth": True})
-    assert not validator("shelfItem").is_valid({"kind": "tool", "id": "a", "title": "b", "internal": "c"})
+    assert not validator("shelfItem").is_valid({"kind": "tool", "id": "a", "title": "b", "pinned": False, "internal": "c"})
+    pin = validator("shelfPinRequest")
+    assert pin.is_valid({"kind": "tool", "id": "a"}) and pin.is_valid({"kind": "guidebook", "id": "a" * 200})
+    assert not pin.is_valid({"kind": "tool"}) and not pin.is_valid({"kind": "x", "id": "a"})
+    assert not pin.is_valid({"kind": "tool", "id": ""}) and not pin.is_valid({"kind": "tool", "id": "a", "extra": 1})
 
 
 @pytest.mark.asyncio
@@ -72,3 +76,15 @@ async def test_the_routes_are_the_ones_the_gate_serves_and_its_answers_fit(gate,
         async with http.get(f"{base}/threads/{thread}/shelf/nobody") as response:
             assert response.status == 403
             assert "403" in SCHEMA["x-routes"]["roomShelf"]["statuses"]
+        # the pin routes: the same checks as the schema declares, and an answer that fits it
+        pins = f"{base}/threads/{thread}/shelf/alpha/pins"
+        for method, route in (("PUT", "roomShelfPin"), ("DELETE", "roomShelfUnpin")):
+            body = {"kind": "tool", "id": "sample-tool"}
+            validator("shelfPinRequest").validate(body)
+            async with http.request(method, pins, json=body) as response:
+                assert response.status == 204 and response.headers["Cache-Control"] == "no-store"
+                assert "204" in SCHEMA["x-routes"][route]["statuses"]
+            async with http.request(method, pins, json={"kind": "tool"}) as response:
+                assert response.status == 400 and "400" in SCHEMA["x-routes"][route]["statuses"]
+        async with http.get(f"{base}/threads/{thread}/shelf/alpha") as response:
+            validator("shelf").validate(await response.json())

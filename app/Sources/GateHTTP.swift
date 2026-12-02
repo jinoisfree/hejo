@@ -264,6 +264,7 @@ enum OutgoingFileProblem:Error,Equatable {
                 let id: String
                 let kind: RoomShelfItem.Kind
                 let title: String
+                let pinned: Bool?
             }
             let items: [Item]
         }
@@ -277,8 +278,21 @@ enum OutgoingFileProblem:Error,Equatable {
         try check(response)
         let catalog = try JSONDecoder().decode(Catalog.self, from: data)
         return .items(catalog.items.map {
-            RoomShelfItem(id: $0.id, kind: $0.kind, title: $0.title, pinned: nil, lastUsed: nil)
+            RoomShelfItem(id: $0.id, kind: $0.kind, title: $0.title, pinned: $0.pinned, lastUsed: nil)
         })
+    }
+    /// PUT pins one shelf reference of the room, DELETE removes it; the door answers 204 for both, also when nothing changed.
+    func setRoomShelfPin(_ scope: RoomShelfScope, kind: RoomShelfItem.Kind, id: String, pinned: Bool) async throws {
+        var request = try client.authorizedRequest(
+            components: ["v1", "rooms", scope.roomID, "threads", scope.threadID, "shelf", scope.employeeID, "pins"]
+        )
+        request.httpMethod = pinned ? "PUT" : "DELETE"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = 8
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["kind": kind.rawValue, "id": id])
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let (_, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 204 else { try check(response); throw FileTransferFailure.unavailable }
     }
     nonisolated static func prepareUploads(_ urls:[URL]) throws ->[Int] {
         try urls.map {url in

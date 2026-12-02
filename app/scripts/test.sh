@@ -37,6 +37,7 @@ printf '%s\n' 'AT-HF-23 PASS'
 "${HEJO_PYTHON:-python3}" Tests/rooms_fixture.py .build/app-tests --membership
 "${HEJO_PYTHON:-python3}" Tests/agent_management_fixture.py .build/app-tests
 "${HEJO_PYTHON:-python3}" Tests/room_shelf_process_fixture.py .build/app-tests
+"${HEJO_PYTHON:-python3}" Tests/room_shelf_pins_fixture.py .build/app-tests
 
 "${HEJO_PYTHON:-python3}" Tests/room_approval_fixture.py .build/app-tests
 "${HEJO_PYTHON:-python3}" Tests/room_approval_restart_fixture.py .build/app-tests

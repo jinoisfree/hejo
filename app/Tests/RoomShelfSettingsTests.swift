@@ -157,12 +157,13 @@ import AppKit
     try await waitFor { page.shelf.items.map(\.id) == ["guide-b"] }
     let pinColumn = try homeRequire(page.shelf.table.tableColumns.first { $0.identifier.rawValue == "pin" },
                                     "shelf pin column")
-    let pinCell = try homeRequire(page.shelf.tableView(page.shelf.table, viewFor: pinColumn, row: 0) as? NSTextField,
-                                  "authenticated shelf pin cell")
-    try check(pinCell.stringValue == "확인되지 않음", "the authenticated catalog must display missing pin data as unknown")
-    try check(pinColumn.width >= pinCell.intrinsicContentSize.width, "the unknown pin label fits in the shelf column")
-    try check(page.shelf.items.allSatisfy { $0.pinned == nil && $0.lastUsed == nil },
-              "read-only catalog does not add shelf usage or pin data")
+    // The door now says whether each item is pinned (AC-W4-b): an unpinned item offers a pin button.
+    let pinCell = try homeRequire(page.shelf.tableView(page.shelf.table, viewFor: pinColumn, row: 0) as? NSButton,
+                                  "authenticated shelf pin button")
+    try check(pinCell.title == "고정", "the authenticated catalog offers an unpinned item for pinning")
+    try check(pinColumn.width >= pinCell.intrinsicContentSize.width, "the pin button fits in the shelf column")
+    try check(page.shelf.items.allSatisfy { $0.pinned == false && $0.lastUsed == nil },
+              "the catalog adds no usage data and nothing is pinned yet")
     print("ROOM_SHELF_UNKNOWN_PIN_AUTHENTICATED_PASS")
     let lastUsedColumn = try homeRequire(page.shelf.table.tableColumns.first { $0.identifier.rawValue == "lastUsed" },
                                          "shelf last used column")
@@ -299,4 +300,74 @@ import AppKit
     try check(!shelf.members.isEnabled && !shelf.refreshButton.isEnabled && shelf.table.numberOfRows == 0 && calls.count == 8,
               "archived rooms never load an agent shelf")
     print("ROOM_SHELF_PROJECTION_APP_PASS")
+}
+
+/// AC-W4-d: the pin buttons of the room shelf, through the real table, the real gate and its journal.
+@MainActor func roomShelfPinsNetwork(_ args: [String]) async throws {
+    let fixture = URL(fileURLWithPath: args[2])
+    let store = try LocalStore(directory: fixture.appendingPathComponent("app"))
+    let client = GateClient(store: store, credentials: MemoryCredentials())
+    defer { client.stop() }
+    let controller = try testConversation(client: client)
+    let view = ConversationView(controller: controller)
+    try client.pair(address: args[3], code: args[4], device: "isolated pin shelf")
+    try await waitFor { controller.canSend && controller.model.groups.count == 1 && controller.model.messages.count == 1 }
+    let settings = PetSettingsWindow()
+    let page = settings.roomPermissions
+    page.bind(view)
+    page.sections.selectedSegment = 1
+    _ = page.sections.sendAction(page.sections.action, to: page.sections.target)
+    let shelf = page.shelf
+
+    func use(_ mode: String) async throws {
+        try Data().write(to: fixture.appendingPathComponent("use-" + mode))
+        try await waitFor { FileManager.default.fileExists(atPath: fixture.appendingPathComponent("ready-" + mode).path) }
+    }
+    func pinButtons() -> [NSButton] {
+        let column = shelf.table.column(withIdentifier: NSUserInterfaceItemIdentifier("pin"))
+        return (0..<shelf.table.numberOfRows).compactMap { shelf.table.view(atColumn: column, row: $0, makeIfNecessary: true) as? NSButton }
+    }
+    func titles() -> [String] { pinButtons().map(\.title) }
+
+    try await use("initial")
+    let thread = try homeRequire(shelf.threads.itemArray.first { $0.title == "첫 조회 스레드" }, "thread")
+    shelf.threads.select(thread)
+    _ = shelf.threads.sendAction(shelf.threads.action, to: shelf.threads.target)
+    try await waitFor { shelf.items.map(\.id) == ["sample-tool", "sample-guide"] }
+    try check(shelf.items.map(\.pinned) == [false, false] && titles() == ["고정", "고정"],
+              "AC-W4-d every item the door lists shows an unpinned state and a pin button")
+
+    // Pin the tool with the real button; the list is read again and shows the new state.
+    pinButtons()[0].performClick(nil)
+    try await waitFor { shelf.items.map(\.pinned) == [true, false] && shelf.status.stringValue.isEmpty }
+    try check(titles() == ["고정 해제", "고정"], "AC-W4-d the list was read again after the pin")
+    try await use("pinned-once")                                   // the gate side asserts: one PUT row, tool pinned
+
+    // A failing door leaves the state as it was and says so.
+    try await use("failing")
+    pinButtons()[1].performClick(nil)
+    try await waitFor { shelf.status.stringValue.contains("고정을 바꾸지 못했어요") }
+    try check(shelf.items.map(\.pinned) == [true, false] && titles() == ["고정 해제", "고정"] && shelf.items.count == 2,
+              "AC-W4-d a refused pin changes nothing on screen")
+    try await use("recover")
+    shelf.refreshButton.performClick(nil)
+    try await waitFor { shelf.items.map(\.pinned) == [true, false] && shelf.status.stringValue.isEmpty }
+
+    // Unpin the tool (DELETE) with the real button.
+    pinButtons()[0].performClick(nil)
+    try await waitFor { shelf.items.map(\.pinned) == [false, false] && shelf.status.stringValue.isEmpty }
+    try await use("unpinned")                                      // the gate side asserts: the DELETE row, nothing pinned
+
+    // A door that does not say whether items are pinned gets no buttons at all.
+    let real = try homeRequire(shelf.query, "shelf query")
+    shelf.query = { scope in
+        guard case .items(let rows) = try await real(scope) else { return .unsupported }
+        return .items(rows.map { RoomShelfItem(id: $0.id, kind: $0.kind, title: $0.title, pinned: nil, lastUsed: nil) })
+    }
+    try await waitFor { shelf.items.count == 2 && shelf.items.allSatisfy { $0.pinned == nil } }
+    try check(pinButtons().isEmpty && shelf.table.numberOfRows == 2, "AC-W4-d no pinned field: zero pin buttons")
+    shelf.query = real
+    try await waitFor { shelf.items.map(\.pinned) == [false, false] }
+    try await use("done")
+    print("ROOM_SHELF_PINS_APPKIT_PASS")
 }

@@ -13,6 +13,11 @@ import subprocess
 import sys
 import time
 
+try:
+    from gate.tests.room_catalog_authority import authenticate
+except ModuleNotFoundError:   # run as a script by the installed double
+    from room_catalog_authority import authenticate
+
 
 def install_room_catalog(bin_dir: Path, scenario: str, request_log: Path) -> Path:
     """Create a fresh test bin directory, leaving it empty for the missing case."""
@@ -57,8 +62,10 @@ def process_exited(pid):
 
 
 def _serve(scenario: str, request_log: str) -> int:
-    request = json.load(sys.stdin)
+    raw = sys.stdin.buffer.read()
+    request = json.loads(raw)
     Path(request_log).write_text(json.dumps(request) + "\n", encoding="utf-8")
+    authenticate(raw)
     if scenario == "timeout":
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         Path(request_log).with_suffix(".pid").write_text(str(os.getpid()))
