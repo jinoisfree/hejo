@@ -35,7 +35,7 @@
 | AT-HHF-25 | REQ-HHF-07.AC-04 | AT-HHF-24의 새 홈·옛 값 홈에서 제거 | 영수증대로 hejo 키가 설치 전 상태로 돌아간다 |
 | AT-HHF-26 | REQ-HHF-07.AC-05 | 두 판. AT-HHF-19 환경에서 보조 블록의 `allowed_users`만 뺀다 | `beta`에게 보낸 글의 직원 턴 0(Hermes 인가 거부). `gate/`에 보조 허용 목록 기본값을 만드는 코드 없음(`grep -rn "allowed_users" gate --include=*.py`(시험 제외)는 YAML 다리 표 한 곳) |
 | AT-HHF-27 | REQ-HHF-03.AC-07 | 가짜 결과 주입: (가) 알려진 막힘 항목만 후보판 실패, (나) 알려진 막힘 항목 후보판 통과, (다) 알려진 막힘 + 다른 약속 시험 실패 | (가) 결과표에 `알려진 막힘(F7)` 1건, 종료 코드 ≠ 0, "보류: 약속 미입증"과 구별되는 표시. (나) "막힘 해소됨: 목록에서 지울 것" 경고, 다른 약속이 모두 통과면 종료 코드 0. (다) 종료 코드 ≠ 0, 두 항목이 각각 따로 표시 |
-| AT-HHF-30 | REQ-HHF-08.AC-01 | 서버 줄 후보(F4a), 기준판 조건 | `bash scripts/test.sh` 종료 0, `gateway_delivery` 사례: owner_allowed 1, owner_excluded·forwarder_missing·forwarder_allowlist_missing 0, project 1, stop 동작. `git diff 4763b72..<후보> -- gate/journal.py`는 이번 작업 커밋의 변경만(서버 줄 접기 고침 유지) |
+| AT-HHF-30 | REQ-HHF-08.AC-01 | 서버 줄 후보(F4a)와 시작점 `4763b72`를 같은 로그인 세션·같은 입력(기준판 archive, 서버 줄 GD 시험 키트 입력)으로 | `bash scripts/test.sh`(또는 같은 단계 분할 실행)에서 후보의 실패 집합 ⊆ 시작점의 실패 집합, 후보만 실패 0. 앱 단계 `settings_guard` 실패는 달라진 항목 이름이 실제 앱·에이전트가 쓰는 위치(예: `hejo` 앱 지원 폴더, `.codex`·`.claude`)일 때만 환경으로 인정하고, 시작점에서도 같은 방식으로 재현되거나 그 항목이 시험 프로세스의 쓰기 기록에 없어야 한다. `gateway_delivery` 사례: owner_allowed 1, owner_excluded·forwarder_missing·forwarder_allowlist_missing 0, project 1, stop 동작. `gate/journal.py`는 시작점과 같다 |
 | AT-HHF-31 | REQ-HHF-08.AC-02 | 서버 설치 직후(F4b) | `hejo-install --check` 0, 모든 프로필 문 링크 = 후보 릴리스, 보조 프로필 hejo 블록 = 새 값(값만 대조), 영수증의 그 대상 이전 값 = 옛 블록 |
 | AT-HHF-32 | REQ-HHF-08.AC-03 | 재시작 뒤 10분 | `gateway.log` 새 줄 중 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed` 0, 연결 프로필 수 = 재시작 전 |
 | AT-HHF-33 | REQ-HHF-08.AC-05 | 실패 시 | 롤백 뒤 링크 = `4763b7238b6e-click-proof`, `--check` 0, 보조 블록 = 옛 값 |
