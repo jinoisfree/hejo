@@ -12,8 +12,10 @@ import AppKit
     defer { window.orderOut(nil); client.stop() }
     try client.pair(address: args[3], code: args[4], device: "fixture")
     try await waitFor { controller.canSend }
+    let directoryLoader = args.contains("--directory-loader")
+    let expectedFaces = directoryLoader ? 2 : 6
     let people = controller.model.employees
-    try check(people.count == 6, "six fixture employees")
+    try check(people.count == expectedFaces, "fixture employee count")
     let ids = people.map(\.id)
     await controller.roomCommand("room_save", title: "시험 방", members: ids, lead: "beta")
     try await waitFor { controller.model.groups.count == 1 }
@@ -34,7 +36,7 @@ import AppKit
         view.refresh()
     }
     func photos(_ mode: String) async throws {
-        try await waitFor { faces.buttons.count == 6 && faces.buttons.allSatisfy { $0.imageView.avatar.image != nil } }
+        try await waitFor { faces.buttons.count == expectedFaces && faces.buttons.allSatisfy { $0.imageView.avatar.image != nil } }
         view.layoutSubtreeIfNeeded()
         window.displayIfNeeded()
         for button in faces.buttons {
@@ -58,7 +60,67 @@ import AppKit
             let png = try homeRequire(row.representation(using: .png, properties: [:]), "row image")
             try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(mode + ".png"))
         }
-        print("six matching pictures", mode)
+        print("\(expectedFaces) matching pictures", mode)
+    }
+    let marker = { homeDescendants(view, NSTextField.self).first { $0.identifier?.rawValue == "composer-recipient" && !$0.isHidden }?.stringValue }
+    if directoryLoader {
+        let employee = try homeRequire(people.first { $0.id == "beta" }, "fixture forwarder")
+        let applyHistory = try homeRequire(client.onHistoryFrame, "production history consumer")
+        var livePosts: [[String: Any]] = []
+        client.onHistoryFrame = { frame in
+            try applyHistory(frame)
+            if frame["type"] as? String == "message" { livePosts.append(frame) }
+        }
+        view.chooseHome(); view.createThread()
+        try await photos("home")
+        controller.model.configureHome { $0.channel = room }
+        view.chooseHome(); view.createThread()
+        try await photos("pinned")
+
+        func post(_ phase: String, replies: Bool) async throws {
+            view.createThread()
+            try await click(employee.name)
+            try check(marker() == "@" + employee.name && controller.draft.picks == ["beta"],
+                      "pinned face inserts the forwarder's mention")
+            controller.setText("Fixture " + phase)
+            let before = client.liveSequence
+            view.send()
+            let expected = before + (replies ? 2 : 1)
+            do {
+                try await waitFor { client.liveSequence >= expected && !controller.sending }
+            } catch {
+                throw TestFailure.assertion("directory composer \(phase): expected sequence \(expected), got \(client.liveSequence), sending=\(controller.sending), status=\(client.status)")
+            }
+            let owner = try homeRequire(livePosts.first { $0["text"] as? String == "@" + employee.name + " Fixture " + phase },
+                                        "app received the stored owner message")
+            let responses = livePosts.filter {
+                $0["thread"] as? String == owner["thread"] as? String && $0["role"] as? String == "employee"
+            }
+            try check(owner["room"] as? String == room && responses.count == (replies ? 1 : 0),
+                      "app received the expected room and thread outcome")
+            if replies {
+                try check(responses[0]["employee"] as? String == "beta" &&
+                          responses[0]["text"] as? String == "Fixture employee reply",
+                          "app received the selected employee's reply")
+            } else {
+                try await waitFor {
+                    view.notice.stringValue == "글은 저장됐지만 연결되지 않은 직원에게는 전달하지 못했어요."
+                }
+                view.layoutSubtreeIfNeeded()
+                try check(view.notice.frame.height > 0 && !view.notice.isHiddenOrHasHiddenAncestor &&
+                          controller.currentFailures.isEmpty && controller.draft.isEmpty,
+                          "the visible saved-but-undelivered notice has no retry draft")
+            }
+            try Data().write(to: store.directory.appendingPathComponent(phase + ".observed"))
+            print("DIRECTORY_COMPOSER " + phase)
+        }
+
+        try await post("connected", replies: true)
+        try await waitFor { FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("offline.ready").path) }
+        try await post("offline", replies: false)
+        try await waitFor(25) { FileManager.default.fileExists(atPath: store.directory.appendingPathComponent("restored.ready").path) }
+        try await post("restored", replies: true)
+        return
     }
     view.chooseEmployee(room)
     try await photos("group")
@@ -96,7 +158,6 @@ import AppKit
     view.chooseHome(); view.createThread()
     try await photos("reconnected home")
     try await click("직원 B")
-    let marker = { homeDescendants(view, NSTextField.self).first { $0.identifier?.rawValue == "composer-recipient" && !$0.isHidden }?.stringValue }
     print("click selected:", controller.draft.picks == ["beta"], "inline marker:", marker() ?? "absent")
     try check(onlyActive && marker() == "@직원 B" && window.firstResponder === view.editor.editor, "active rows and inline recipient after mouse click")
     let keepFile = store.directory.appendingPathComponent("fixture.txt")
