@@ -299,3 +299,18 @@ GUI 로그인 세션에서 `bash scripts/test.sh`를 실행해 **종료 0**을 �
 | AT-HHF-32 | 재연결을 확인한 뒤 600초를 관찰했다. 재시작 뒤 추가된 `gateway.log`의 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed`는 각각 0건이었다. 관찰 종료 시 같은 서비스·런타임 PID와 연결 프로필 6개를 확인했다. |
 
 서버 적용 결과는 성공이다. 롤백 조건은 발생하지 않아 AT-HHF-33 복원은 실행하지 않았다. AT-HHF-34는 사장이 앱에서 보조 직원 한 명과 기본 직원에게 각각 글 한 건을 보내고 두 답장을 확인하는 관측으로 남아 있다.
+
+### F4b 롤백
+
+AT-HHF-34에서 사장이 보조 직원에게 글을 보낸 뒤 답장을 받지 못했다. 조사에서 보조 프로필의 플러그인이 별도 모듈로 적재됐고, 기본 문에서 그 프로필의 전달자를 찾지 못한 `hejo_profile_unserved`가 확인됐다. 승인된 AT-HHF-33 롤백을 한 번 수행했다.
+
+| 검사 | 관측 |
+|---|---|
+| 정지 직전 | 서비스 실행, 처리 중인 에이전트 0, 진행 작업 없음, 연결 프로필 6개. `launchctl bootout` 종료 0 |
+| 이전 릴리스 설치 | `4763b7238b6e-click-proof`의 `hejo-install --home`과 첫 `--check` 종료 0. 실제 문 링크 6개가 이전 릴리스를 가리킴 |
+| 백업 대조 및 복원 | 보조 블록 5개와 설치 영수증을 백업 값으로 복원. 최종 `hejo-install --check` 종료 0. 그 밖의 프로필 설정 값 대조 통과 |
+| 재개 | 원래 plist로 `bootstrap` 1회, 종료 0. 서비스 PID 929 → 4579, 런타임 PID 1109 → 4888, 연결 프로필 6 → 6 |
+
+백업은 `~/Library/Application Support/hejo-backups/hermes-follow-453057ef/`에 모드 `0700`으로 보존했다. 증거는 `.build/hermes-follow-f4/rollback/`의 `preflight.json`과 `operations.json`에 있다.
+
+재연결 뒤 600초 관찰을 마쳤다. 재시작부터 추가된 `gateway.log`에서 `hejo_profile_unserved`, `profile_mismatch`, `hejo_start_failed`는 각각 0건이었다. 관찰 종료 시 동일 PID와 연결 프로필 6개를 재확인했다. AT-HHF-33은 통과했다. 복원 후 실제 대화는 이 롤백 검증에 포함하지 않았다.
