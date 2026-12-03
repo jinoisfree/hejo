@@ -1,0 +1,48 @@
+# 새 스레드 표시 구현·자체 시험
+
+기준은 공개판 `5310bd161289346c48ad25689e6b547063715274`이며 작업 브랜치는 `role-workflow/thread-view-public-9faad5f5`다. [수락 시험](../../../tests/acceptance/HEJO-THREAD-VIEW.md)과 [계획 검증](plan-review.md)의 요구를 따랐다.
+
+새 글·수락 시험 커밋은 `7bd78be75a7fa87486e643ad472278670182c2dc`, 앱 회귀 보완을 포함한 최종 제품 커밋은 `7769fbfc12ab2ffc21c3fa40ee66c8cbcbe41882`다. 뒤의 보고서 커밋은 문서만 담는다.
+
+## 실제 변경
+
+- Controller는 메인 입력창에서 새 글을 접수할 때 대기 등록과 화면 선택을 한 번의 갱신으로 전달한다. View는 기존 기록 창과 펼침 상태를 재설정하고 받는 방과 스레드에 답글 입력 대상을 맞춘다. 인덱스가 늦게 오는 동안에는 로컬 첫 글의 전송 ID로 기록장 메시지와 카드를 연결한다. 실패하면 기존 되살리기에서 글과 첨부를 복구한다.
+- 목록은 펼친 카드에서 보이는 메시지를 읽기 기준으로 잡는다. 현재 읽던 답변 끝이 화면 안에서 자랄 때 그 끝의 오프셋을 보존한다. 새 카드 위치는 실측한 행과 clip 높이로 정한다. AppKit이 뒤늦게 행 높이를 반영하는 동안 clip 원점을 유지하고 리더 입력이 도착하면 위치 고정을 해제한다.
+- 분기 요청은 원본 스레드, 요청 ID, 연결 세대로 식별한다. 문은 기존 메시지 규격의 선택 필드 `client_msg_id`에 요청 ID를 담아 실시간 분기 생성과 같은 요청의 재응답에 돌려준다. 기록장 저장 형식은 기존 것을 사용한다. 이전 문 버전은 이 응답 필드를 보내지 않으므로 새 앱에서 직접 요청한 분기의 자동 열기는 갱신된 문과 함께 사용할 때 검증됐다.
+- 적용 명세는 [방 작업실](../../spec/current/hejo-room-workspace.md)에 반영했다. 설치 앱 교체나 운영 연결 작업은 수행하지 않았다.
+
+기존 AT-WJ-02는 펼친 카드가 없을 때 목록 끝에서 0pt 또는 1.5pt 떨어진 독자의 끝 간격도 검사한다. 첫 구현에서 행 높이 44pt의 증감을 따라가지 못한 표본을 확인했다. 마지막 제품 커밋은 화면 안에 펼친 카드가 있으면 메시지 앵커를 사용하고, 펼친 카드가 없는 목록 끝에서는 기존 끝 간격을 복원한다. 수정 전 로그는 `.build/thread-view/app-verified.log`다.
+
+## 프레임 관측
+
+격리한 가짜 방과 루프백 문, 실제 AppKit 창에서 측정했다. 기록 위치는 작업본 기준 `.build/thread-view/`다. `restored/<경우>/frames.jsonl`에 레이아웃을 마친 표시 표본이, `layout.jsonl`에 이동 및 행 높이 이벤트가, `requests.json`에 기록 조회가 있다. 표의 y와 높이는 pt다.
+
+| 수락 시험 | 관측 |
+|---|---|
+| TV-01 | 기준판 일반 방에서 카드 상단 1958, clip 하단 1896으로 62pt 차이가 났다. 카드 한 개가 선택·펼침·입력 대상으로 연결되지 않았다. 수정 후 일반 방의 접수 프레임은 카드 y=1774, 높이 134, clip y=1308, 높이 600이었다. 홈과 과거 구간에서도 전송·기록 조회를 보류한 채 대기 본문과 목적지를 확인했다. 확인 이후 표시가 안정될 때까지 30개 표본을 추가 검사했고 새 글 이동 명령은 한 번이었다. |
+| TV-02 | 목록 끝까지 80pt 남은 곳에서 중간 답글을 읽는 경우와 과거 답글에서 각각 60프레임을 관측했다. 별도 스레드의 스트리밍, 첨부, 원격 분기와 새 글이 들어오는 동안 기준 문장의 최대 y 편차는 두 경우 모두 0pt였다. 수동으로 아래 구간을 읽을 때 새 카드와 업데이트된 답글·첨부가 각각 한 건임을 확인했다. 별도 양성 대조에서 현재 답변 높이가 20pt 넘게 자랄 때 끝 위치의 편차가 1pt 이내였다. |
+| TV-03 | 일반 clip 800×600, 작은 clip 616×298에서 측정했다. 세 줄 글의 카드와 clip을 각각 높이 168로 맞췄을 때 상하단이 일치했다. 1222pt 카드의 첫 프레임에서 카드와 clip 상단은 y=1774였다. PNG 첨부 카드는 대기 중 172pt, 실측 후 309pt였다. 작은 창에서 첫 줄을 볼 수 있었고 수동 스크롤 후 마지막 내용까지 도달했다. 카드 내부 배치와 clip은 대기·확인·안정화 표본에 기록했다. |
+| TV-04 | 접수 전 크기 제한 거절, 접수 후 서버 거절, PNG를 포함한 초안 복구와 재시도를 실행했다. 실패·재시도 요청 두 건 중 기록된 첫 글은 한 건이었다. A로 돌아가 초안을 작성한 뒤 B 확인과 다른 기기 글·직원 답장·분기를 전달하고 재연결했다. 현재 화면과 초안을 보존했고 직접 요청한 분기는 해당 부모에서 만든 카드를 열었다. |
+
+## 재현 명령과 증거
+
+시험용 Python과 고정 Sparkle 프레임워크를 사용했다. 게이트웨이 시험에는 Hermes 의존성, pytest, pytest-asyncio, PyYAML 및 선택적 명부 읽기 모듈을 제공했다. 각 pytest 실행은 짧은 시스템 임시 경로에 별도 홈을 만들었다. 개인값 검사는 임시 홈의 가짜 명부와 Git에 추가한 파일을 포함한다. 빌드에는 호스트의 기존 개발 서명 인증서를 지정했고 공개 빌드에서 Google 비밀값 주입을 껐다.
+
+| 명령 | 종료 | 결과와 상대 로그 |
+|---|---:|---|
+| `bash app/Tests/HistoryTransport.sh` 및 AppKit 하네스의 병렬 컴파일 | 0 | Swift 컴파일과 링크. `base-compile.log`, `restored/compile.log`. 병렬 컴파일에는 같은 스크립트의 swiftc 인수에 `-j 6`을 추가했다. |
+| `THREAD_VIEW_CASE=room python -m pytest -q app/Tests/HistoryChatEntryFixture.py` (변경 전) | 1 | 예상한 재현 실패. `base.log`, `base/frames.jsonl`. |
+| `THREAD_VIEW_CASE=<경우> python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 일반 크기 11경우(room, home, past, long, boundary, attachment, failure, background, past-background, current, reject) 및 `THREAD_VIEW_SMALL=1` 4경우(room, long, boundary, attachment). `CHAT_ENTRY_EVIDENCE`로 경우별 폴더를 지정했다. 각 종료 코드와 pytest 결과는 `restored/<경우>.exit`, `restored/<경우>.log`에 있다. |
+| `python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 기존 방 진입·위치 복구·검색·계정 전환·재시작 회귀. `restored/chat-entry.log`, `restored/chat-entry/`. |
+| `python -m pytest -q app/Tests/HistoryAutoloadFixture.py -k jump` | 0 | 36 통과. `restored/jump.log`. |
+| `bash app/scripts/build.sh` | 0 | 첫 제품 커밋의 독립 빌드는 `build-verified.log`, 최종 제품의 같은 빌드 스크립트 실행과 서명 검증은 `app-restored.log`의 BUILD_OK에 있다. |
+| `bash scripts/test.sh` | 1 | 첫 제품 커밋에서 마지막으로 실행한 gate·수락 pytest가 1,254 통과, 1 실패였다. `complete-suite.log`와 `complete-suite.exit`. 이 실행은 실패에서 멈췄다. 앞선 실행에서 같은 gate 검사 1,255개가 통과했고 실제 격리 게이트웨이 전달 AT-HF-22도 통과했다. 당시 시험 하네스 편집과 겹쳐 Swift가 입력 변경을 검출해 종료한 로그는 `full-final.log`다. |
+| `python -m pytest -q tests/acceptance/test_discord.py` | 1 | 기준판과 변경본 모두 파일 단위로 47 통과, AT-HD-46 한 건 실패. 상태 프레임 수를 기대한 단언이다. 기준판에서 같은 사례만 실행하면 통과한다. `reference-discord-file.log`, `discord-file.log`, `reference-discord.log`. |
+| `bash app/scripts/test.sh` | 1 | 최종 제품에서 빌드·앱 단위 시험 후 기존 결과 버튼 사례 `padded`가 대기 시간 초과로 중지됐다. `app-restored.log`. |
+| `bash -c "$(sed -n '1,8p;28,$p' app/scripts/test.sh)" app/scripts/test.sh` | 0 | 같은 최종 제품 바이너리에서 실패했던 결과 버튼 시험부터 원래 스크립트 끝까지 재실행했다. padded, 방 작성·실패 복구, AT-WJ-02의 0·1.5pt 두 사례(각 종점 오차 0pt), 공개 문 연결 해제까지 통과했다. `app-retry.log`, `app-retry.exit`. |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0 | 전체 스크립트 마지막 버튼 검사도 별도 통과했다. `buttons-final.log`. |
+| `python3 scripts/scan_private.py` | 0 | 작업 문서·수락 시험·제품 코드를 Git에 추가한 뒤 임시 홈과 가짜 명부로 검사했다. `scan-final.log`. |
+
+## 인계 시점의 원격 상태
+
+`git ls-remote github refs/heads/main`의 원격 끝은 `a475f51b35f90821b703751c1befff5629cddf09`였다. 로컬 추적 참조는 기준 커밋을 가리켰고 이 작업본에는 새 원격 커밋 객체가 없었다. 두 판의 통합과 통합 후 검증은 미수행이다. 검토자는 먼저 원격 변경 처리 방향을 확인해야 한다.
