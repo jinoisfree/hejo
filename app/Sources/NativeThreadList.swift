@@ -177,7 +177,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
                 heldTarget?.target.topIfTall == true ? contentView.bounds.minY : nil
         }
     }
-    var onReaderInput: (() -> Void)?
+    var onReaderInput: ((_ mouseDown:Bool) -> Void)?
     private var isScrollingToTarget: Bool { waitingForTarget || scrollMotion != nil }
 
     func beginTargetPositioning() {
@@ -331,17 +331,17 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         if event.type == .keyDown,[49,115,116,119,121,123,124,125,126].contains(event.keyCode),let responder=window.firstResponder as? NSView {reading=responder===self || responder.isDescendant(of:self)}
         if reading {
             if event.type != .scrollWheel { traceInput(event.type == .keyDown ? "key" : "click") }
-            readerInput(wheel:event.type == .scrollWheel)
+            readerInput(wheel:event.type == .scrollWheel, mouseDown:event.type == .leftMouseDown)
             if event.type == .scrollWheel { requestHistoryEdges(delta:event.scrollingDeltaY) }
         }
     }
-    func readerInput(wheel:Bool){
+    func readerInput(wheel:Bool, mouseDown:Bool=false){
         keepGeneration += 1
         userScrolls+=1;entryActive=false;follow=nil;followTimer?.invalidate();followTimer=nil
         replyPlacement=nil
         stopTargetPositioning()
         if table.frame.height > measuredDocumentHeight { remeasure(force:true) }
-        onReaderInput?()
+        onReaderInput?(mouseDown)
         if wheel {wheelAt=clock()}
         loadViewportAfterPosition?.cancel()
         loadViewportAfterPosition = nil

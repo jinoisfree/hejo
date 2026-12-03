@@ -492,7 +492,23 @@ struct ConversationFailedSend: Identifiable {
         return stoppedTargets[key] ?? model.history.summaries[key]?.activity.lastSpeaker ?? key.employee
     }
     private(set) var interruptions: [ConversationKey:Date] = [:]
-    private(set) var branching: [ConversationKey:(at:Date, id:String, epoch:Int)] = [:]
+    private(set) var branchClickTimes: [ConversationKey:Date] = [:]
+    private final class BranchRequest {
+        let parent: ConversationKey
+        let epoch: Int
+        let id = UUID().uuidString.lowercased()
+        var frame: [String:Any] {
+            ["v":1,"type":"thread_branch","id":id,"room":parent.employee,"thread":parent.thread,"client_msg_id":id]
+        }
+        init(parent:ConversationKey, epoch:Int) { self.parent=parent; self.epoch=epoch }
+        // Public gates broadcast creation, but send an idempotent repeat only to its requester.
+        var candidates: [Int:ConversationKey] = [:]
+        var checking = false
+        var receipts = Set<Int>()
+        var repeatedCheck = false
+    }
+    private var branchRequest: BranchRequest?
+    func cancelBranchNavigation() { branchRequest=nil }
     private(set) var deleting = Set<ConversationKey>()
     private(set) var confirmingDelete: [ConversationKey:Date] = [:]
     private var checklistSelections:[String:(ReplyChecklist,Set<String>)]=[:]
@@ -554,12 +570,81 @@ struct ConversationFailedSend: Identifiable {
     }
     func branch(_ key:ConversationKey) async {
         guard model.groups[key.employee]?.isEmptyArchive != true else { return }
-        if let request=branching[key],clock().timeIntervalSince(request.at)<6 {return}
+        if let at=branchClickTimes[key],clock().timeIntervalSince(at)<6 {return}
         guard canSend else {transferFailed(GateFailure.notConnected);return}
-        let id = UUID().uuidString.lowercased()
-        branching[key]=(clock(),id,client.connectionEpoch);notifyChange()
-        do { try await client.send(["v":1,"type":"thread_branch","id":id,"room":key.employee,"thread":key.thread,"client_msg_id":id]) }
-        catch { branching[key]=nil;transferFailed(error) }
+        branchClickTimes[key]=clock()
+        if branchRequest?.parent == key {notifyChange();return}
+        let request=BranchRequest(parent:key,epoch:client.connectionEpoch)
+        branchRequest=request
+        notifyChange()
+        do { try await client.send(request.frame) }
+        catch { branchSendFailed(error,request:request) }
+    }
+    private func branchSendFailed(_ error:Error,request:BranchRequest) {
+        guard branchRequest === request else {return}
+        branchRequest = nil
+        branchClickTimes[request.parent] = nil
+        transferFailed(error)
+    }
+    private func openBranch(_ key:ConversationKey) {
+        branchRequest=nil
+        model.select(key)
+        revealThread(key)
+    }
+    private func branchCreated(_ frame:[String:Any],key:ConversationKey,parent:String) {
+        guard let request=branchRequest,canSend,request.epoch == client.connectionEpoch,
+              request.parent == ConversationKey(employee:key.employee,thread:parent) else {return}
+        if let id=frame["client_msg_id"] as? String {
+            if id==request.id {openBranch(key)}
+            return
+        }
+        guard !request.checking, let seq=frame["seq"] as? Int else {return}
+        let first=request.candidates.isEmpty
+        request.candidates[seq]=key
+        if first {
+            Task { await sendBranchCheck(request, repeatRequest:false) }
+        }
+    }
+    private func sendBranchCheck(_ request:BranchRequest,repeatRequest:Bool) async {
+        guard branchRequest === request, canSend, request.epoch==client.connectionEpoch else {return}
+        do {
+            if repeatRequest {
+                try await client.send(request.frame)
+                guard branchRequest === request, canSend, request.epoch==client.connectionEpoch else {return}
+            }
+            let ref=request.id+(repeatRequest ? "-end":"-start")
+            try await client.send(["v":1,"type":"roster","id":ref])
+        } catch { branchSendFailed(error,request:request) }
+    }
+    private func branchBoundary(_ frame:[String:Any]) {
+        guard let request=branchRequest,let ref=frame["ref"] as? String,
+              canSend,request.epoch==client.connectionEpoch else {return}
+        // The public gate processes commands on one socket in order. Its first roster
+        // reply fences off creation/errors. The second fences off the private receipt.
+        if ref==request.id+"-start" {
+            request.checking=true
+            Task { await sendBranchCheck(request,repeatRequest:true) }
+        } else if ref==request.id+"-end", request.checking {
+            if request.receipts.count==1,let seq=request.receipts.first,let child=request.candidates[seq] {
+                openBranch(child)
+            } else if request.receipts.count>1 && !request.repeatedCheck {
+                request.repeatedCheck = true
+                request.receipts.removeAll()
+                Task { await sendBranchCheck(request,repeatRequest:true) }
+            } else {
+                branchRequest=nil
+            }
+        }
+    }
+    private func branchReceipt(_ frame:[String:Any],seq:Int) {
+        guard let request=branchRequest,request.checking,canSend,request.epoch==client.connectionEpoch else {return}
+        // Include redacted or unrelated repeats as ambiguous evidence. Never apply them to the model.
+        request.receipts.insert(seq)
+        if frame["type"] as? String != "message" ||
+            (frame["branch_from"] as? [String:Any])?["thread"] as? String != request.parent.thread ||
+            frame["thread"] as? String != request.candidates[seq]?.thread {
+            request.candidates[seq]=nil
+        }
     }
     func deleteThread(_ key:ConversationKey) async {
         guard model.groups[key.employee]?.isEmptyArchive != true else { return }
@@ -650,6 +735,7 @@ struct ConversationFailedSend: Identifiable {
             guard state.store.settings.stateAccount == nil || (state.connected && state.hasFetched) else { return nil }
             return self.model.sidebar.discordLayout(rooms: self.model.rooms, hidden: self.model.hidden)
         }
+        client.onRepeatedSequence = { [weak self] frame,seq in self?.branchReceipt(frame,seq:seq) }
         client.onFrame = { [weak self] frame in self?.receive(frame) }
         if client.store.historyMode {
             model.history.readIntent = { [weak self] action,room,key in self?.historyLoading.read(action:action,room:room,key:key) }
@@ -662,6 +748,7 @@ struct ConversationFailedSend: Identifiable {
         }
         client.onCleanup = { [weak self] profiles in
             guard let self else { return }
+            self.cancelBranchNavigation()
             self.drafts = self.drafts.filter { !profiles.contains($0.key.employee) }
             self.pending = self.pending.filter { !profiles.contains($0.value.key.employee) }
             self.failures.removeAll { profiles.contains($0.key.employee) }
@@ -712,12 +799,13 @@ struct ConversationFailedSend: Identifiable {
             }
         }
         pollDeadlines()
-        let old=(confirmingDelete.count,interruptions.count,branching.count)
+        let old=(confirmingDelete.count,interruptions.count,branchClickTimes.count)
         model.expireTyping()
         let now=clock();confirmingDelete=confirmingDelete.filter{now.timeIntervalSince($0.value)<4}
         interruptions=interruptions.filter{key,at in working(key) && !employeeReplied(key,after:at)}
-        branching=branching.filter{now.timeIntervalSince($0.value.at)<6}
-        if historyChangePending || old != (confirmingDelete.count,interruptions.count,branching.count) {notifyChange()}
+        branchClickTimes=branchClickTimes.filter{now.timeIntervalSince($0.value)<6}
+        if !canSend {branchRequest=nil}
+        if historyChangePending || old != (confirmingDelete.count,interruptions.count,branchClickTimes.count) {notifyChange()}
     }
     func receive(_ frame: [String: Any], modelApplied: Bool = false) {
         performUpdates(deferringHistory: frame["seq"] is Int && client.hasPendingHistory) { receiveFrame(frame, modelApplied:modelApplied) }
@@ -760,9 +848,10 @@ struct ConversationFailedSend: Identifiable {
         }
         if frame["type"] as? String == "welcome", replicaAddress != client.store.settings.address {
             replyRequests.removeAll();replyUpdates.removeAll();lastClick.removeAll();editingComments.removeAll();commentDrafts.removeAll();opinionAttempts.removeAll();commentSelections.removeAll();commentFocus=nil;undoDeadlines.removeAll();batchFailures.removeAll();branchTarget=nil
-            todoDrawer.receive(["available":false]);resetCloses();prepareDraftAddress();model.resetReplica();newPostIDs=[];followup=nil;transferFailure=nil;bubbleProblems=[:];uploads=[:];activeUploads=[:];stoppedTargets=[:];interruptions=[:];branching=[:];deleting=[];confirmingDelete=[:];checklistSelections=[:];replicaAddress = client.store.settings.address
+            todoDrawer.receive(["available":false]);resetCloses();prepareDraftAddress();model.resetReplica();newPostIDs=[];followup=nil;transferFailure=nil;bubbleProblems=[:];uploads=[:];activeUploads=[:];stoppedTargets=[:];interruptions=[:];deleting=[];confirmingDelete=[:];checklistSelections=[:];replicaAddress = client.store.settings.address
         }
         if kind=="welcome" {
+            branchRequest=nil;branchClickTimes=[:]
             deadlineRefs=[:]
             // Requests that were waiting on the old connection are lost; their answers will never come.
             for card in Array(closesInFlight.keys) {failClose(card)}
@@ -781,12 +870,8 @@ struct ConversationFailedSend: Identifiable {
         }
         if let employee=(frame["room"] ?? frame["employee"]) as? String,let thread=frame["thread"] as? String {
             let key=ConversationKey(employee:employee,thread:thread)
-            if let parent = (frame["branch_from"] as? [String:Any])?["thread"] as? String,
-               client.replayComplete, let request = branching[ConversationKey(employee:employee,thread:parent)],
-               request.epoch == client.connectionEpoch,
-               !client.store.historyMode || request.id == frame["client_msg_id"] as? String {
-                branching[ConversationKey(employee:employee,thread:parent)] = nil
-                model.select(key);revealThread(key)
+            if kind=="message",let parent=(frame["branch_from"] as? [String:Any])?["thread"] as? String {
+                branchCreated(frame,key:key,parent:parent)
             }
             if frame["role"] as? String == "owner",frame["text"] as? String != "/stop" { stoppedTargets.removeValue(forKey:key) }
             if frame["role"] as? String == "employee" { interruptions[key]=nil }
@@ -811,7 +896,12 @@ struct ConversationFailedSend: Identifiable {
             transferFailure=nil;notice=""
             if !entry.draft.attachments.isEmpty {Task {await files.keepSent(entry.draft.attachments,date:entry.at)}}
         }
+        if kind=="roster" {branchBoundary(frame)}
         if frame["type"] as? String == "error" {
+            if let request=branchRequest,let ref=frame["ref"] as? String,
+               [request.id,request.id+"-start",request.id+"-end"].contains(ref) {
+                branchRequest=nil;branchClickTimes[request.parent]=nil
+            }
             deleting=[];makingRoom=false
             if let ref=frame["ref"] as? String {newPostIDs.remove(ref)}
             let entry=(frame["ref"] as? String).flatMap { pending.removeValue(forKey:$0) }
@@ -863,7 +953,7 @@ struct ConversationFailedSend: Identifiable {
         drafts[key,default:ConversationDraft()].picks=selected ? []:[employee]
         notifyChange()
     }
-    func cancelFollowup() {composeRevision+=1;followup=nil}
+    func cancelFollowup() {composeRevision+=1;followup=nil;cancelBranchNavigation()}
     private func saveFailure(_ key:ConversationKey,draft:ConversationDraft,reason:String,workspace:String?=nil,shown:String?=nil,newPost:Bool,place draftPlace:ConversationKey?=nil) {
         let address=workspace ?? replicaAddress,place=shown ?? model.selectionIdentity,destinationPlace=draftPlace
         failures.append(.init(key:key,draft:draft,newPost:newPost,reason:reason,workspace:address,shown:place,place:destinationPlace))

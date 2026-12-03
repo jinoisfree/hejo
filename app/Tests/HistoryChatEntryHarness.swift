@@ -216,6 +216,68 @@ import AppKit
                 view.chooseThread(draft)
                 try await wait("room-ready"){ !controller.historyLoading.busy }
             }
+            if scenario == "branch", let mode=ProcessInfo.processInfo.environment["THREAD_VIEW_BRANCH_CASE"] {
+                let reveal=controller.onRevealThread
+                var opened: [ConversationKey]=[]
+                controller.onRevealThread = { key,direct in opened.append(key); reveal?(key,direct) }
+                observedCard=draft.thread
+                let epoch=client.connectionEpoch
+                guard let action=list.contents.first(where:{ $0.id==draft.thread })?.actions.first(where:{
+                    $0.identifier=="branch-"+draft.thread && $0.enabled
+                }) else { throw HistoryFailure.server("branch_button_missing",retryable:false) }
+                action.invoke()
+                action.invoke()
+                try await control("branch-seen")
+                if mode=="switch" { view.chooseEmployee("beta") }
+                if mode=="navigate" { view.chooseThread(target) }
+                let keepPlace=["switch","navigate","reconnect"].contains(mode)
+                let selected=model.selected, composer=controller.composeKey
+                if keepPlace { controller.setText("Fixture saved draft") }
+                if mode=="reconnect" {
+                    try await control("reconnect")
+                    try await wait("branch-reconnected"){ client.connectionEpoch>epoch && controller.canSend }
+                }
+                if mode=="late" {
+                    try await Task.sleep(nanoseconds:6_500_000_000)
+                    controller.pollUpdates()
+                    try require(controller.branchClickTimes[draft]==nil && opened.isEmpty,"cooldown and pending branch lifetime")
+                    // A second click reaches the list monitor before the footer button.
+                    let point=list.convert(CGPoint(x:list.bounds.midX,y:list.bounds.midY),to:nil)
+                    guard let down=NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],
+                        timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)
+                    else { throw HistoryFailure.invalidResponse }
+                    list.observeInput(down)
+                    action.invoke()
+                }
+                if mode=="failure-retry" {
+                    try await wait("branch-failed"){ controller.transferFailure != nil }
+                    try require(opened.isEmpty,"failed request navigated")
+                    await controller.branch(draft)
+                }
+                let child=try JSONDecoder().decode(String.self,from:try await control("branch-child"))
+                let own=ConversationKey(employee:"alpha",thread:child)
+                if mode != "reconnect" {
+                    try await wait("branch-applied"){ model.messages.values.contains{ $0.key==own && $0.branchFrom==draft.thread } }
+                }
+                if !keepPlace {
+                    try await wait("branch-confirmed"){ model.selected==own && controller.composeKey==own }
+                }
+                try await control("branch-replay")
+                try await Task.sleep(nanoseconds:350_000_000)
+                try sample("after-confirmed-branch")
+                let observation:[String:Any]=["opened":opened.map(\.thread),"expectedChild":child,
+                    "room":model.selectionIdentity,"selected":model.selected?.readKey as Any? ?? NSNull(),
+                    "composer":controller.composeKey?.readKey as Any? ?? NSNull()]
+                try JSONSerialization.data(withJSONObject:observation,options:.sortedKeys)
+                    .write(to:evidence.appendingPathComponent("branch-navigation.json"))
+                try require(opened == (keepPlace ? []:[own]),"wrong branch navigation: "+opened.map(\.thread).joined(separator:","))
+                if keepPlace {
+                    try require(model.selected==selected && controller.composeKey==composer &&
+                                controller.draft.text=="Fixture saved draft","branch overwrote newer selection or draft")
+                }
+                print("THREAD VIEW PASS")
+                return
+            }
             view.createThread()
             if model.isHome { controller.pickHome("alpha") }
             if scenario == "reject" {

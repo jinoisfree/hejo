@@ -346,7 +346,10 @@ import UniformTypeIdentifiers
             if bottom { self.history.scrollTo(self.historyCardID(key),message:id,bottom:true) }
             else if self.navigation?.key == key { self.refresh() }
         }
-        history.onReaderInput = { [weak self] in self?.cancelReadingMovement() }
+        history.onReaderInput = { [weak self] mouseDown in
+            // A button press gets its navigation meaning from the button action.
+            self?.cancelReadingMovement(cancelBranch: !mouseDown)
+        }
         history.onViewport = { [weak self] ids in
             guard let self,self.controller.model.pinHistoryViewport(ids) else {return}
             DispatchQueue.main.async { [weak self] in self?.refresh() }
@@ -387,6 +390,7 @@ import UniformTypeIdentifiers
         }
         controller.onLocalPost = { [weak self] key, id in
             guard let self else { return }
+            controller.cancelBranchNavigation()
             cancelNavigation()
             resetReadingDisplay()
             enteringPlace = false
@@ -753,7 +757,8 @@ import UniformTypeIdentifiers
         history.stopTargetPositioning()
     }
 
-    private func cancelReadingMovement() {
+    private func cancelReadingMovement(cancelBranch:Bool=true) {
+        if cancelBranch { controller.cancelBranchNavigation() }
         let wasNavigating = navigation != nil
         cancelNavigation()
         if extendingOlder == nil, windowRequest != nil {
@@ -767,6 +772,7 @@ import UniformTypeIdentifiers
     }
 
     private func navigate(to key:ConversationKey,message:String?=nil,inHome:Bool=false,direct:Bool=true) {
+        controller.cancelBranchNavigation()
         cancelNavigation()
         controller.historyLoading.cancelThreadWindow()
         windowRequest = nil
@@ -1884,7 +1890,7 @@ import UniformTypeIdentifiers
         let target=replyMode && model.selected==thread.key
         let highlighted=messages.contains{$0.id==highlightedMessageID} && (highlightUntil.map{$0>islandModel.now} ?? (drawerSelectedID != nil))
         let now=controller.clock(),copiedLink=copiedID=="link:"+thread.id,copiedText=copiedID=="text:"+thread.id
-        let branchAsked=controller.branching[thread.key].map{now.timeIntervalSince($0.at)<6} ?? false
+        let branchAsked=controller.branchClickTimes[thread.key].map{now.timeIntervalSince($0)<6} ?? false
         let sure=controller.confirmingDelete[thread.key].map{now.timeIntervalSince($0)<4} ?? false
         let quiet=CardText.quiet(dark:dark),accent=NSColor.controlAccentColor
         var actions:[NativeThreadCard.Action]=[

@@ -70,7 +70,8 @@ async def main():
                     await emit("typing", employee="alpha", thread=THREAD, on=False)
                 elif kind == "thread_branch":
                     seen["branch"] += 1
-                    await message("‘✅ 작업 제어’에서 이어지는 스레드", thread=str(uuid.uuid4()), branch_from={"thread": THREAD})
+                    await message("‘✅ 작업 제어’에서 이어지는 스레드", thread=str(uuid.uuid4()), branch_from={"thread": THREAD},
+                                  client_msg_id=frame["client_msg_id"])
                 elif kind == "thread_delete":
                     seen["delete"] += 1
                     await emit("delete", msg_id=MESSAGE, scope="thread", room="alpha", thread=THREAD, at="2026-01-02T00:00:00Z")

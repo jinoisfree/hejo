@@ -10,13 +10,20 @@ from aiohttp import web
 import pytest
 
 from gate.history import HistoryError, HistorySession
-from gate.tests.support import airport, gate, pytest_sessionfinish, registered
+from gate.tests.support import airport, client, gate, pytest_sessionfinish, registered
 from app.Tests.HistoryAutoloadFixture import fixture_id
 
 
+BRANCH_CASES = ("late", "switch", "navigate", "concurrent", "failure-retry", "reconnect")
+branch_matrix = os.environ.get("THREAD_VIEW_CASE") == "branch" and not os.environ.get("THREAD_VIEW_BRANCH_CASE")
+
+
 @pytest.mark.asyncio
-async def test_chat_entry(gate, tmp_path):
+@pytest.mark.parametrize("branch_case", BRANCH_CASES if branch_matrix else [os.environ.get("THREAD_VIEW_BRANCH_CASE")])
+async def test_chat_entry(gate, tmp_path, client, branch_case):
     evidence = Path(os.environ.get("CHAT_ENTRY_EVIDENCE", ".build/chat-entry/acceptance")).resolve()
+    if branch_matrix:
+        evidence /= branch_case
     evidence.mkdir(parents=True, exist_ok=True)
     threads = [fixture_id(5000 + i) for i in range(130)]
     beta = [fixture_id(6000 + i) for i in range(3)] + [threads[9]]
@@ -105,11 +112,61 @@ async def test_chat_entry(gate, tmp_path):
         return await receive(frame, conn, **kwargs)
 
     gate.receive = delayed_send
+    if thread_view == "branch":
+        assert branch_case in BRANCH_CASES
+        branch_seen, branch_done = asyncio.Event(), asyncio.Event()
+        direct_ids, deliveries = [], []
+        peer_id = fixture_id(8001)
+        peer, _ = await client.pair() if branch_case == "concurrent" else (None, None)
+        original_branch = gate.thread_branch
+
+        def branch_row(identifier):
+            return next((r for r in gate.journal.records
+                         if r.get("_meta", {}).get("branch_client_msg_id") == identifier), None)
+
+        async def observed_branch(frame, conn):
+            identifier = frame["client_msg_id"]
+            if identifier == peer_id:
+                return await original_branch(frame, conn)
+            first = identifier not in direct_ids
+            direct_ids.append(identifier)
+            began = time.monotonic()
+            branch_seen.set()
+            if first and branch_case == "failure-retry" and len(direct_ids) == 1:
+                return await gate.server.error("thread_not_found", frame["id"], conn)
+            if first and branch_case in {"late", "switch", "navigate", "reconnect"}:
+                await asyncio.sleep(8 if branch_case == "late" else 1)
+            if first and peer is not None:
+                await peer.send_json(dict(frame, id=peer_id, client_msg_id=peer_id))
+                while not branch_row(peer_id):
+                    await client.read(peer)
+            await original_branch(frame, conn)
+            row = branch_row(identifier)
+            assert row is not None
+            deliveries.append(dict(child=row["thread"], first=first, elapsed=time.monotonic() - began))
+            if peer is not None and len(deliveries) == 2:
+                # Interleave a stale foreign row even inside the old gate's private confirmation.
+                await conn.send(gate.journal.replay(branch_row(peer_id)))
+            branch_done.set()
+        gate.thread_branch = observed_branch
     pairing = gate.auth.pair_code()
 
     async def control(request):
         nonlocal hold
         action = request.match_info["action"]
+        if action == "branch-seen":
+            await asyncio.wait_for(branch_seen.wait(), 5)
+            return web.json_response(True)
+        if action == "branch-child":
+            await asyncio.wait_for(branch_done.wait(), 15)
+            return web.json_response(deliveries[0]["child"])
+        if action == "branch-replay":
+            for conn in tuple(gate.server.connections):
+                for identifier in (peer_id, direct_ids[-1]):
+                    row = branch_row(identifier)
+                    if row:
+                        await conn.send(gate.journal.replay(row))
+            return web.json_response(True)
         if action == "answer":
             response = await gate.send(destination["room"], "Fixture answer", metadata={
                 "thread_id": destination["thread"], "expect_edits": True})
@@ -189,7 +246,7 @@ async def test_chat_entry(gate, tmp_path):
         str(Path("app/.build/history-transport-tests").resolve()),
         f"127.0.0.1:{gate.server.port}", pairing, str(tmp_path / "app-home"), threads[9],
         "chat-entry", str(fixture), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-        env={**os.environ, "HEJO_THREE_TAP_TRACE": str(trace)})
+        env={**os.environ, "HEJO_THREE_TAP_TRACE": str(trace), "THREAD_VIEW_BRANCH_CASE": branch_case or ""})
     try:
         stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=60)
         (evidence / "app.stdout.log").write_bytes(stdout)
@@ -198,6 +255,17 @@ async def test_chat_entry(gate, tmp_path):
         print(stdout.decode(), end="")
         if thread_view:
             assert b"THREAD VIEW PASS" in stdout
+            if thread_view == "branch":
+                assert branch_done.is_set() and not attempts
+                assert len(set(direct_ids)) == (2 if branch_case == "failure-retry" else 1)
+                own = [r for r in gate.journal.records if r.get("_meta", {}).get("branch_client_msg_id") in direct_ids]
+                assert len(own) == 1
+                if peer is not None:
+                    assert branch_row(peer_id)["thread"] != own[0]["thread"]
+                (evidence / "branch-delivery.json").write_text(json.dumps(dict(
+                    deliveries=deliveries, own=own[0]["thread"],
+                    other=branch_row(peer_id)["thread"] if peer is not None else None)))
+                return
             assert len(attempts) == (2 if thread_view == "failure" else 0 if thread_view == "reject" else 1)
             confirmed = [row for row in gate.journal.records if row.get("client_msg_id") in attempts]
             assert len(confirmed) == (0 if thread_view == "reject" else 1)
