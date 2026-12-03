@@ -255,30 +255,27 @@ import AppKit
         onFailure: () -> Void,
         apply: (HubClient.Me) -> Void
     ) async {
-        var delay: TimeInterval = 1
+        var retryDelay: TimeInterval = 1
         while !Task.isCancelled {
-            let me: HubClient.Me?
-            let retry: Bool
+            let wait: TimeInterval
             do {
-                me = try await fetch()
-                retry = true
-            } catch HubClient.Failure.unreachable {
-                me = nil
-                retry = true
+                let me = try await fetch()
+                // A request can finish successfully after this startup task was cancelled.
+                guard !Task.isCancelled else { return }
+                if let me {
+                    apply(me)
+                    return
+                }
+                // The keychain read is still pending. Keep the hub retry delay for a failed request.
+                wait = 0.5
             } catch {
-                me = nil
-                retry = false
+                guard !Task.isCancelled else { return }
+                if retryDelay == 1 { onFailure() }
+                guard error as? HubClient.Failure == .unreachable else { return }
+                wait = retryDelay
+                retryDelay = min(retryDelay * 2, MemberState.interval)
             }
-            // A request can finish successfully after this startup task was cancelled.
-            guard !Task.isCancelled else { return }
-            if let me {
-                apply(me)
-                return
-            }
-            if delay == 1 { onFailure() }
-            guard retry else { return }
-            do { try await sleep(delay) } catch { return }
-            delay = min(delay * 2, MemberState.interval)
+            do { try await sleep(wait) } catch { return }
         }
     }
 

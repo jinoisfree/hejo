@@ -8,6 +8,7 @@ import AppKit
 
     @MainActor private final class Fixture {
         let controller: ConversationController
+        let holdStateWait: Bool
         let accountLabel = NSTextField(labelWithString: "로그인 전")
         var account = ""
         var joins = 0
@@ -16,6 +17,10 @@ import AppKit
         var pushes: [[String: StateEntry]] = []
         var failures: [Bool] = []
         var calls: [Double] = []
+        var sleeps: [Double] = []
+        var failureSamples: [Bool] = []
+        var stateFetches: [Int?] = []
+        var stateWaitStarted = false
         var time: Double = 0
         var bearerReadyAt: Double = 0
 
@@ -23,7 +28,8 @@ import AppKit
         var state: MemberState { controller.model.memberState }
         var store: LocalStore { client.store }
 
-        init(directory: URL) throws {
+        init(directory: URL, holdStateWait: Bool) throws {
+            self.holdStateWait = holdStateWait
             let store = try LocalStore(directory: directory, historyMode: true)
             let client = GateClient(store: store, credentials: MemoryCredentials())
             controller = try testConversation(client: client)
@@ -44,11 +50,19 @@ import AppKit
                 try store.update { $0.petName = me.settings["petName"]! }
                 try state.join(member: account, hub: "fixture", legacy: me.settings)
                 joins += 1
-                state.connect(fetch: { [unowned self] _ in remote }, push: { [unowned self] edits in
+                state.connect(fetch: { [unowned self] revision in
+                    stateFetches.append(revision)
+                    return remote
+                }, push: { [unowned self] edits in
                     pushes.append(edits)
                     remote = StateDocument(rev: remote.rev + 1, items: MemberState.merge(remote.items, edits))
                     return remote
-                })
+                }, wait: holdStateWait ? { [weak self] _ in
+                    self?.stateWaitStarted = true
+                    // A real long poll stays pending for the entire test (bounded to five seconds).
+                    try await Task.sleep(nanoseconds: 60_000_000_000)
+                    throw TestFailure.assertion("held state wait returned before test completion")
+                } : nil, probe: holdStateWait ? { true } : nil)
                 connections += 1
             } catch { preconditionFailure("fixture setup failed: \(error)") }
         }
@@ -60,11 +74,14 @@ import AppKit
             Task {
                 await AppDelegate.syncMemberSettings(
                     fetch: {
+                        self.failureSamples.append(self.controller.stateFailure != nil)
                         guard self.time >= self.bearerReadyAt else { return nil }
                         self.calls.append(self.time)
                         return try await me()
                     },
                     sleep: { delay in
+                        self.sleeps.append(delay)
+                        self.failureSamples.append(self.controller.stateFailure != nil)
                         if let sleep { try await sleep(delay) }
                         self.time += delay
                     },
@@ -80,7 +97,8 @@ import AppKit
 
     static func run(_ args: [String]) async throws {
         let scenario = args[2]
-        let fixture = try Fixture(directory: URL(fileURLWithPath: args[3]))
+        let fixture = try Fixture(directory: URL(fileURLWithPath: args[3]),
+                                  holdStateWait: scenario == "failure" || scenario == "healthy")
         defer { fixture.stop() }
         switch scenario {
         case "backoff":
@@ -97,7 +115,10 @@ import AppKit
             fixture.bearerReadyAt = 15
             let task = fixture.start { member }
             await task.value
-            try check(fixture.calls == [15], "AT-SR-02 first request must follow credential readiness")
+            try check(fixture.calls.count == 1 && (15...15.5).contains(fixture.calls[0]),
+                      "AT-SR-02 first request must follow credential readiness")
+            try check(fixture.sleeps == Array(repeating: 0.5, count: 30) && fixture.failures.isEmpty,
+                      "AT-SR-02 quiet half-second credential checks")
             try await checkConnected(fixture, calls: 1)
         case "failure":
             var release: CheckedContinuation<Void, Never>?
@@ -121,10 +142,14 @@ import AppKit
             try check(fixture.calls == [0] && fixture.connections == 0, "AT-SR-05 rejected must stop")
             try check(fixture.failures == [true] && fixture.controller.stateFailure != nil, "AT-SR-05 failure")
         case "healthy":
+            fixture.bearerReadyAt = 0.3
             let task = fixture.start { member }
             await task.value
-            try check(fixture.calls == [0] && fixture.failures.isEmpty, "AT-SR-07 immediate healthy request")
+            try check(fixture.calls.count == 1 && (0.3...0.5).contains(fixture.calls[0]),
+                      "AT-SR-07 one request when briefly delayed credential is ready")
             try await checkConnected(fixture, calls: 1)
+            try check(fixture.failures.isEmpty && !fixture.failureSamples.contains(true) &&
+                      fixture.controller.stateFailure == nil, "AT-SR-07 healthy startup stays quiet")
         case "mixed-room":
             try await mixedRoom(fixture, args: args)
         default:
@@ -133,7 +158,13 @@ import AppKit
     }
 
     private static func checkConnected(_ fixture: Fixture, calls: Int) async throws {
-        try await waitFor(1) { fixture.state.hasFetched && fixture.controller.stateFailure == nil }
+        try await waitFor(1) {
+            fixture.state.hasFetched && fixture.controller.stateFailure == nil &&
+            (!fixture.holdStateWait || fixture.stateWaitStarted)
+        }
+        if fixture.holdStateWait {
+            try check(fixture.stateFetches == [nil], "first full state fetch while long poll is pending")
+        }
         fixture.time += 120
         await Task.yield()
         try check(fixture.calls.count == calls && fixture.connections == 1 && fixture.joins == 1,
