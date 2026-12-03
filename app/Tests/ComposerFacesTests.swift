@@ -149,4 +149,32 @@ import AppKit
     try await click("직원 B")
     try check(controller.draft.text == "복구" && marker() == "@직원 B", "retarget restored draft")
 
+    for scenario in ["local", "gate"] {
+        applyRoster(roster)
+        view.createThread()
+        if controller.draft.picks != ["alpha"] { try await click("직원 A") }
+        let file = store.directory.appendingPathComponent(scenario + ".txt")
+        try Data("fixture".utf8).write(to: file)
+        controller.setText(scenario)
+        controller.addAttachments([file])
+        view.send()
+        let waiting = store.directory.appendingPathComponent(scenario + ".waiting")
+        try await waitFor { FileManager.default.fileExists(atPath: waiting.path) }
+        if scenario == "local" {
+            applyRoster(roster.filter { $0["id"] as? String != "alpha" })
+        }
+        try Data().write(to: store.directory.appendingPathComponent(scenario + ".release"))
+        try await waitFor { controller.currentFailures.count == 1 }
+        let failed = controller.currentFailures[0]
+        let expectedReason = scenario == "local" ? "선택한 에이전트가 방에 없어요. 다시 선택해 주세요." : "에이전트 명부를 확인해 주세요."
+        try check(failed.reason == expectedReason, "rejected by the intended membership check")
+        controller.restoreFailure(failed.id)
+        try check(controller.draft.text == scenario && controller.draft.attachments == [file] &&
+                  controller.draft.picks == ["alpha"], "restore delayed upload draft and attachment")
+        try await click("직원 B")
+        try check(marker() == "@직원 B" && controller.draft.text == scenario &&
+                  controller.draft.attachments == [file], "retarget delayed upload draft")
+        controller.removeAttachment(file)
+    }
+
 }

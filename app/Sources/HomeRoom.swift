@@ -32,7 +32,7 @@ struct HomeRoom {
         return result
     }
     /// Channel mode follows Ddots.post: explicit calls win; only a leading alias is normalized.
-    func channelPost(_ text:String,picked:String?)->String {
+    func channelPost(_ text:String,picked:String?)->(text:String,recipient:String?) {
         var shown=text
         if text.hasPrefix("@") {
             let aliases=employees.flatMap{person in person.aliases.filter{!$0.isEmpty}.map{($0,person.name)}}.sorted{$0.0.count>$1.0.count}
@@ -45,9 +45,9 @@ struct HomeRoom {
         }
         // Calls to employees outside this room also count: the gate ignores them then falls back to lead.
         if mentioned(shown).isEmpty,let picked,let person=employees.first(where:{$0.id==picked}) {
-            return "@"+person.name+(shown.isEmpty ? "":" "+shown)
+            return ("@"+person.name+(shown.isEmpty ? "":" "+shown), person.id)
         }
-        return shown
+        return (shown, nil)
     }
     func destination(text:String,picked:String?)->Destination {
         let called=mentioned(text),allowed=Set(members.map(\.id))

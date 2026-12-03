@@ -816,6 +816,7 @@ struct ConversationFailedSend: Identifiable {
             let message:String
             switch frame["code"] as? String {
             case "room_deleted":message="이미 삭제한 방이에요."
+            case "room_member_required":message="선택한 에이전트가 방에 없어요. 다시 선택해 주세요."
             case "room_not_found":message="방을 찾지 못했어요."
             case "invalid_room":message="방 이름, 구성원 수, 대표 에이전트를 확인해 주세요."
             case "unknown_employee":message="에이전트 명부를 확인해 주세요."
@@ -933,6 +934,7 @@ struct ConversationFailedSend: Identifiable {
         let home=key.employee==HomeRoom.id || homeNew
         let channel=home ? model.homeChannel:nil,picked=draft.picks.first
         var outgoing=draft,target=key
+        var explicitRoomRecipient:String?
         guard !draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty else{return}
         if home {
             let employee:String
@@ -942,7 +944,7 @@ struct ConversationFailedSend: Identifiable {
                     notifyChange()
                     return
                 }
-                outgoing.text=model.home.channelPost(draft.text,picked:picked)
+                (outgoing.text, explicitRoomRecipient) = model.home.channelPost(draft.text,picked:picked)
                 employee=channel.id
             }
             else {switch model.home.destination(text:outgoing.text,picked:picked) {
@@ -967,7 +969,7 @@ struct ConversationFailedSend: Identifiable {
             saveFailure(target,draft:draft,reason:reason,newPost:newPost,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source,newPost:newPost,originalText:draft.text)
+        _=await transmit(target,draft:outgoing,place:source,recipient:explicitRoomRecipient,newPost:newPost,originalText:draft.text)
     }
     /// Existing-thread intent is independent of resident bodies. This bounded query
     /// authenticates the destination without adding its body to the display cache.
@@ -984,8 +986,10 @@ struct ConversationFailedSend: Identifiable {
         guard summary.conversationKey==key,summary.revision>(model.history.deletedThreads[key] ?? 0) else {throw HistoryFailure.changed}
         model.history.summaries[key]=summary
     }
+    private enum RoomSendError: Error { case recipientUnavailable }
     private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,newPost:Bool=false,originalText:String?=nil) async ->Bool {
         guard model.groups[key.employee]?.isEmptyArchive != true else { return false }
+        let selectedForNewPost = newPost ? recipient : nil
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
         let newPost = client.store.historyMode ? newPost : model.timeline(key).isEmpty
 #endif
@@ -1012,6 +1016,12 @@ struct ConversationFailedSend: Identifiable {
             }
             guard address == client.store.settings.address, epoch == client.connectionEpoch, canSend else { throw GateFailure.notConnected }
             if client.store.historyMode && !newPost && !draft.attachments.isEmpty {try await confirmReplyTarget(key)}
+            if let recipient = selectedForNewPost {
+                guard model.groups[key.employee]?.members.contains(recipient) == true,
+                      model.employees.contains(where: { $0.id == recipient }) else {
+                    throw RoomSendError.recipientUnavailable
+                }
+            }
             sendStarted = true
             try await client.send(["v":1, "type":"send", "id":id, "thread":key.thread,
                                    "text":draft.text.trimmingCharacters(in:.whitespacesAndNewlines), "client_msg_id":id, "files":uploaded.map(\.fileID)].merging(destination){$1})
@@ -1286,6 +1296,7 @@ struct ConversationFailedSend: Identifiable {
     private func transferMessage(_ error:Error)->String {
         if let error=error as? OutgoingFileProblem {return error.message}
         switch error {
+        case RoomSendError.recipientUnavailable:return "선택한 에이전트가 방에 없어요. 다시 선택해 주세요."
         case GateFailure.notConnected:return "연결이 복구된 뒤 다시 보내 주세요."
         case FileTransferFailure.tooLarge,GateFailure.tooLarge:return "너무 큼 · 첨부는 50 MiB까지 보낼 수 있어요."
         case FileTransferFailure.unauthorized:return "출입증을 확인하지 못했어요. 다시 연결해 주세요."

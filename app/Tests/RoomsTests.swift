@@ -42,7 +42,7 @@ import AppKit
     model.configureHome{$0.muted=false}
     try check(model.homeThreads.map(\.key)==[key],"AT80 channel mode shows channel journal only")
     for (text,picked,expected) in [("질문",Optional("alpha"),"@직원 A 질문"),("",Optional("alpha"),"@직원 A"),("@직원 B 질문",Optional("alpha"),"@직원 B 질문"),("@first 질문",Optional("beta"),"@직원 A 질문"),("질문",nil,"질문"),("@outside 질문",Optional("alpha"),"@직원 C 질문"),("@직원 A @직원 B",nil,"@직원 A @직원 B")] {
-        try check(model.home.channelPost(text,picked:picked)==expected,"AT80 channel post literal "+expected)
+        try check(model.home.channelPost(text,picked:picked).text==expected,"AT80 channel post literal "+expected)
     }
     model.markAllRead(HomeRoom.id);try check(model.memberState.read("thread:"+room+"/"+thread)==3,"AT87 channel read key uses original post seq, excluding edit and state")
     if let outputDirectory {
@@ -175,7 +175,7 @@ import AppKit
     try await post("default",answers:1,home:true)
     try await post("@first alias",answers:1,home:true)
     try await post("@outside outside",answers:1,home:true,picked:"alpha")
-    try await post("@직원 A @직원 B both",answers:2,home:true)
+    try await post("@직원 A @직원 B both",answers:2,home:true,picked:"alpha")
     view.chooseHome();view.createThread();controller.pickHome("alpha")
     controller.setText("");await controller.sendCurrent(homeNew:true)
     try check(controller.draft.picks == ["alpha"] && model.messages.count == expected, "empty channel post keeps target and creates no message")
