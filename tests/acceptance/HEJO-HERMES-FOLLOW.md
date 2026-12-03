@@ -40,3 +40,6 @@
 | AT-HHF-32 | REQ-HHF-08.AC-03 | 재시작 뒤 10분 | `gateway.log` 새 줄 중 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed` 0, 연결 프로필 수 = 재시작 전 |
 | AT-HHF-33 | REQ-HHF-08.AC-05 | 실패 시 | 롤백 뒤 링크 = `4763b7238b6e-click-proof`, `--check` 0, 보조 블록 = 옛 값 |
 | AT-HHF-34 | REQ-HHF-08.AC-04 | 사장이 앱에서 보조 직원 1명·기본 직원 1명에게 글(구현 담당은 보내지 않음) | 기록장 사본·로그에서 두 글 각각 그 직원 턴 1·답장 1 |
+| AT-HHF-35 | REQ-HHF-06.AC-08 | 두 판. 실제 Hermes 플러그인 적재기(`hermes_cli/plugins_loader`)가 기본 홈과 `beta` 홈을 각각 적재해, hejo 모듈 이름이 `hermes_plugins.hejo`와 `hermes_plugins.hejo__home_<digest>`로 다름을 시험이 먼저 단언한다. 각 홈의 `plugins/hejo`는 설치 도우미처럼 같은 릴리스를 가리키는 링크 | (가) 앱→`beta` 1:1 글: `beta` 턴 1·답장 1, `hejo_profile_unserved` 0. (나) `beta` 직원이 먼저 보내는 글(예: `send` 또는 시스템 알림): 앱 1건, `hejo_primary_unavailable` 0. (다) AT-HHF-20 (가)(나)(라)·AT-HHF-21·22도 이 환경에서 같은 결과. 모듈 이름이 같게 나오면 시험 실패(재현 조건 불충족) |
+| AT-HHF-36 | REQ-HHF-06.AC-08 | 가짜 적재: 같은 패키지를 두 모듈 이름으로 import, 한쪽 모듈을 다시 적재(`_evict_modules`와 같은 방식) 또는 전달자 연결 해제 | 다시 적재·해제 뒤 공유 등록표에 옛 객체가 남지 않는다(해제는 등록한 객체 자신일 때만 지움). 등록표 판 번호가 다르면 `hejo_profile_unserved`처럼 종류 이름만 남기고 대신 넣지 않음 |
+| AT-HHF-37 | REQ-HHF-06.AC-08 | 최종 커밋 `gate/`(시험 제외) | 프로필 사이 객체 조회(`_primary`·`_forwarders` 또는 대체 이름)는 공유 등록 한 곳을 거친다. `from .adapter import _primary`처럼 모듈 전역을 직접 읽는 곳 0 |

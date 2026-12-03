@@ -163,3 +163,29 @@
 6. **남은 것:**
    - AT-HHF-34: 사장이 앱에서 보조 직원 1명·기본 직원 1명에게 글 1건씩 보내고 답을 받는다. 그 뒤 검증자가 로그·기록장 사본으로 턴·답장을 확인한다.
    - 거부되면 롤백한다(AT-HHF-33).
+
+## 검증 판정: HEJO-HERMES-FOLLOW F4b(서버 적용) / 8회차
+
+1. **판정: 미완료(F4b 실패, 롤백 완료).** AT-HHF-34에서 사장이 보조 직원에게 보낸 글에 답이 없었다. 승인된 롤백 1회(AT-HHF-33)는 통과했다.
+2. **검증 조건:** 교차 모델. 롤백 보고 커밋은 `b4a90eb9a1f3595a6abf70ebd35d1be369490270`이고, `0aa030d`에서 바뀐 것은 impl-report 15줄뿐이다(코드 변경 0, 작업 트리 깨끗).
+3. **설계 적합성: 부적합(설계 오류).**
+   - 원인: 공식판과 기준판의 플러그인 적재기는 홈마다 다른 모듈 이름으로 플러그인을 불러온다. 처음 홈은 `hermes_plugins.hejo`, 다른 홈은 `hermes_plugins.hejo__home_<digest>`다([확인] v0.23.6 `hermes_cli/plugins_loader.py:842-849` `_directory_module_name`, `ebb026eef8` 같은 파일 `:657-664`).
+   - 그 결과 `gate/adapter.py:35-36`의 모듈 전역 `_primary`·`_forwarders`가 모듈마다 따로 생긴다.
+     - 기본 문은 보조 전달자를 찾지 못한다: `hejo_profile_unserved`, 12:29 설치 뒤 4건.
+     - 보조 전달자는 기본 문을 찾지 못한다: `hejo_primary_unavailable`.
+   - 시험 대역과 `gateway_delivery`는 한 모듈만 쓰는 환경이라 이 차이를 재현하지 못했다. 설계(2a)와 시험 설계(AT-HHF-19~23) 모두의 누락이다. 계획 담당 검증도 이를 놓쳤다.
+   - 기존 결함도 드러났다. `hejo_primary_unavailable`는 이전 설치본(`4763b72`)에서도 기동·종료 때마다 나왔다(2026-12-02 22:44부터 2026-12-03 20:47까지 매 재시작). 그래서 보조 직원이 먼저 보내는 알림(예: `gateway_shutdown` 알림)이 앱에 닿지 않았다. 이전 설치본은 앱→보조 수신을 기본 처리기 경로로 받아서 답장은 동작했다.
+4. **직접 확인한 것(읽기만):**
+   - 문 링크 6개 모두 `4763b7238b6e-click-proof`
+   - 보조 프로필 5개 config에 `role: forwarder`가 있고 `allowed_users`는 없음(옛 블록)
+   - `ai.hermes.gateway` PID 4579, 20:47:40 재시작
+   - 그 뒤 `gateway.log`에서 `hejo_profile_unserved`·`profile_mismatch`·`hejo_start_failed`·`hejo_primary_unavailable` 0줄
+   - `rollback/operations.json`: bootout·install·check·bootstrap 모두 0, 보조 블록 5개 복원, 관찰 600초, `AT_HHF_33: true`
+   - 백업은 보존돼 있다.
+5. **지적:**
+   - **V-10(설계 오류):** 프로필 사이 등록표가 플러그인 모듈 안에 있어서 실제 다중 홈 적재에서 공유되지 않는다. 공개 main `7794445`도 같은 코드라 다중 프로필 사용자에게 같은 결함이 있다.
+   - **V-11(시험 누락):** 실제 Hermes 적재기로 홈마다 다른 모듈 이름이 생기는 조건을 재현하는 시험이 없다.
+6. **남은 것:**
+   - TASK-07(공개 수정 + 재현 시험) → TASK-07b(서버 줄 이식·비교)
+   - F4b 재시도는 사용자의 새 승인이 있어야 한다.
+   - 복원 뒤 기본 직원·보조 직원 실제 대화는 사장 관측으로 확인한다.

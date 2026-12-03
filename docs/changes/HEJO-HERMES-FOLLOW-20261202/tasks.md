@@ -15,6 +15,8 @@
 | TASK-05 | 최종 비교, `scripts/test.sh`, 개인값 검사, 변경 범위 확인 | REQ-HHF-04 AC-03·04, REQ-HHF-05 | TASK-04 | 검증 완료(4회차, `7794445`) |
 
 | TASK-06 | 3회차 V-6·V-7: `app/Tests/`의 Python 연동 대역(`rooms_fixture.py`, `agent_management_fixture.py`, 같은 방식의 다른 대역)이 가짜 보조 직원과 실행 중 만든 직원에게 hejo 전달자를 연결. 로그인 세션에서 `bash scripts/test.sh` 종료 0(실패 시 같은 환경 `3546d2c` 비교) | REQ-HHF-05 AC-01, AT-HHF-16 | TASK-05 | 검증 완료(4회차, `7794445`) |
+| TASK-07 | 8회차 V-10·V-11: 공개 worktree에서 프로필 사이 공유 등록 한 곳 + 실제 적재기 다중 홈 시험(AT-HHF-35~37), 기존 AT-HHF-19~23·30 사례 재실행, 두 판 비교 | REQ-HHF-06 AC-08 | 8회차 | 대기 |
+| TASK-07b | TASK-07을 서버 줄 후보에 이식, AT-HHF-30 재측정(새 후보). F4b 재시도는 사용자 새 승인 뒤 | REQ-HHF-08 | TASK-07 | 대기 |
 
 ## 범위 밖 후속 (이 작업에서 하지 않음)
 
