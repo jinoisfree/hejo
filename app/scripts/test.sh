@@ -20,6 +20,11 @@ codesign --force --sign "${HEJO_SIGNING_IDENTITY:-hejo Local Development}" --tim
 codesign --verify --strict .build/hejo.app
 printf '%s\n' 'AT-HF-23 PASS'
 .build/app-tests "$PWD/.build/hejo.app/Contents/Resources/Pet"
+(
+  cd ..
+  "${HEJO_PYTHON:-python3}" -m pytest app/Tests/test_member_settings_retry.py -q -s \
+    -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider
+)
 "${HEJO_PYTHON:-python3}" Tests/network_fixture.py .build/app-tests
 "${HEJO_PYTHON:-python3}" Tests/conversation_fixture.py .build/app-tests
 "${HEJO_PYTHON:-python3}" Tests/pictures_fixture.py .build/app-tests
