@@ -1,6 +1,6 @@
 # HEJO-DIAG-ROOM 명세·설계·인계
 
-- 1판 · 상태: 초안 · 2026-12-03 · 사용자 결정: "안내만 바로잡기"(허용 방은 그대로, 안내를 hejo 실제와 맞춤)
+- 2판 · 상태: 초안 · 2026-12-03 · 사용자 결정: "안내만 바로잡기"(허용 방은 그대로, 안내를 hejo 실제와 맞춤), "흑우에 진단 도구함 켜기"(TASK-01 진단 뒤, [verdict](verdict.md) 1회차)
 - 앞선 작업: [HEJO-CLICK-PROOF](../HEJO-CLICK-PROOF-20261202/verdict.md)의 후속 후보 2개.
   - 직원 기억의 '버튼 승인 실패' 메모는 [HEJO-MEMO-TIDY](../HEJO-MEMO-TIDY-20261203/verdict.md)가 이미 고쳤다(완료). **이 작업에서 다시 하지 않는다.**
   - 이 작업은 남은 하나인 "진단 요청" 안내를 다룬다.
@@ -45,11 +45,15 @@
 
 **REQ-DR-02 고객 담당 직원에게 도구가 등록되지 않는 원인을 확정하고, 설정 의도대로 등록되게 한다.**
 - AC-04(진단): 임시 홈·가짜 명부·가짜 금고로 등록 블록을 재현하고, 실제 서버에서는 읽기 전용으로 확인해 등록 조건 셋 중 무엇이 거짓인지 보고한다. 실제 금고·비밀 파일을 열지 않고, 값을 출력하지 않는다. 판정은 참/거짓과 근거 줄만 적는다.
-- AC-05(고침): 원인이 등록 코드 안의 결함(예: hejo 공항인데 Slack 채널 값이 없어 `REQUESTERS`에서 빠짐)이면, 그 결함만 고쳐 hejo 공항에서는 hejo 허용 방이 있을 때 등록되게 한다. 원인이 명부·설정·금고의 값이면 고치지 말고 멈춰서 보고한다(사장 칸이기 때문). 다른 직원의 등록 여부는 기준과 같아야 한다.
+- AC-05(진단 결과, 확정): 원인은 고객 담당 직원 설정 `plugins.entries.team-kit.settings.packs.enabled`에 `diagnosis`가 없어서 `PackContext.register_tool`이 거부한 것이다. 코드 결함이 아니다.
+- AC-06(설정, 사장 승인 2026-12-03): 고객 담당 직원 설정의 `packs.enabled`에 `diagnosis` **하나만** 더한다(서버 적용 단계 TASK-02). 그 결과:
+  - 고객 담당에게 `team_diagnosis_request`가 등록된다.
+  - `diagnosis_*_read` 등 진단 담당 전용 도구는 고객 담당에게 **등록되지 않는다**. 후보 단계에서 가짜 공항으로 확인하고, 등록되면 멈추고 보고한다.
+  - 다른 도구함과 다른 직원의 등록 목록은 바뀌지 않는다.
 
 ## 3. 설계
 - 설명문·거부 문구: `diagnosis_requests.py`에 hejo용 문구 함수 하나를 두고, `description(profile)`이 공항 전송 스위치로 고른다. 허용 방은 `request_channels(profile, 'hejo')`와 같은 값에서 얻는다(두 번째 판정 없음).
-- 등록: `__init__.py` 등록 블록은 `description(requester)`를 그대로 부른다. 등록 조건 고침은 AC-05의 범위 안에서만 한다.
+- 등록: `__init__.py` 등록 블록은 `description(requester)`를 그대로 부른다. 등록 코드는 바꾸지 않는다(원인이 설정이므로 AC-06의 설정 한 줄로 푼다).
 - 대안(기각): 허용 방을 넓히기(사용자가 고르지 않음). 직원 기억 고치기(HEJO-MEMO-TIDY 범위, 이미 완료).
 
 ## 4. 수락 시험(명세 확정, 코드 미작성 → 운영 worktree `team-kit/tests/test_diagnosis_hejo_room.py`)
@@ -59,10 +63,16 @@
 | AT-DR-02 | AC-01 | 가짜 Slack 공항 | 설명문 == 기준 `worded(DESCRIPTION, profile)` |
 | AT-DR-03 | AC-02 | hejo, 허용 방 밖의 방 / 사장 원본 없음 | `ValueError`, 메시지가 한국어이고 허용 방 이름 포함 |
 | AT-DR-04 | AC-03 | 기준과 같은 허용·거부 입력 집합(기존 `test_diagnosis_requests.py` 포함) | 결과 동일, 기존 시험 기대값 변경 없이 통과 |
-| AT-DR-05 | AC-04·05 | 가짜 명부·금고에서 고객 담당 직원(hejo 공항, Slack 채널 값 없음 등 원인 재현) | 기준: 미등록 재현(`cause.log`). 후보: 등록됨. 업무 담당 등록 여부는 기준과 같음 |
+| AT-DR-05 | AC-05·06 | 가짜 공항에서 고객 담당의 `packs.enabled`를 [files-docs, cctv] / [files-docs, cctv, diagnosis]로 둠 | 앞: `team_diagnosis_request` 미등록. 뒤: 등록되고 `diagnosis_*_read`는 미등록, 다른 도구 목록은 앞과 같음. 업무 담당 결과는 기준과 같음 |
 
 ## 5. 작업
-- **TASK-01(후보, 운영 저장소):** worktree = AGENTS.local.md의 HEJO-DIAG-ROOM 줄(운영 `9ba92fee`에서). AC-04 진단 → AC-01·02·05 고침 → AT-DR-01~05 → diagnosis 관련 시험 전부를 기준·후보로 비교 → `./airport-check`(`--rebaseline` 금지) → 고친 파일·새 시험만 `git commit --only`. AC-05 멈춤 조건을 지킨다. 증거 수준 2. 증거 = worktree의 `.build/diag-room/`.
-- **TASK-02(서버 적용, 계획 담당 검증 + 사용자 재시작 승인 뒤):** 백업 → 실행 원본 교체 → `hermes-plugin-store --check` → 재시작 1회 → 고객 담당 직원의 도구 목록에 `team_diagnosis_request`가 있는지 확인(읽기). 증거 수준 3.
+- **TASK-01(후보, 운영 저장소):** worktree = AGENTS.local.md의 HEJO-DIAG-ROOM 줄(운영 `9ba92fee`에서). AC-04 진단은 완료됐다(verdict 1회차). 이어서 AC-01·02 고침 → AT-DR-01~05 → diagnosis 관련 시험 전부를 기준·후보로 비교 → `./airport-check`(`--rebaseline` 금지) → 고친 파일·새 시험만 `git commit --only`. 실제 설정은 이 단계에서 바꾸지 않는다. 증거 수준 2. 증거 = worktree의 `.build/diag-room/`.
+- **TASK-02(서버 적용, 계획 담당 검증 뒤. 사장이 재시작 1회·롤백 1회를 허가함, 2026-12-03):**
+  - 백업: 실행 원본 `diagnosis_requests.py`와 고객 담당 `config.yaml`을 0700 폴더에 둔다.
+  - `diagnosis_requests.py`를 교체한다.
+  - 고객 담당 `config.yaml`의 `packs.enabled`에 `diagnosis` 한 줄만 더한다. 다른 줄은 바이트가 같아야 한다.
+  - `hermes-plugin-store --check` → 재시작 1회.
+  - 확인(읽기): 고객 담당의 도구 목록에 `team_diagnosis_request`가 있고 `diagnosis_*_read`는 없다. 설명문에 Slack 문구가 없다.
+  - 실패하면 백업 두 개를 복원하고 재시작한다. 증거 수준 3.
 - 병렬 갈래: 없음(갈래 3개 미만: TASK 2개, 선행 의존).
-- 금지: 허용 방 변경, 금고·명부·설정 쓰기, 직원 기억 쓰기, git push, 운영 main 커밋·`./sync`, TASK-01 단계의 실행 원본 변경·재시작.
+- 금지: 허용 방 변경, 금고·명부 쓰기, TASK-02의 한 줄 외의 설정 쓰기, 직원 기억 쓰기, git push, 운영 main 커밋·`./sync`, TASK-01 단계의 실행 원본 변경·재시작.
