@@ -277,3 +277,22 @@
 6. **남은 것:**
    - (가) F4b 재시도: 새 후보 `62b0ec1`, handoff-f4 4절 절차, 롤백 대상 `4763b7238b6e-click-proof`. 사용자 새 승인이 필요하다.
    - (나) TASK-07d: 공개 github main이 `7794445`에서 `72ad59c`로 앞서갔다(다른 작업의 THREAD-VIEW·CLICK-PROOF 통합, `gate/` 20개 파일). 공개 수정 `7d6eeda`는 그 위에 통합하고 다시 검증한 뒤 푸시 승인을 받는다. 지금 브랜치 그대로는 빨리 감기가 아니다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW F4b 재시도 / 12회차
+
+1. **판정: 부분 완료(사장 관측 대기).** AT-HHF-31·32는 충족했고 롤백은 없었다. AT-HHF-34(사장 관측)가 남았다.
+2. **검증 조건:** 교차 모델. 설치 후보는 `62b0ec1122edcf24c5082526fc272a8e6ab486c7`, 보고 커밋은 `5487b65`(impl-report만)다. 사용자 재시도 허가(`1bce8af`) 범위 안에서 재시작 1회를 사용했다. 이 허가는 소진됐다.
+3. **설계 적합성:** handoff-f4 4절과 0절 재시도 조건대로 진행됐다.
+4. **직접 확인한 것(읽기만, 2026-12-04 00:10):**
+   - 문 링크 6개 모두 `62b0ec1122ed-hermes-follow`
+   - 설치본의 `gate/adapter.py`가 후보와 같고, `registrations.py`는 판 2다.
+   - 보조 5개 블록에 `role: forwarder`와 `allowed_users: [owner]`가 있다.
+   - `ai.hermes.gateway` PID 12293, 2026-12-03 23:59:07 시작
+   - 그 뒤 `gateway.log`에서 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed`·`hejo_primary_unavailable`·`hejo_registry_version_mismatch` 0줄
+   - 백업 `hermes-follow-453057ef`·`hermes-follow-62b0ec11` 보존
+   - 정지 알림 경로는 관측 기회가 없었다(재시작 뒤 정지 없음).
+5. **지적:** 없음.
+6. **남은 것:**
+   - AT-HHF-34: 사장이 보조 직원 1명·기본 직원 1명에게 글 1건씩 보내 답을 받는다. 그 뒤 검증자가 로그·기록장 사본으로 확인한다.
+   - 실패하면 승인된 롤백 1회를 쓴다.
+   - 그 뒤 TASK-07d를 진행한다.
