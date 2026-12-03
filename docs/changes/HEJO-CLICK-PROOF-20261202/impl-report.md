@@ -213,3 +213,36 @@ HTTP 한도와 닫힌 한도를 가를 실제 호출 근거가 남아 있지 않
 | AT-CP-54 | 0 | 연결 12개, 새 오류 0줄, 실행 바이트코드 일치 | `at-cp-54.log`, `apply.log` |
 
 실제 노션 붙이기의 성공과 한도 거부 0건은 사장 재시도 AT-CP-55에서 확인한다. 운영 저장소 반영과 푸시는 계획 담당의 후속 단계다.
+
+## TASK-08 · 공개 줄 통합과 운영 시험 수집
+
+**통합과 자체 시험 완료(증거 수준 2).** 공개 작업본 `hejo-click-proof-public-20261202`에서 `github/main`의 `7794445ab14976d2630d49a6033ea4b080978ee2`를 가져와 방 버튼 수정 커밋 `3b7593483b69ceaeef9e09c0343a78d5789846ea`와 충돌 없이 병합했다.
+
+| 변경본 | 전체 커밋 |
+|---|---|
+| 공개 코드 병합 | `c5d574447f727954c90df0253c4c896d72ced6dc` |
+| 공개 문서 | `cc3d1d9303c0ae82ff308e8aa0f293da5654b2dc` |
+| 문서 복사 원본(계획 저장소 main) | `c7f1954c868b8387f65d517777e3f67881467d90` |
+
+문서 후보 8개 중 `verdict.md` 167행에서 직원 식별자가 검출돼 그 파일을 제외했다. 나머지 7개의 공개 커밋 내용은 계획 저장소 원본과 바이트 단위로 일치한다. 최종 공개 커밋에는 병합 때 시험한 게이트 코드가 그대로 들어 있다. `ls-remote`에서 확인한 공개 원격 기준은 최종 공개 커밋의 조상이다.
+
+게이트 전체 첫 비교에서 기준은 751개 통과·3개 실패, 통합본은 762개 통과·4개 실패였다. 통합본에서만 실패한 대량 삭제 시험은 웹소켓이 코드 1012로 닫혔다. 그 시험의 단독 재실행은 통과했고, 다른 시험 명령과 겹치지 않게 돌린 통합본 전체에서도 재현되지 않았다. 최종 비교에서 두 쪽에 공통인 실패는 슬랙 승인 버튼 번역 1건과 게이트웨이 진행 시험의 `yaml` 모듈 누락 2건이다.
+
+| 실행 | 종료 | 관측 | 공개 작업본 로그(`.build/click-proof/merge/`) |
+|---|---:|---|---|
+| `run-gate.sh -q gate/tests/test_click_proof.py gate/tests/test_room_request_guards.py` | 0 | 22개 통과 | `acceptance.log` |
+| `run-gate.sh -q gate/tests` · 원격 기준 | 1 | 751개 통과·3개 실패 | `suite-baseline.log` |
+| `run-gate.sh -q gate/tests` · 통합본 첫 실행 | 1 | 762개 통과·4개 실패 | `suite-candidate.log`, `suite-comparison-initial.log` |
+| 대량 삭제 시험 단독 재실행 | 0 | 1개 통과 | `deletion-retry.log` |
+| `run-gate.sh -q gate/tests` · 통합본 단독 재실행 | 1 | 763개 통과·3개 실패 | `suite-candidate-serial.log` |
+| `compare-suites.py suite-baseline.log suite-candidate-serial.log` | 0 | 통합본에서만 실패한 노드 0개 | `suite-comparison.log` |
+| `scan_private.py` · 코드 병합 / 문서 커밋 | 0 / 0 | 두 지점에서 지적 0개 | `scan-private-merge.log`, `scan-private-docs.log` |
+
+운영 커밋 `c25bd22b15a855bb6471dcc398713726ac7392ac`의 두 시험을 `~/.hermes/plugin-store/team-kit/tests/`에 배치하고, 그 위치에서 운영 지침의 게이트웨이 파이썬과 `PYTHONPATH`로 돌렸다. 종료 0, 16개 통과. 배치 뒤에도 두 시험은 원본 커밋과 바이트 단위로 일치했고 실행 중인 노션 `api.py` 또한 해당 커밋과 일치했다. 로그는 운영 작업본 `.build/notion-append/test-collection/{install-tests,pytest}.log`에 있다.
+
+| 실행 위치에 배치한 시험 | SHA-256 |
+|---|---|
+| `test_notion_budget_diagnostic.py` | `5880430c32b7e14ff3411442714deca32584e089aba576aa4610d88649f9914b` |
+| `test_notion_append_budget.py` | `3fbecad7fbbae06e7a785296c203717792ddaaf8787fda15800b4b9f06f03aef` |
+
+다음 단계는 계획 담당의 독립 검증과 공개 푸시 승인, 운영 자동 수집 뒤 원격 반영 확인이다.
