@@ -219,3 +219,32 @@
    - **V-12(설계 오류, 계획 담당 AT-HHF-36):** 모듈 재적재를 이유로 살아 있는 등록 객체를 버리지 않는다. 등록의 수명은 객체 자신이 정한다: 약한 참조가 살아 있고 `is_connected`이며, 등록한 객체의 해제(연결 끊김) 전까지다. 같은 프로필에 새 객체가 연결되면 교체한다. 판 번호 불일치 차단은 유지한다.
    - **V-13(시험 누락):** 실제 게이트웨이에서 연결 뒤 강제 재탐색을 한 다음 양방향 전달을 확인하는 시험이 없다.
 6. **남은 것:** TASK-07c(V-12·V-13) → TASK-07b(서버 줄 이식). F4b 재시도는 사용자 새 승인 뒤에 한다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-07c(재탐색 유지) / 10회차
+
+1. **판정: 완료(TASK-07·07c).** AT-HHF-35·36(9회차 개정)·37을 충족한다. 다음 단계는 TASK-07b(서버 줄 이식)다.
+2. **검증 조건:** 교차 모델. 대상은 공개 브랜치 `hejo-hermes-follow-public-20261202`다. 코드 커밋은 `2457c1082e55a740c4b88877826647bdc95087d9`, 보고 커밋은 `7d6eedacde08164b2be7b711f333e71c9c515930`(impl-report만)이다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 적합.**
+   - `gate/registrations.py`(판 2)의 등록 수명은 객체가 정한다: 약한 참조가 살아 있고 `is_connected`여야 한다. 같은 프로필은 교체되고, 해제는 등록한 객체 자신일 때만 된다.
+   - 모듈 재적재 무효화를 제거했다(V-12 해소).
+   - 공유 슬롯 판 번호 불일치 때 차단하고 종류 이름만 로그에 남기는 동작은 유지된다.
+   - Hermes 본체·runner 내부 속성은 제품 코드에서 쓰지 않는다. 시험만 `runner.adapters`·`_profile_adapters`를 관찰한다.
+   - ADR-0002에 맞는다: Hermes의 홈별 적재와 재탐색 동작에 hejo가 맞춘다.
+4. **직접 확인한 것(`.build/hermes-follow/task07c/`):**
+   - 수정 전 재현(`red-{base,candidate}`): 종료 1/1. 두 홈 모듈이 교체되고 어댑터는 유지된 뒤 `RELOADED_DELIVERY_RESULT`가 턴 0·답장 0·보조 발신 0이었다. 9회차의 코드 읽기 추론이 실행으로 확인됐다.
+   - 수정 후(`gateway-{base,candidate}`):
+     - 종료 0/0
+     - `PLUGIN_MODULES_RESULT distinct`
+     - 기본·`beta` 재탐색 `module_reloaded`·`adapter_retained`
+     - 재탐색 뒤 기본·`beta` 각각 턴 1·답장 1, 보조 발신 1
+     - 남은 `hejo_profile_unserved` 1줄씩은 의도한 `forwarder_missing` 사례다(`AUTHORIZATION_RESULT` 바로 앞).
+   - `comparison/compare.json`:
+     - hejo `2457c10`, 기준 `ebb026eef8`, 후보 `a6d60eda2aa6`
+     - 미입증 약속·경고·격리 실패 0
+     - 알려진 막힘은 F7 `project` 한 건, 판정 "보류: 알려진 막힘"
+   - `full.log` 끝: `APP_TEST_OK`, `RESULT_DONE_WIRE_PASS`
+5. **지적:** 없음. V-10~V-13 해소.
+6. **남은 것:**
+   - TASK-07b: 서버 줄 이식과 AT-HHF-30 재측정.
+   - 공개 수정(`7d6eeda`)의 github 반영은 사용자 푸시 승인 뒤에 한다. 현재 github main `7794445`에는 V-10 결함이 있다.
+   - F4b 재시도는 사용자 새 승인 뒤에 한다.
