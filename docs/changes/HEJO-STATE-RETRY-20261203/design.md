@@ -1,6 +1,6 @@
 # HEJO-STATE-RETRY 설계
 
-1판 · 2026-12-03 · 근거 커밋: 공개 `github/main` `8d1c09e734568d3592b8bece3dd8135cbd5e55d7` · 칸 표: [spec.md](spec.md) 첫 절
+2판 · 2026-12-03(SR-R1-01~03 반영) · 근거 커밋: 공개 `github/main` `8d1c09e734568d3592b8bece3dd8135cbd5e55d7` · 칸 표: [spec.md](spec.md) 첫 절
 
 ## 1. 현재 흐름 [확인]
 
@@ -22,8 +22,8 @@ applyMemberSettings
 ## 2. 변경 후 책임과 흐름
 
 - 시작 때 회원 연결의 책임자는 지금처럼 `AppDelegate.syncMemberSettings` 하나다. 이 함수가 "출입증 준비 → `me` 성공"까지 다시 시도하고, 성공하면 지금과 같이 `applyMemberSettings`를 부른다.
-- 시도 규칙: 출입증이 없거나 `me`가 `unreachable`이면 기다린 뒤 다시 시도한다. 간격은 늘리고 상한은 `MemberState.interval`(30초)이다. 첫 실패에서 `memberState.onFailure?(true)`를 불러 섬에 기존 실패 문구를 띄운다. `rejected`이면 다시 시도하지 않고 실패 표시만 한다.
-- 재시도 작업은 하나만 존재한다. 로그아웃·수동 로그인(`onSignedIn`)·앱 종료 때 취소하고, 성공 뒤에는 끝난다. 취소된 작업은 `me`·`applyMemberSettings`를 부르지 않는다(세대 번호나 `Task` 취소 중 구현 담당이 고른다).
+- 시도 규칙: 출입증이 없거나 `me`가 `unreachable`이면 기다린 뒤 다시 시도한다. 간격은 1초에서 시작해 실패마다 두 배, 상한 `MemberState.interval`(30초)이다(1, 2, 4, 8, 16, 30, 30 …, 흔들기 없음). 첫 실패에서 `memberState.onFailure?(true)`를 불러 섬에 기존 실패 문구를 띄운다. `rejected`이면 다시 시도하지 않고 실패 표시만 한다.
+- 재시도 작업은 하나만 존재한다. 로그아웃·수동 로그인(`onSignedIn`)·앱 종료 때 취소하고, 성공 뒤에는 끝난다. 취소는 기다리는 중뿐 아니라 `me` 요청이 나가 있는 중에도 효력이 있어야 한다. `URLSession` 요청이 취소 뒤에도 성공으로 돌아올 수 있으므로, 응답을 받은 뒤 계정·설정·`join`·`configure`를 쓰기 전에 그 시도가 아직 현재 것인지(세대 번호 등) 다시 확인하고 아니면 응답을 버린다. 방식은 구현 담당이 고른다.
 - 시험할 수 있도록 재시도 판단(다음 간격, 계속/중단)을 `AppDelegate` 밖의 작은 값 형식이나 함수로 뺄 수 있다. 위치는 관제 화면 칸 안(`app/Sources/`)이며 새 저장값은 없다. 이름과 모양은 구현 담당이 정한다.
 
 ## 3. 대안
@@ -42,6 +42,7 @@ applyMemberSettings
 | `applyMemberSettings`·`memberState.join`·`configure` | 유지 | 연결 성공 뒤 하는 일은 같다 |
 | `connection.onSignedIn` | 유지 + 재시도 취소 호출 추가 | 수동 로그인이 연결을 맡으면 시작 재시도가 겹치지 않게 |
 | `signOut`·`applicationWillTerminate` | 유지 + 재시도 취소 | AC-06 |
+| 문 `read_plan` `enter` 규칙(울리는 알림·질문 스레드는 읽지 않음) | 유지(D-01) | 연결 뒤에도 같은 규칙으로 읽는다. AT-SR-03이 혼합 방으로 확인 |
 | `HistoryCoordinator.read`의 `hasFetched` 검사 | 유지 | 회원 상태를 모르는 채 읽음 계획을 만들면 문 `state_not_ready`가 되거나 틀린 값을 쓴다. 검사는 맞고, 연결이 안 되는 것이 원인이다 |
 | `MemberState` 수신 루프의 1.5초 재시도 | 유지 | 첫 연결 뒤 허브 재시작은 이미 다시 붙는다 |
 
@@ -53,5 +54,5 @@ applyMemberSettings
 
 ## 6. 검증 설계
 
-- 앱 시험(swiftc 묶음, `app/scripts/test.sh`)에 [수락 시험](../../../tests/acceptance/HEJO-STATE-RETRY.md) AT-SR-01~07을 넣는다. 가짜 `me`(실패 횟수 조절), 가짜 출입증 준비 시각, 가짜 시계 또는 짧은 간격 주입으로 실제 30초를 기다리지 않는다.
+- 앱 시험(swiftc 묶음, `app/scripts/test.sh`)에 [수락 시험](../../../tests/acceptance/HEJO-STATE-RETRY.md) AT-SR-01~07을 넣는다. 가짜 `me`(실패 횟수 조절, 응답 보류 후 나중에 돌려주기), 가짜 출입증 준비 시각, 가짜 시계 주입으로 실제 30초를 기다리지 않는다. AT-SR-03은 실제 문 `gate/history_queries.py`의 `read_plan`을 쓰는 기존 기록 하네스 방식(예: `app/Tests/HistoryAlertSeenHarness.swift`의 대역 문)으로 알림·질문이 섞인 방을 만든다.
 - 필요한 증거 수준: 2(대역 허브·가짜 시계로 실제 앱 코드 경로 실행) + 1(빌드). 실물 확인(수준 4: 서버 Mac 재시작 뒤 허브 로그에 `GET /v1/me`가 나타남)은 설치가 범위 밖이라 이번 완료 조건이 아니며, 설치 작업 때 확인 항목으로 남긴다.

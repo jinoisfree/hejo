@@ -1,6 +1,6 @@
 # [설계 인계: HEJO-STATE-RETRY TASK-01 / 앱 시작 때 회원 상태 연결 재시도]
 
-0. **기준**: base_commit = 공개 `github/main` `8d1c09e734568d3592b8bece3dd8135cbd5e55d7`(착수 때 `git fetch github` 뒤 tip이 다르면 tip 전체 해시를 impl-report에 적고, design 1절 흐름(`AppDelegate.swift`의 `syncMemberSettings`·`applyMemberSettings`·`onSignedIn`·`signOut`, `HistoryCoordinator.read` 검사)이 그대로인지 확인. 다르면 멈추고 보고) / spec 1판·design 1판·수락 시험 1판 / 2026-12-03 / 승인: 사장 결정 D-01 / 운영 모드: 연합개발.
+0. **기준**: base_commit = 공개 `github/main` `8d1c09e734568d3592b8bece3dd8135cbd5e55d7`(착수 때 `git fetch github` 뒤 tip이 다르면 tip 전체 해시를 impl-report에 적고, design 1절 흐름(`AppDelegate.swift`의 `syncMemberSettings`·`applyMemberSettings`·`onSignedIn`·`signOut`, `HistoryCoordinator.read` 검사)이 그대로인지 확인. 다르면 멈추고 보고) / spec 2판·design 2판·수락 시험 2판(계획 검증 1회 반영, [plan-review.md](plan-review.md)) / 2026-12-03 / 승인: 사장 결정 D-01 / 운영 모드: 연합개발.
 1. **공식 문서**: [spec.md](spec.md), [design.md](design.md), [tasks.md](tasks.md), 수락 시험 `tests/acceptance/HEJO-STATE-RETRY.md`, `docs/ARCHITECTURE.md`(관제 화면·허브 행). 관련 현재 명세: `docs/spec/current/hejo-thread-status.md`(REQ-AS-01, 바꾸지 않음).
 2. **요구와 수락 기준**: REQ-SR-01 AC-01~07, NFR-SR-01. 핵심: 자동 로그인 시작에서 출입증이 늦거나 허브가 `unreachable`이면 간격을 늘리며(상한 30초) 성공까지 다시 시도하고, 첫 실패에 기존 섬 실패 문구를 띄운다. `rejected`는 다시 시도하지 않는다. 로그아웃·수동 로그인·종료가 재시도를 취소한다.
 3. **유지할 계약**: 허브 HTTP(`/v1/me`, `/v1/me/state`), 회원 상태 키 형식과 병합 규칙, 문 `read_plan` 규칙(알림·질문 스레드는 `enter`로 읽지 않음), `HistoryCoordinator.read`의 `hasFetched` 검사, `MemberState` 수신 루프의 1.5초 재시도, 수동 로그인 흐름, `LocalStore` 설정 형식.
@@ -8,7 +8,7 @@
 5. **기존 경로 판정**: design 4절. 10초 대기 후 한 번 시도는 교체(남기지 않음). 나머지는 유지, `onSignedIn`·`signOut`·종료에 취소만 더함.
 6. **위험도·증거**: 일반(design 5절). 필요한 증거 수준 2(가짜 허브 응답·주입 시계로 실제 앱 코드 경로) + 1(빌드). 실물(수준 4)은 설치 범위 밖이라 완료 조건이 아니다. 롤백: 커밋 되돌림.
 7. **변경 성격**: 의미 변경(작음, 연결 실패 뒤 다시 시도·실패 표시). 비교: AT-SR-07(정상 시작은 요청 수가 지금과 같음)을 착수 커밋과 변경 뒤 모두에서 확인할 수 있으면 둘 다 기록.
-8. **수락 시험**: AT-SR-01~08(`tests/acceptance/HEJO-STATE-RETRY.md`). 기대값 출처: spec 4절·`MemberState.interval`·기존 실패 문구. 상태: 명세 완료 / 코드 미작성(구현 담당이 `app/Tests`에 작성, 기대값은 바꾸지 않음) / 미실행 / 사전 검토 생략(tasks.md 이유).
+8. **수락 시험**: AT-SR-01~08(`tests/acceptance/HEJO-STATE-RETRY.md`). 기대값 출처: spec 4절·`MemberState.interval`·기존 실패 문구. 상태: 명세 완료 / 코드 미작성(구현 담당이 `app/Tests`에 작성, 기대값은 바꾸지 않음) / 미실행 / 계약7 계획 검증 1회 BLOCKED → 2판 보완(plan-review.md). 핵심 보완: AT-SR-01 간격 수열 정확 관측, AT-SR-03 알림·질문 혼합 방, AT-SR-06 요청 중 취소와 늦은 성공 응답 버림.
 9. **작업 범위·순서**
    1. 공개 worktree를 만든다: `../.worktrees/hejo-state-retry-public-20261203`, 브랜치 `hejo-state-retry-public-20261203`, 시작 = 착수 때 `github/main` tip. 증거는 그 worktree의 `.build/state-retry/`(커밋하지 않음).
    2. 시험 먼저: AT-SR-01~07을 앱 시험으로 쓰고 착수 커밋에서 돌려 결과(실패 예상 항목 포함)를 `.build/state-retry/before.log`에 남긴다. 시험이 `AppDelegate`를 직접 부를 수 없으면 design 2절대로 재시도 판단을 작은 형식으로 빼는 것을 제품 변경 쪽에서 하고, 착수 커밋 실행은 "대상 없음"으로 기록한다.
