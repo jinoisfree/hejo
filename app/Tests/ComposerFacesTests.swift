@@ -138,4 +138,15 @@ import AppKit
         controller.addAttachments([keepFile]); view.send()
         try await waitFor { client.liveSequence == count + 4 }
     }
+    view.createThread()
+    try await click("직원 A")
+    controller.setText("복구")
+    view.send()
+    try await waitFor { controller.currentFailures.count == 1 }
+    let failure = controller.currentFailures[0]
+    controller.restoreFailure(failure.id)
+    try check(controller.draft.text == "복구" && marker() == "@직원 A", "restore user text separately from pinned prefix")
+    try await click("직원 B")
+    try check(controller.draft.text == "복구" && marker() == "@직원 B", "retarget restored draft")
+
 }

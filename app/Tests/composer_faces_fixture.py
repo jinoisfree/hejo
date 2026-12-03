@@ -41,10 +41,14 @@ async def exercise(root, binary):
     employees = gate.employees
     gate.employees = lambda: [dict(row, name="직원 " + labels[row["id"]], aliases=[labels[row["id"]]])
                               for row in employees()]
-    frames, deliveries = [], []
+    frames, deliveries, rejected = [], [], []
     receive = gate.receive
 
     async def record(frame, conn):
+        if frame["text"] == "@직원 A 복구":
+            rejected.append(frame["text"])
+            await gate.server.error("journal_write_failed", frame["client_msg_id"], conn)
+            return
         frames.append(dict(frame))
         await receive(frame, conn)
 
@@ -71,6 +75,7 @@ async def exercise(root, binary):
                     ("beta", "@직원 B 질문"), ("beta", "@직원 B 재선택"), ("alpha", "@직원 A")]
         posts = [row for row in gate.journal.records if row["type"] == "message" and row["role"] == "owner"]
         assert len(frames) == len(posts) == len(deliveries) == len(expected)
+        assert rejected == ["@직원 A 복구"]
         room, = gate.journal.rooms
         for i, ((who, text), frame, post, delivery) in enumerate(zip(expected, frames, posts, deliveries)):
             assert frame["text"] == post["text"] == text
