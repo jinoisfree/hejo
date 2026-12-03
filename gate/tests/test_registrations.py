@@ -1,13 +1,23 @@
-"""AT-HHF-36: isolated imports share only live adapter registrations."""
+"""AT-HHF-36: live registrations survive plugin rediscovery."""
 
 import importlib.util
 import sys
 from pathlib import Path
+from weakref import ref
+
+import pytest
 
 from gate import registrations
 
 
-def test_reloaded_import_and_identity_safe_disconnect(monkeypatch, caplog):
+class Adapter:
+    is_connected = True
+
+
+@pytest.fixture
+def imports(monkeypatch):
+    # Isolate the process registry so tests can use the standard profile keys.
+    monkeypatch.delitem(sys.modules, registrations._NAME)
     source = Path(registrations.__file__)
 
     def load(name):
@@ -17,38 +27,63 @@ def test_reloaded_import_and_identity_safe_disconnect(monkeypatch, caplog):
         spec.loader.exec_module(module)
         return module
 
-    class Adapter:
-        is_connected = True
+    return load
 
-    first = load("fixture_a.registrations")
-    second = load("fixture_b.registrations")
-    primary, old, replacement = Adapter(), Adapter(), Adapter()
-    try:
-        assert first.bind("default", primary)
-        assert second.bind("beta", old)
-        assert first.connected("beta") is old
-        assert second.connected() is primary
-        assert first.delivery_scope is second.delivery_scope
-        assert first.project_delivery is second.project_delivery
 
-        monkeypatch.delitem(sys.modules, second.__name__)
-        reloaded = load(second.__name__)
-        assert first.connected("beta") is None
-        assert not second.bind("beta", old)
-        assert reloaded.bind("beta", replacement)
-        second.unbind("beta", old)
-        assert first.connected("beta") is replacement
-        reloaded.unbind("beta", replacement)
-        assert first.connected("beta") is None
+def test_rediscovery_preserves_live_adapters(imports, monkeypatch):
+    first = imports("fixture_a.registrations")
+    second = imports("fixture_b.registrations")
+    primary, forwarder = Adapter(), Adapter()
+    assert first.bind("default", primary)
+    assert second.bind("beta", forwarder)
 
-        with monkeypatch.context() as version:
-            version.setattr(first._state, "version", -1)
-            assert not reloaded.bind("beta", replacement)
-            assert reloaded.connected() is None
-            assert reloaded.connected("beta") is None
-        assert first.connected() is primary
-        assert {row.getMessage() for row in caplog.records} == {"hejo_registry_version_mismatch"}
-    finally:
-        first.unbind("default", primary)
-        first.unbind("beta", old)
-        first.unbind("beta", replacement)
+    monkeypatch.delitem(sys.modules, second.__name__)
+    reloaded = imports(second.__name__)
+    assert reloaded is not second
+    for module in (first, second, reloaded):
+        assert module.available()
+        assert module.connected() is primary
+        assert module.connected("beta") is forwarder
+        assert module.delivery_scope is first.delivery_scope
+        assert module.project_delivery is first.project_delivery
+
+
+def test_registration_follows_connection_and_object_lifetime(imports):
+    first = imports("fixture_a.registrations")
+    second = imports("fixture_b.registrations")
+    original, replacement = Adapter(), Adapter()
+    assert first.bind("beta", original)
+    assert second.bind("beta", replacement)
+    original.is_connected = False
+    first.unbind("beta", original)
+    assert first.connected("beta") is replacement
+
+    replacement.is_connected = False
+    assert first.connected("beta") is None
+    second.unbind("beta", replacement)
+    replacement.is_connected = True
+    assert first.connected("beta") is None
+
+    discarded = Adapter()
+    discarded_ref = ref(discarded)
+    assert second.bind("beta", discarded)
+    del discarded
+    assert discarded_ref() is None
+    assert first.connected("beta") is None
+
+
+def test_version_mismatch_refuses_registration_and_lookup(imports, monkeypatch, caplog):
+    first = imports("fixture_a.registrations")
+    primary, forwarder = Adapter(), Adapter()
+    assert first.bind("default", primary)
+    slot = sys.modules[registrations._NAME]
+    with monkeypatch.context() as version:
+        version.setattr(slot, "version", 1)
+        second = imports("fixture_b.registrations")
+        assert not first.available()
+        assert not second.bind("beta", forwarder)
+        assert second.connected() is None
+        assert second.connected("beta") is None
+    assert first.connected() is primary
+    assert first.connected("beta") is None
+    assert {row.getMessage() for row in caplog.records} == {"hejo_registry_version_mismatch"}

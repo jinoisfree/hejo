@@ -8,8 +8,7 @@ from types import ModuleType
 from weakref import ref
 
 _NAME = "_hermes_hejo_gate_registrations"
-_VERSION = 1
-_GENERATION = object()
+_VERSION = 2  # Entries are weak references without import-generation metadata.
 log = logging.getLogger(__name__)
 
 
@@ -34,40 +33,47 @@ delivery_scope = _context.delivery_scope
 project_delivery = _context.project_delivery
 
 
-def available():
-    if sys.modules.get(_NAME) is not _state or getattr(_state, "version", None) != _VERSION:
+def _shared_state():
+    state = sys.modules.get(_NAME)
+    if getattr(state, "version", None) != _VERSION:
         log.warning("hejo_registry_version_mismatch")
-        return False
-    return getattr(sys.modules.get(__name__), "_GENERATION", None) is _GENERATION
+        return None
+    return state
+
+
+def available():
+    return _shared_state() is not None
 
 
 def bind(profile, adapter):
-    if not available():
+    state = _shared_state()
+    if state is None:
         return False
-    with _state.lock:
-        _state.adapters[profile] = (__name__, _GENERATION, ref(adapter))
+    with state.lock:
+        state.adapters[profile] = ref(adapter)
     return True
 
 
 def unbind(profile, adapter):
-    if getattr(_state, "version", None) != _VERSION:
+    state = _shared_state()
+    if state is None:
         return
-    with _state.lock:
-        entry = _state.adapters.get(profile)
-        if entry is not None and entry[2]() is adapter:
-            del _state.adapters[profile]
+    with state.lock:
+        adapter_ref = state.adapters.get(profile)
+        if adapter_ref is not None and adapter_ref() is adapter:
+            del state.adapters[profile]
 
 
 def connected(profile="default"):
-    if not available():
+    state = _shared_state()
+    if state is None:
         return None
-    with _state.lock:
-        entry = _state.adapters.get(profile)
-        if entry is None:
+    with state.lock:
+        adapter_ref = state.adapters.get(profile)
+        if adapter_ref is None:
             return None
-        module_name, generation, adapter_ref = entry
         adapter = adapter_ref()
-        if adapter is None or getattr(sys.modules.get(module_name), "_GENERATION", None) is not generation:
-            del _state.adapters[profile]
+        if adapter is None:
+            del state.adapters[profile]
             return None
         return adapter if adapter.is_connected else None
