@@ -2,7 +2,6 @@
 import asyncio
 import json
 import os
-from pathlib import Path
 from unittest.mock import patch
 import uuid
 import pytest

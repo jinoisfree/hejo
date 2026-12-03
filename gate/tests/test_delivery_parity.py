@@ -1,7 +1,5 @@
 """AT99: Slack-path delivery semantics through the public hejo adapter boundary."""
-import asyncio
 import json
-import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 import uuid

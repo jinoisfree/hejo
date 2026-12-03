@@ -1,6 +1,5 @@
 """Small Foundation search/snippet comparison; no app launch or load workload."""
 import argparse
-import asyncio
 import json
 from pathlib import Path
 import subprocess

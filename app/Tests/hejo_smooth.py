@@ -2,13 +2,11 @@
 """Build the existing optimized AppKit harness and preserve smoothness observations."""
 from __future__ import annotations
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import statistics
 import shutil
-import subprocess
 import tempfile
 
 # Installed in app/Tests; the existing builder fingerprints every source and option.

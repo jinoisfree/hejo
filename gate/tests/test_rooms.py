@@ -1,6 +1,5 @@
 """AT70/71: durable room boundary, projection/privacy, routing and restart cleanup."""
 import asyncio
-import json
 import uuid
 from unittest.mock import patch
 import pytest

@@ -1,7 +1,4 @@
 """Attachment failure/ownership boundaries and forwarder lifetime contracts."""
-import asyncio
-import os
-from pathlib import Path
 import uuid
 from unittest.mock import patch
 import pytest
