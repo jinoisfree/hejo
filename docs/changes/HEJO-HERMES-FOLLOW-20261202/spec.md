@@ -1,6 +1,6 @@
 # HEJO-HERMES-FOLLOW 명세
 
-- 상태: 승인 대기, 3.2판(2회차 판정 V-5 사용자 결정 2026-12-03: 프로젝트 이어 보내기는 분리해 F7로 해결, 그 전 운영 업데이트 보류) / 3판(1회차 검증 판정 [verdict.md](verdict.md) V-1에 따른 사용자 결정 2026-12-03 반영. 2판은 계획 검증 통과, [plan-review.md](plan-review.md))(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
+- 상태: **적용**(공개 main `7794445`, 2026-12-03, 현재 명세 [hermes-follow.md](../../spec/current/hermes-follow.md)) / 이전: 승인 대기, 3.2판(2회차 판정 V-5 사용자 결정 2026-12-03: 프로젝트 이어 보내기는 분리해 F7로 해결, 그 전 운영 업데이트 보류) / 3판(1회차 검증 판정 [verdict.md](verdict.md) V-1에 따른 사용자 결정 2026-12-03 반영. 2판은 계획 검증 통과, [plan-review.md](plan-review.md))(사용자 결정은 [brainstorm.md](brainstorm.md), 원칙은 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md))
 - 기준: 공개 `github/main` `3546d2c793a6d51b4a495eacf5e406d88342e979`(hejo 0.2.16) · 기준판 Hermes `ebb026eef8`(운영) · 후보판 Hermes `v0.23.6`(`a6d60eda2aa6`)
 - 위험도: **고위험**(공통 4절 보안·인증·권한). 근거: 3판에서 앱→직원 수신 분배 경로와 보조 프로필의 Hermes 허용 목록 설정(설치 블록)을 바꾼다. 잘못되면 허용되지 않은 글이 들어가거나 모든 보조 직원 대화가 막힌다. 2판까지의 모듈 주소·시험 정리는 일반이다.
 - 필요한 증거 수준: 3(두 판 Hermes 실제 소스와 임시 `HERMES_HOME`·가짜 명부에서의 실행, 다중 프로필 게이트웨이 실제 기동). 실물(4)은 서버 설치 후속(tasks F4)에서 얻는다. 이 작업은 실물 완료를 주장하지 않는다.

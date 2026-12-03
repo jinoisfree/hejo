@@ -26,4 +26,4 @@
 | F4 | 이 작업의 hejo 변경을 서버 문 줄로 옮겨 설치. 보조 프로필 블록 갱신(REQ-HHF-07)을 포함하고, 설치 전후 롤백 절차와 실물 확인(증거 수준 4)을 함께 둔다 | hejo 설치 작업 |
 | F5 | 운영 Hermes가 새 주소를 가진 판이 된 뒤 REQ-HHF-02 옛 주소 대체 철거 | hejo |
 | F7 | 프로젝트 이어 보내기의 공식판 호환(사용자 결정 2026-12-03): 이어 보내기 메모(`project_continuation`, `project_delivery`)를 공식판이 받아 주는 길로 옮긴다. hejo `deliver_project`와 운영 team-kit `project_dispatch`·`project_referral`을 함께 설계한다. team-kit 자체 경로(Slack 등)의 후보판 동작도 확인한다. 끝나면 비교 도구 알려진 막힘 목록에서 지운다 | hejo + 운영 저장소(team-kit) |
-| F6 | 검증 완료 뒤 `docs/spec/current/hermes-follow.md` 반영, ARCHITECTURE 4절 수신 문장 갱신(design 2a) | 기획설계 |
+| F6 | 검증 완료 뒤 `docs/spec/current/hermes-follow.md` 반영, ARCHITECTURE 4절 수신 문장 갱신(design 2a) — **완료 2026-12-03** | 기획설계 |

@@ -1,6 +1,6 @@
 # HEJO-HERMES-FOLLOW 설계
 
-- 상태: 승인 대기, 3판(1회차 판정 V-1 → 사용자 결정 2026-12-03: 공식판 수신 계약 채택) · 기준 공개 커밋 `3546d2c793a6d51b4a495eacf5e406d88342e979` · 명세 [spec.md](spec.md) · 원칙 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md)
+- 상태: **적용**(공개 main `7794445`, 2026-12-03, 현재 명세 [hermes-follow.md](../../spec/current/hermes-follow.md)) / 이전: 승인 대기, 3판(1회차 판정 V-1 → 사용자 결정 2026-12-03: 공식판 수신 계약 채택) · 기준 공개 커밋 `3546d2c793a6d51b4a495eacf5e406d88342e979` · 명세 [spec.md](spec.md) · 원칙 [ADR-0002](../../decisions/ADR-0002-hermes-core-first.md)
 
 ## 1. 칸·원본·쓰기 주체·수명
 
