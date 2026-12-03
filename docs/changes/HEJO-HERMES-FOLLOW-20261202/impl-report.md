@@ -285,3 +285,17 @@ GUI 로그인 세션에서 `bash scripts/test.sh`를 실행해 **종료 0**을 �
 후보의 11건은 시작점에서도 모두 실패했다. **후보만 실패 0건**, 시작점만 실패 1건(Discord AT-HD-46)으로 보강한 AT-HHF-30의 실패 집합 기준을 충족했다. 두 실행 모두 경고 1건이다. 후보에서만 관찰됐던 9건은 이번 후보 전체 실행에서 모두 통과했다. 실행 순서를 바꿔 재현 여부를 확인했으며 첫 비교의 9건 모두에 대해 특정 프로세스가 원인이라고 단정할 근거는 없다. S0에 남은 GD 참조 실패 12건과 비교하면 새 GD 실패는 없고, 묶음 전환 뒤 프로세스 종료를 다루는 기존 실패 1건이 이번 두 판에서 통과했다.
 
 전체 명령은 `python -m pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider`다. 두 Python 원로그는 `{baseline,candidate}-python-serial.log`, 시험 식별자별 차집합은 `compare-serial.json`이다. 비교 도구는 첫 비교 종료 1, 순차 재검증 종료 0이었다. 시험 뒤 입력 지문이 실행 전과 같고 Python 감시기의 보호 경로 쓰기 기록은 0건이다. 앱과 설정 진단까지 합친 이번 자체 시험 결과를 독립 검토로 넘긴다. F4b 운영 적용은 보류한다.
+
+## F4b 서버 적용
+
+대상은 F4a에서 시험한 커밋 `453057ef925eaf4bf393c4a80590ee01c326324b`다. 직전 설치 릴리스는 `4763b7238b6e-click-proof`였다. 운영 승인은 계획 커밋 `305d3a1`의 인계서 0절에 있다. 사용자가 추가로 허용한 정식 설치기·검사기의 관리 파일 내부 대조도 이 범위에서 수행했다. 증거는 `.build/hermes-follow-f4/f4b/`의 `preflight.json`과 `operations.json`이다.
+
+| 항목 | 서버 관측 |
+|---|---|
+| 정지 직전 | 서비스 실행, 문 링크 6개가 직전 릴리스를 가리킴. 처리 중인 에이전트 0, 진행 작업 없음. 연결 프로필 6개, 보조 프로필 5개의 블록이 모두 옛 값과 일치 |
+| 백업 | `~/Library/Application Support/hejo-backups/hermes-follow-453057ef/`, 모드 `0700`. 문 링크 대상과 설치 영수증, 각 프로필 설정의 hejo 키를 보관하고 원본과 대조 |
+| AT-HHF-31 | 지정 커밋에서 릴리스 생성·설치·`--check` 모두 종료 0. 문 링크 6개와 영수증의 링크 대상이 후보 릴리스와 일치. 보조 블록 5개에 `allowed_users: [owner]`가 있고 영수증의 각 갱신 전 값이 옛 블록과 일치. 변경 대상 밖 설정 값 대조 통과 |
+| 재시작 | 기존 plist로 `bootout`·`bootstrap` 각 1회, 종료 0. 서비스 PID 94274 → 21358, 런타임 PID 94284 → 21521. 연결 프로필 6 → 6 |
+| AT-HHF-32 | 재연결을 확인한 뒤 600초를 관찰했다. 재시작 뒤 추가된 `gateway.log`의 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed`는 각각 0건이었다. 관찰 종료 시 같은 서비스·런타임 PID와 연결 프로필 6개를 확인했다. |
+
+서버 적용 결과는 성공이다. 롤백 조건은 발생하지 않아 AT-HHF-33 복원은 실행하지 않았다. AT-HHF-34는 사장이 앱에서 보조 직원 한 명과 기본 직원에게 각각 글 한 건을 보내고 두 답장을 확인하는 관측으로 남아 있다.
