@@ -110,6 +110,14 @@ hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes의 YAML 다리(`appl
 - **AC-02:** `scripts/scan_private.py`가 통과한다.
 - **AC-03:** `schemas/`, `app/`, `hub/`의 변경이 0이다. `install/` 변경은 REQ-HHF-07 범위(보조 블록 값과 그 갱신·제거 인정)만이다.
 
+### REQ-HHF-08 서버 문 줄 적용 (F4, 2026-12-03 계획)
+
+- **AC-01(이식):** 서버 줄 `4763b72` 위에 `8eaed11`~`7794445`를 옮긴 후보에서, 기준판 Hermes 조건으로 `bash scripts/test.sh` 종료 0과 `gateway_delivery` 사례 결과가 공개 4회차와 같다. CLICK-PROOF 서버 줄 변경(`gate/journal.py`, 서버 줄 설치 모드)이 남아 있다.
+- **AC-02(설치):** 서버 설치 뒤 문 링크·영수증이 후보를 가리키고 `--check` 0이다. 모든 보조 프로필 hejo 블록이 새 값이고, 영수증에 이전 값(옛 블록)이 남는다. hejo 키 밖 설정·기록장·금고·키트는 그대로다.
+- **AC-03(실물):** 재시작 뒤 `gateway.log`에 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed` 새 줄 0, 연결 프로필 수가 재시작 전과 같다.
+- **AC-04(사장 관측):** 사장이 보낸 보조 직원 글 1건·기본 직원 글 1건이 각각 그 직원 턴과 답장으로 이어진다(로그·기록장 사본으로 확인).
+- **AC-05(실패):** AC-02~04 중 하나라도 실패하면 직전 릴리스 `4763b7238b6e-click-proof`로 되돌리고 `--check` 0, 보조 블록이 옛 값으로 돌아간다.
+
 ## 실패 후 남는 상태
 
 - 비교 도구가 중간에 끊겨도 두 Hermes 소스 폴더와 `~/.hermes`는 그대로다. 임시 폴더는 정리 처리(trap 등)로 지운다.

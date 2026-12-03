@@ -1,7 +1,7 @@
 # HEJO-HERMES-FOLLOW 수락 시험 명세
 
 - 대상: [spec](../../docs/changes/HEJO-HERMES-FOLLOW-20261202/spec.md) · 기준 공개판 `3546d2c793a6d51b4a495eacf5e406d88342e979`
-- 상태: 명세 3.2판(V-5 결정: AT-HHF-20 (다) 기준판 전용, AT-HHF-27 추가, AT-HHF-14 수정. 3.1판: 2회차 판정 V-4로 AT-HHF-24 문장 수정. 3판: AT-HHF-19~26 추가, AT-HHF-16 수정) / AT-HHF-08~13 코드 작성(`8eaed11`, 1회차 검증 확인) / 나머지 코드 미작성 / 독립 검토: 2판 계획 검증 2회차 통과, 3판 계획 검증 대기
+- 상태: 명세 3.3판(F4: AT-HHF-30~34 추가, 2026-12-03) / 3.2판(V-5 결정: AT-HHF-20 (다) 기준판 전용, AT-HHF-27 추가, AT-HHF-14 수정. 3.1판: 2회차 판정 V-4로 AT-HHF-24 문장 수정. 3판: AT-HHF-19~26 추가, AT-HHF-16 수정) / AT-HHF-08~13 코드 작성(`8eaed11`, 1회차 검증 확인) / 나머지 코드 미작성 / 독립 검토: 2판 계획 검증 2회차 통과, 3판 계획 검증 대기
 - 코드 위치(구현 담당이 정함): 제품 동작 시험은 `gate/tests/`, 비교 도구 시험은 비교 도구 옆 또는 `gate/tests/`. 기대값과 합격 기준은 이 문서가 원본이며 구현 담당이 바꾸지 않는다.
 - 공통 조건: 임시 `HERMES_HOME`(짧은 경로, `mktemp -d /tmp/<접두어>.XXXXXX`, 끝나면 지움), 가짜 명부(직원 `alpha`·`beta` 등 자리표시 이름), 개인값 없음. "두 판"은 기준판 Hermes `ebb026eef8`과 후보판 `v0.23.6`(`a6d60eda2aa6`) 소스를 각각 `PYTHONPATH`로 쓴 실행이다. Hermes 소스는 `git -C <Hermes 저장소> archive <커밋>`으로 임시 폴더에 풀어 쓴다(`git worktree add` 금지: Hermes 저장소 메타데이터 쓰기).
 - 기대값 출처: 승인 명세의 AC, Hermes 공식 코드의 모듈 위치(spec·design에 적은 위치), 기존 hejo 시험의 기대값(정리 전 기준판 통과 집합).
@@ -35,3 +35,8 @@
 | AT-HHF-25 | REQ-HHF-07.AC-04 | AT-HHF-24의 새 홈·옛 값 홈에서 제거 | 영수증대로 hejo 키가 설치 전 상태로 돌아간다 |
 | AT-HHF-26 | REQ-HHF-07.AC-05 | 두 판. AT-HHF-19 환경에서 보조 블록의 `allowed_users`만 뺀다 | `beta`에게 보낸 글의 직원 턴 0(Hermes 인가 거부). `gate/`에 보조 허용 목록 기본값을 만드는 코드 없음(`grep -rn "allowed_users" gate --include=*.py`(시험 제외)는 YAML 다리 표 한 곳) |
 | AT-HHF-27 | REQ-HHF-03.AC-07 | 가짜 결과 주입: (가) 알려진 막힘 항목만 후보판 실패, (나) 알려진 막힘 항목 후보판 통과, (다) 알려진 막힘 + 다른 약속 시험 실패 | (가) 결과표에 `알려진 막힘(F7)` 1건, 종료 코드 ≠ 0, "보류: 약속 미입증"과 구별되는 표시. (나) "막힘 해소됨: 목록에서 지울 것" 경고, 다른 약속이 모두 통과면 종료 코드 0. (다) 종료 코드 ≠ 0, 두 항목이 각각 따로 표시 |
+| AT-HHF-30 | REQ-HHF-08.AC-01 | 서버 줄 후보(F4a), 기준판 조건 | `bash scripts/test.sh` 종료 0, `gateway_delivery` 사례: owner_allowed 1, owner_excluded·forwarder_missing·forwarder_allowlist_missing 0, project 1, stop 동작. `git diff 4763b72..<후보> -- gate/journal.py`는 이번 작업 커밋의 변경만(서버 줄 접기 고침 유지) |
+| AT-HHF-31 | REQ-HHF-08.AC-02 | 서버 설치 직후(F4b) | `hejo-install --check` 0, 모든 프로필 문 링크 = 후보 릴리스, 보조 프로필 hejo 블록 = 새 값(값만 대조), 영수증의 그 대상 이전 값 = 옛 블록 |
+| AT-HHF-32 | REQ-HHF-08.AC-03 | 재시작 뒤 10분 | `gateway.log` 새 줄 중 `profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed` 0, 연결 프로필 수 = 재시작 전 |
+| AT-HHF-33 | REQ-HHF-08.AC-05 | 실패 시 | 롤백 뒤 링크 = `4763b7238b6e-click-proof`, `--check` 0, 보조 블록 = 옛 값 |
+| AT-HHF-34 | REQ-HHF-08.AC-04 | 사장이 앱에서 보조 직원 1명·기본 직원 1명에게 글(구현 담당은 보내지 않음) | 기록장 사본·로그에서 두 글 각각 그 직원 턴 1·답장 1 |
