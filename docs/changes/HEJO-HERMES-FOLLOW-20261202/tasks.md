@@ -17,7 +17,8 @@
 | TASK-06 | 3회차 V-6·V-7: `app/Tests/`의 Python 연동 대역(`rooms_fixture.py`, `agent_management_fixture.py`, 같은 방식의 다른 대역)이 가짜 보조 직원과 실행 중 만든 직원에게 hejo 전달자를 연결. 로그인 세션에서 `bash scripts/test.sh` 종료 0(실패 시 같은 환경 `3546d2c` 비교) | REQ-HHF-05 AC-01, AT-HHF-16 | TASK-05 | 검증 완료(4회차, `7794445`) |
 | TASK-07 | 8회차 V-10·V-11: 공개 worktree에서 프로필 사이 공유 등록 한 곳 + 실제 적재기 다중 홈 시험(AT-HHF-35~37), 기존 AT-HHF-19~23·30 사례 재실행, 두 판 비교 | REQ-HHF-06 AC-08 | 8회차 | 검증 완료(10회차, `2457c10`) |
 | TASK-07c | 9회차 V-12·V-13: 모듈 재적재로 살아 있는 등록을 버리지 않게 수정 + 실제 게이트웨이 강제 재탐색 시험(AT-HHF-36 개정) | REQ-HHF-06 AC-08 | TASK-07 | 검증 완료(10회차, `2457c10`) |
-| TASK-07b | TASK-07을 서버 줄 후보에 이식, AT-HHF-30 재측정(새 후보). F4b 재시도는 사용자 새 승인 뒤 | REQ-HHF-08 | TASK-07c | 진행 |
+| TASK-07b | TASK-07을 서버 줄 후보에 이식, AT-HHF-30 재측정(새 후보). F4b 재시도는 사용자 새 승인 뒤 | REQ-HHF-08 | TASK-07c | 검증 완료(10회차) |
+| TASK-07d | 공개 수정(`7d6eeda`의 TASK-07·07c 코드)을 현재 github main `72ad59c` 위에 통합, AT-HHF-16·35~37 재검증, 두 판 비교 → 푸시 승인 | REQ-HHF-06 AC-08 | TASK-07c | 대기 |
 
 ## 범위 밖 후속 (이 작업에서 하지 않음)
 

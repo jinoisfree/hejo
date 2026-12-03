@@ -248,3 +248,32 @@
    - TASK-07b: 서버 줄 이식과 AT-HHF-30 재측정.
    - 공개 수정(`7d6eeda`)의 github 반영은 사용자 푸시 승인 뒤에 한다. 현재 github main `7794445`에는 V-10 결함이 있다.
    - F4b 재시도는 사용자 새 승인 뒤에 한다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-07b(서버 줄 이식) / 11회차
+
+1. **판정: 완료(TASK-07b).** AT-HHF-30(새 후보)·35·36·37을 서버 줄에서 충족했다. 서버 적용(F4b 재시도)은 사용자 새 승인을 기다린다.
+2. **검증 조건:** 교차 모델. 대상은 worktree `hejo-hermes-follow-server-20261203`, 브랜치 `hejo-server-line-20261203-hhf`다. 새 후보는 `62b0ec1122edcf24c5082526fc272a8e6ab486c7`, 보고 커밋은 `9290db0`(impl-report만), 시작점은 `4763b72`다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 적합.**
+   - 공개판 `registrations`(판 2)를 그대로 이식했다.
+   - 서버 줄 동작은 보존된다: CLICK-PROOF 첨부 메타데이터, Google 연결 해제, `gate/journal.py`가 시작점과 같다.
+   - `_project_delivery`는 공유 컨텍스트의 별칭이다. 서버 줄 시험의 import를 보존하려는 것이라 새 상태를 만들지 않는다.
+4. **직접 확인한 것(`.build/hermes-follow-f4/task07b/`):**
+   - `compare-python.json`:
+     - 후보 실패 11 = 시작점 실패 11, 후보만 0, 시작점만 0
+     - GD 후보 11 ⊆ S0 12, 새 실패 0
+   - `candidate-gateway.log`(기준판, 종료 0):
+     - `PLUGIN_MODULES_RESULT distinct`
+     - owner_allowed 턴 1·답장 1, owner_excluded·forwarder_missing·forwarder_allowlist_missing 턴 0
+     - 방·시작·기본·프로젝트 각 턴 1
+     - 중지 정리
+     - 기본·`beta` 재탐색 뒤 턴 1·답장 1, 보조 발신 1
+     - `GATEWAY_EXIT clean`
+   - 앱·버튼 단계: 양쪽 종료 0
+   - `candidate-python-collection.exit=2`: 별칭 복원 전 중간 실행의 import 오류 기록이다. 최종 후보 실행은 수집 오류 없이 1585건 통과·11건 실패다.
+   - 시험을 뺀 `gate/`에서 `_primary`·`_forwarders` 0건(직접 grep)
+   - `git diff 4763b72 62b0ec1 -- gate/journal.py` 없음
+5. **지적(비차단):**
+   - 개인값 훅이 처음 한 번 홈 지정 없이 운영 홈의 소유자 입력(비밀 파일 아님)을 읽은 뒤 멈췄다. 출력은 오류 종류 지문뿐이었다. 이후에는 빈 임시 홈으로 실행했다. 앞으로 훅 실행 때는 임시 홈을 지정한다.
+6. **남은 것:**
+   - (가) F4b 재시도: 새 후보 `62b0ec1`, handoff-f4 4절 절차, 롤백 대상 `4763b7238b6e-click-proof`. 사용자 새 승인이 필요하다.
+   - (나) TASK-07d: 공개 github main이 `7794445`에서 `72ad59c`로 앞서갔다(다른 작업의 THREAD-VIEW·CLICK-PROOF 통합, `gate/` 20개 파일). 공개 수정 `7d6eeda`는 그 위에 통합하고 다시 검증한 뒤 푸시 승인을 받는다. 지금 브랜치 그대로는 빨리 감기가 아니다.
