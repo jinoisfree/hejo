@@ -1,4 +1,4 @@
-[설계 인계: HEJO-MEMO-TIDY-20261203 / 직원 기억의 '버튼 승인 실패' 메모 정리] · 2판 · 2026-12-03(계획 검증 1회차 MT-01~03 수용, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-MEMO-TIDY-20261203 / 직원 기억의 '버튼 승인 실패' 메모 정리] · 3판 · 2026-12-03(계획 검증 1회차 MT-01~03·2회차 MT-04 수용, [plan-review.md](plan-review.md))
 
 - 작은 작업(공통 6.4 문서 축소): spec·tasks 없이 이 인계서, impl-report, verdict만 쓴다.
 - 실제 대상(직원 id, 기억 파일 경로, 바꿀 항목 전문과 새 항목 전문, 사전 sha256)은 운영 저장소 `docs/changes/HEJO-MEMO-TIDY-20261203/ops-targets.md`에 있다. 지시 세부의 원본도 그 파일이다. 이 공개 저장소에는 개인값을 적지 않는다.
@@ -25,4 +25,7 @@
   - 롤백도 같은 잠금 안에서, 현재 내용이 방금 쓴 내용과 같을 때만 한다.
   - 대본이 여는 파일은 셋으로 한정한다(ops-targets AT-MT-03 표). 최소 환경으로 실행한다.
 - 금지: 재시작, 운영 `./sync`·main 커밋, 미러 수정, history.jsonl 쓰기, 실제 메시지 보내기, 비밀 파일 열기, git push.
-- 보고: 이 폴더 `impl-report.md`에 개인값 없이 적는다. 그 파일만 이 저장소 main에 `git commit --only`.
+- 대본·로그·백업은 추적하지 않는 `.build/memo-tidy/`에만 둔다. 실제 경로·문장이 담기므로 커밋하지 않는다.
+- 보고: 이 폴더 `impl-report.md`에 개인값 없이 적는다.
+  - 대본은 상대 경로(`.build/memo-tidy/tidy.py`)와 sha256만 적고 내용은 붙이지 않는다. 계획 담당이 로컬에서 그 sha256의 대본을 직접 읽어 검토한다.
+  - 그 파일만 이 저장소 main에 `git commit --only`.
