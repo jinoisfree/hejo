@@ -35,3 +35,4 @@
 ## 후속 (2026-12-03)
 
 같은 Paseo 작업에서 이어진 HEJO-DIAG-REQUEST의 판정은 [그 작업 verdict](../HEJO-DIAG-REQUEST-20261203/verdict.md)에 적는다. 이 작업(HEJO-MEMO-TIDY)의 판정은 2회차 완료 그대로다.
+- 2026-12-03: HEJO-DIAG-REQUEST 최종 판정 완료(그 작업 verdict 2회차). 운영 main 푸시는 두 작업을 함께 승인받는다.
