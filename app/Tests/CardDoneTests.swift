@@ -1,35 +1,4 @@
 import AppKit
-import ObjectiveC
-
-/// Keep the URLSession write and the fake gate's frame observation. Inject a
-/// lost connection at the write completion, before the controller sees its result.
-private func loseWriteCompletion(for thread: String, address: String) -> () -> Void {
-    let probe = URLSession.shared.webSocketTask(with: URL(string: "ws://\(address)/v1/ws")!)
-    let selector = NSSelectorFromString("sendMessage:completionHandler:")
-    let method = class_getInstanceMethod(object_getClass(probe), selector)!
-    let implementation = method_getImplementation(method)
-    typealias Completion = @convention(block) (NSError?) -> Void
-    typealias Send = @convention(c) (AnyObject, Selector, NSObject, @escaping Completion) -> Void
-    let send = unsafeBitCast(implementation, to: Send.self)
-    let replacement: @convention(block) (AnyObject, NSObject, @escaping Completion) -> Void = { task, message, completion in
-        if let text = message.value(forKey: "string") as? String,
-           let frame = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-           frame["type"] as? String == "send", frame["thread"] as? String == thread {
-            send(task, selector, message) { error in
-                completion(error ?? NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost))
-            }
-        } else {
-            send(task, selector, message, completion)
-        }
-    }
-    let injected = imp_implementationWithBlock(replacement)
-    method_setImplementation(method, injected)
-    return {
-        method_setImplementation(method, implementation)
-        imp_removeBlock(injected)
-        probe.cancel()
-    }
-}
 
 private final class CardEvidenceBackdrop: NSView {
     override var isOpaque: Bool { true }
