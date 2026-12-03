@@ -339,3 +339,19 @@
 6. **남은 것:**
    - TASK-07e: `github/main` 병합 → `bash scripts/test.sh` 1회 → 푸시 승인 요청.
    - `gate/`가 바뀌지 않으므로 gateway_delivery·두 판 비교는 다시 돌리지 않는다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-07e(main 병합) / 15회차
+
+1. **판정: 완료(푸시 승인 대기).** V-14를 해소했다. 공개 반영은 사용자 푸시 승인 뒤에 한다.
+2. **검증 조건:** 교차 모델. 브랜치는 `hejo-hermes-follow-integrate-20261204`, 병합 커밋은 `ed1aca1262024f618bbe211b095fc03c517b2f8a`, 최종 커밋은 `eb1d7eef84818ed7baa789abd92a9076a4b1665d`(병합 뒤 impl-report만 추가)다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 적합.**
+   - 병합으로 들어온 것은 `app/` 6개 파일(STATE-RETRY)뿐이다.
+   - `8d8c0bb`(검증된 gate 코드) 대비 `ed1aca1`의 `app/` 밖 차이는 impl-report뿐이다. 그래서 TASK-07d의 게이트웨이·두 판 비교 증거가 그대로 유효하다.
+4. **직접 확인한 것:**
+   - `git ls-remote github refs/heads/main` = `8c0cbe6`
+   - `git merge-base --is-ancestor github/main HEAD` 0: 빨리 감기 푸시가 가능하다.
+   - `task07e/full.exit` 0, `full.log` 끝 `APP_TEST_OK`·`RESULT_DONE_WIRE_PASS`
+5. **지적:** 없음.
+6. **남은 것:**
+   - 푸시 승인: `github` `main` ← `eb1d7ee`
+   - 푸시 확인 뒤 서버 백업 `hermes-follow-453057ef`·`hermes-follow-62b0ec11`을 삭제하고 최종 판정한다.

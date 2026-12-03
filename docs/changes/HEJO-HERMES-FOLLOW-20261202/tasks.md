@@ -18,8 +18,8 @@
 | TASK-07 | 8회차 V-10·V-11: 공개 worktree에서 프로필 사이 공유 등록 한 곳 + 실제 적재기 다중 홈 시험(AT-HHF-35~37), 기존 AT-HHF-19~23·30 사례 재실행, 두 판 비교 | REQ-HHF-06 AC-08 | 8회차 | 검증 완료(10회차, `2457c10`) |
 | TASK-07c | 9회차 V-12·V-13: 모듈 재적재로 살아 있는 등록을 버리지 않게 수정 + 실제 게이트웨이 강제 재탐색 시험(AT-HHF-36 개정) | REQ-HHF-06 AC-08 | TASK-07 | 검증 완료(10회차, `2457c10`) |
 | TASK-07b | TASK-07을 서버 줄 후보에 이식, AT-HHF-30 재측정(새 후보). F4b 재시도는 사용자 새 승인 뒤 | REQ-HHF-08 | TASK-07c | 검증 완료(10회차) |
-| TASK-07d | 공개 수정(`7d6eeda`의 TASK-07·07c 코드)을 현재 github main `72ad59c` 위에 통합, AT-HHF-16·35~37 재검증, 두 판 비교 → 푸시 승인 | REQ-HHF-06 AC-08 | TASK-07c | 부분 완료(14회차, `c660d7d`) |
-| TASK-07e | 14회차 V-14: `github/main` `8c0cbe6` 병합, 로그인 `bash scripts/test.sh` 1회 → 푸시 승인 | REQ-HHF-05 | TASK-07d | 대기 |
+| TASK-07d | 공개 수정(`7d6eeda`의 TASK-07·07c 코드)을 현재 github main `72ad59c` 위에 통합, AT-HHF-16·35~37 재검증, 두 판 비교 → 푸시 승인 | REQ-HHF-06 AC-08 | TASK-07c | 검증 완료(15회차, `ed1aca1`에 포함) |
+| TASK-07e | 14회차 V-14: `github/main` `8c0cbe6` 병합, 로그인 `bash scripts/test.sh` 1회 → 푸시 승인 | REQ-HHF-05 | TASK-07d | 검증 완료(15회차, `eb1d7ee`), 푸시 승인 대기 |
 
 ## 범위 밖 후속 (이 작업에서 하지 않음)
 
