@@ -62,7 +62,7 @@ def question(post):
 
 def has_default_buttons(post):
     return (not reply_rules.explicit_buttons_only(post) and not post.get('buttons')
-            and post.get('checklist') is None and question(post))
+            and post.get('reply_state') != 'closed' and post.get('checklist') is None and question(post))
 
 
 def question_buttons(post):

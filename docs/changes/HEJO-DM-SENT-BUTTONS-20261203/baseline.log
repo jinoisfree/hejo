@@ -1,0 +1,30 @@
+F.F
+======================================================================
+FAIL: test_already_closed (__main__.SentButtons.test_already_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_dm_sent_buttons.py", line 24, in test_already_closed
+    self.assertEqual(self.buttons(1), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['승인', '거절', '의견', '확인'] != []
+
+First list contains 4 additional elements.
+First extra element 0:
+'승인'
+
+- ['승인', '거절', '의견', '확인']
++ []
+
+======================================================================
+FAIL: test_success_retires_only_original_controls (__main__.SentButtons.test_success_retires_only_original_controls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_dm_sent_buttons.py", line 30, in test_success_retires_only_original_controls
+    self.assertEqual(self.index.button_change(3), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != []
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.041s
+
+FAILED (failures=2)
