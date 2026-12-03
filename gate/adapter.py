@@ -390,7 +390,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 return
             for row in self.journal.records:
                 if row.get("_meta", {}).get("branch_client_msg_id") == frame["client_msg_id"]:
-                    await conn.send(self.journal.replay(row))
+                    reply = self.journal.replay(row)
+                    if reply["type"] == "message":
+                        reply["client_msg_id"] = frame["client_msg_id"]
+                    await conn.send(reply)
                     return
             posts = [self.journal.message(row["msg_id"]) for row in self.journal.records
                      if row["type"] == "message" and self.journal.message_threads.get(row["msg_id"]) == (room, thread)]
@@ -410,7 +413,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             except HejoJournalError:
                 await self.server.error("journal_write_failed", frame.get("id"), conn)
                 return
-            await self.server.broadcast(saved)
+            # The existing message correlation field is only needed on live delivery.
+            # Replaying a journal row must not repeat a local navigation action.
+            await self.server.broadcast(dict(saved, client_msg_id=frame["client_msg_id"]))
 
     def _buttons(self, metadata, context):
         buttons, mappings = [], {}

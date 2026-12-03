@@ -11,13 +11,14 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         override func layout() { super.layout(); resized?() }
     }
     private final class ReadingClipView: NSClipView {
+        var localCardOrigin: CGFloat?
         var originDuringLayout: CGFloat?
         var documentHeightDuringLayout: CGFloat?
 
         private func heldOrigin(_ proposed: NSPoint, height: CGFloat) -> NSPoint {
-            guard let originDuringLayout, let documentView else { return proposed }
+            guard let origin = originDuringLayout ?? localCardOrigin, let documentView else { return proposed }
             let documentHeight = documentHeightDuringLayout ?? documentView.bounds.maxY
-            return NSPoint(x: proposed.x, y: min(originDuringLayout, max(0, documentHeight - height)))
+            return NSPoint(x: proposed.x, y: min(origin, max(0, documentHeight - height)))
         }
 
         override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
@@ -163,14 +164,20 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         let message: String?
         let bottom: Bool
         let keepCentered: Bool
+        let topIfTall: Bool
     }
     private var scrollMotion: (target:ScrollTarget,ease:WorkspaceEase,revision:Int,input:Int)?
     private var scrollTimer: Timer?
     private var waitingForTarget = false
     private var waitingOrigin: CGFloat?
     private var measuredDocumentHeight: CGFloat = 0
-    private var heldTarget: (target:ScrollTarget,offset:CGFloat?)?
-    var onReaderInput: (() -> Void)?
+    private var heldTarget: (target:ScrollTarget,offset:CGFloat?)? {
+        didSet {
+            (contentView as? ReadingClipView)?.localCardOrigin =
+                heldTarget?.target.topIfTall == true ? contentView.bounds.minY : nil
+        }
+    }
+    var onReaderInput: ((_ mouseDown:Bool) -> Void)?
     private var isScrollingToTarget: Bool { waitingForTarget || scrollMotion != nil }
 
     func beginTargetPositioning() {
@@ -324,17 +331,17 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         if event.type == .keyDown,[49,115,116,119,121,123,124,125,126].contains(event.keyCode),let responder=window.firstResponder as? NSView {reading=responder===self || responder.isDescendant(of:self)}
         if reading {
             if event.type != .scrollWheel { traceInput(event.type == .keyDown ? "key" : "click") }
-            readerInput(wheel:event.type == .scrollWheel)
+            readerInput(wheel:event.type == .scrollWheel, mouseDown:event.type == .leftMouseDown)
             if event.type == .scrollWheel { requestHistoryEdges(delta:event.scrollingDeltaY) }
         }
     }
-    func readerInput(wheel:Bool){
+    func readerInput(wheel:Bool, mouseDown:Bool=false){
         keepGeneration += 1
         userScrolls+=1;entryActive=false;follow=nil;followTimer?.invalidate();followTimer=nil
         replyPlacement=nil
         stopTargetPositioning()
         if table.frame.height > measuredDocumentHeight { remeasure(force:true) }
-        onReaderInput?()
+        onReaderInput?(mouseDown)
         if wheel {wheelAt=clock()}
         loadViewportAfterPosition?.cancel()
         loadViewportAfterPosition = nil
@@ -430,15 +437,17 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         replyPlacement = (anchor, true)
         return anchor
     }
-    private func readerAnchor(allowAtEnd: Bool, preferredMessage: String?) -> ReaderAnchor? {
+    private func readerAnchor(allowAtEnd:Bool, preferredMessage: String?) -> ReaderAnchor? {
         let visible = contentView.bounds
         if let preferredMessage, let layout = layouts.first(where:{$0.anchors[preferredMessage] != nil}),
            let rect = frame(for:layout.content.id,message:preferredMessage), rect.intersects(visible) {
             return .init(card:layout.content.id,message:preferredMessage,offset:rect.minY-visible.minY,
                          input:userScrolls,revision:scrollRevision)
         }
-        guard allowAtEnd || table.bounds.maxY-visible.maxY > 2 else { return nil }
-        for layout in layouts {
+        let expanded = layouts.filter { $0.content.expanded }
+        let readingOpenCard = expanded.contains { frame(for:$0.content.id)?.intersects(visible) == true }
+        guard readingOpenCard || allowAtEnd || table.bounds.maxY-visible.maxY > 2 else { return nil }
+        for layout in expanded + layouts.filter({ !$0.content.expanded }) {
             guard let card = frame(for:layout.content.id), card.intersects(visible) else { continue }
             let message = layout.anchors.sorted { $0.value.minY < $1.value.minY }.first {
                 $0.value.offsetBy(dx:card.minX,dy:card.minY).intersects(visible)
@@ -496,9 +505,22 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         onMeasured?()
     }
     private func apply(_ contents:[NativeThreadCard.Content],identity:String,entry:String?,autoloadAppended:Bool,prependAnchor:String?,readingLocation:ReadingLocation?=nil){
+        // Measure the visible end before replacing any rows. Its position is
+        // independent of later cards and their distance from the document end.
+        var answerEnd: (card:String, message:String, offset:CGFloat, height:CGFloat)?
+        if historyMode, self.identity == identity, let card = contents.first(where:{ $0.expanded }),
+           let post = (card.top + (card.replies ?? [])).compactMap({ piece -> NativeThreadCard.Post? in
+               if case .post(let post) = piece { return post }
+               return nil
+           }).last, post.streaming, !post.mine,
+           let rect = frame(for:card.id,message:post.id,requiresMessage:true),
+           contentView.bounds.minY <= rect.maxY, rect.maxY <= contentView.bounds.maxY + 1 {
+            answerEnd = (card.id,post.id,rect.maxY-contentView.bounds.minY,rect.height)
+        }
         let outgoingReply = historyMode ? outgoingReplyAnchor(in:contents):nil
         let anchor = historyMode && outgoingReply == nil
-            ? readerAnchor(allowAtEnd:autoloadAppended || contents.first?.id != self.contents.first?.id,preferredMessage:prependAnchor) : nil
+            ? readerAnchor(allowAtEnd:autoloadAppended || contents.first?.id != self.contents.first?.id,
+                           preferredMessage:prependAnchor) : nil
         keepGeneration += 1
         let oldHeights = rowHeights
         let oldIDs = self.contents.map(\.id)
@@ -514,7 +536,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         func streaming(_ content:NativeThreadCard.Content)->Bool {(content.top+(content.replies ?? [])).contains{if case .post(let post)=$0{return post.streaming};return false}}
         let streamingNow=Set(contents.filter(streaming).map(\.id))
         streamingRows=Set(self.contents.filter(streaming).map(\.id)).union(streamingNow)
-        if outgoingReply==nil,!changed,follow==nil,!isScrollingToTarget,!streamingNow.isEmpty,old.bottom<=120,resizing==nil {follow=Place(bottom:0,input:userScrolls,revision:scrollRevision);glidedAt=clock();idle=0}
+        if !historyMode,outgoingReply==nil,!changed,follow==nil,!isScrollingToTarget,!streamingNow.isEmpty,old.bottom<=120,resizing==nil {follow=Place(bottom:0,input:userScrolls,revision:scrollRevision);glidedAt=clock();idle=0}
         self.identity=identity;self.contents=contents;remeasure(force:true)
         if let readingLocation,let rect=frame(for:readingLocation.card,message:readingLocation.message) {
             entryActive=false
@@ -532,11 +554,16 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
             let geometryChanged = oldHeights != rowHeights || oldIDs != contents.map(\.id)
                 || (historyMode && oldAnchors != layouts.map(\.anchors))
             if geometryChanged {
-                if prependAnchor != nil, let anchor {
+                if let end = answerEnd, outgoingReply == nil,
+                   let rect = frame(for:end.card,message:end.message,requiresMessage:true),
+                   rect.height != end.height {
+                    heldTarget = nil
+                    keep(.anchor(.init(card:end.card,message:end.message,offset:end.offset-rect.height,
+                                       input:userScrolls,revision:scrollRevision)))
+                } else if prependAnchor != nil, let anchor {
                     keep(.anchor(anchor))
                 } else if let heldTarget, let rect=targetFrame(heldTarget.target) {
-                    let origin = heldTarget.offset.map { rect.minY - $0 }
-                        ?? scrollOrigin(for:rect,bottom:heldTarget.target.bottom)
+                    let origin = heldOrigin(for:rect,placement:heldTarget)
                     move(to:origin,reason:"anchor")
                 } else if let outgoingReply {
                     // While pending, scrollTo owns positioning and animation.
@@ -559,7 +586,9 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
             tracedMove = .init(reason:reason, generation:keepGeneration, event:reservedEvent ?? tracedEvent)
         }
         defer { tracedMove = nil }
-        contentView.scroll(to:CGPoint(x:contentView.bounds.minX,y:min(max(0,y),max(0,table.bounds.height-contentView.bounds.height))))
+        let origin = min(max(0,y),max(0,table.bounds.height-contentView.bounds.height))
+        if heldTarget?.target.topIfTall == true { (contentView as? ReadingClipView)?.localCardOrigin = origin }
+        contentView.scroll(to:CGPoint(x:contentView.bounds.minX,y:origin))
         reflectScrolledClipView(contentView)
     }
     private func restore(_ place:Place, reason:String, reservedEvent:Int?=nil){
@@ -633,12 +662,24 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
     private func targetFrame(_ target:ScrollTarget)->CGRect? {
         frame(for:target.card,message:target.message,requiresMessage:target.message != nil)
     }
-    private func scrollOrigin(for rect: CGRect, bottom: Bool) -> CGFloat {
+    private func scrollOrigin(for rect: CGRect, target: ScrollTarget) -> CGFloat {
         let bounds = contentView.bounds
-        let wanted = bottom ? rect.maxY-bounds.height : rect.midY-bounds.height/2
+        let wanted = target.bottom ? rect.maxY-bounds.height : (target.topIfTall && rect.height > bounds.height ? rect.minY : rect.midY-bounds.height/2)
         return min(max(0,wanted),max(0,measuredDocumentHeight-bounds.height))
     }
-    func scrollTo(_ id:String,message:String?=nil,bottom:Bool=false,immediate:Bool=false,keepCentered:Bool=false) {
+    private func heldOrigin(for rect:CGRect, placement:(target:ScrollTarget,offset:CGFloat?)) -> CGFloat {
+        guard let offset = placement.offset else { return scrollOrigin(for:rect,target:placement.target) }
+        if placement.target.topIfTall {
+            return rect.minY - min(offset,max(0,contentView.bounds.height-rect.height))
+        }
+        return rect.minY - offset
+    }
+    func presentLocalCard(_ id: String) {
+        wheelAt = -Double.infinity
+        flushDeferred()
+        scrollTo(id,immediate:true,topIfTall:true)
+    }
+    func scrollTo(_ id:String,message:String?=nil,bottom:Bool=false,immediate:Bool=false,keepCentered:Bool=false,topIfTall:Bool=false) {
         traceInput("scroll_to")
         stopTargetPositioning()
         keepGeneration += 1
@@ -646,9 +687,9 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         entryActive = false
         follow = nil
         replyPlacement = nil
-        let target = ScrollTarget(card:id,message:message,bottom:bottom,keepCentered:immediate || keepCentered)
+        let target = ScrollTarget(card:id,message:message,bottom:bottom,keepCentered:immediate || keepCentered,topIfTall:topIfTall)
         guard let rect = targetFrame(target) else { return }
-        let goal = scrollOrigin(for:rect,bottom:bottom)
+        let goal = scrollOrigin(for:rect,target:target)
         let pending = historyMode && message?.hasPrefix("pending:") == true
         if pending,let message {
             let anchor = ReaderAnchor(card:id,message:message,offset:rect.minY-goal,input:userScrolls,revision:scrollRevision)
@@ -657,7 +698,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         if immediate || reduceMotion() {
             move(to:goal,reason:"scroll_to")
             if table.frame.height > measuredDocumentHeight { remeasure(force:true) }
-            if !pending { heldTarget = (target,target.keepCentered ? nil:rect.minY-goal) }
+            if !pending { heldTarget = (target,target.keepCentered && !topIfTall ? nil:rect.minY-goal) }
             reportLoadViewport()
             return
         }
@@ -677,7 +718,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
             if scrollMotion != nil { stopTargetPositioning();remeasure(force:true) }
             return
         }
-        motion.ease.to = scrollOrigin(for:frame,bottom:motion.target.bottom)
+        motion.ease.to = scrollOrigin(for:frame,target:motion.target)
         let time = clock()
         move(to:motion.ease.value(time),reason:"scroll_to")
         if motion.ease.pending(time) {
@@ -716,9 +757,9 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
     override func layout() {
         super.layout()
         remeasure()
-        if !inLiveResize,let heldTarget,heldTarget.offset == nil,
+        if !inLiveResize,let heldTarget,heldTarget.offset == nil || heldTarget.target.topIfTall,
            let frame = targetFrame(heldTarget.target) {
-            let origin = scrollOrigin(for:frame,bottom:heldTarget.target.bottom)
+            let origin = heldOrigin(for:frame,placement:heldTarget)
             if abs(origin-contentView.bounds.minY) > 0.5 { move(to:origin,reason:"anchor") }
         }
     }
@@ -732,7 +773,7 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         if ownsResize {beginReadingResize()}
         measuredWidth = width
         let oldHeights = rowHeights
-        let follows=followsAnswer,previousHeights=Dictionary(uniqueKeysWithValues:zip(layouts.map{$0.content.id},oldHeights))
+        let follows = !historyMode && followsAnswer,previousHeights=Dictionary(uniqueKeysWithValues:zip(layouts.map{$0.content.id},oldHeights))
         let previousIDs = layouts.map { $0.content.id }
         layouts = contents.map { NativeThreadCard.layout($0, width: max(1, width - 2 * ChatMetrics.horizontalInset)) }
         rowHeights=layouts.map { layout in

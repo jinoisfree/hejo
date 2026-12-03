@@ -48,9 +48,9 @@ import AppKit
     static func deliver(_ kind: ReadInput, in window: NSWindow, to list: NativeThreadList) async throws {
         let previousReaderInput = list.onReaderInput
         var reachedReader = false
-        list.onReaderInput = {
+        list.onReaderInput = { mouseDown in
             reachedReader = true
-            previousReaderInput?()
+            previousReaderInput?(mouseDown)
         }
         defer { list.onReaderInput = previousReaderInput }
         let center = list.convert(CGPoint(x:list.bounds.midX,y:list.bounds.midY),to:nil)

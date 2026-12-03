@@ -100,6 +100,7 @@ struct ReconnectDelay {
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
     var onStatus: ((ConnectionStatus) -> Void)?
+    var onRepeatedSequence: (([String:Any],Int) -> Void)?
     var onFrame: (([String: Any]) -> Void)?
     var onCleanup: ((Set<String>) -> Void)?
     var onRetry: ((Int) -> Void)?
@@ -249,7 +250,7 @@ struct ReconnectDelay {
         if type == "error", discord.receiveLayoutError(frame) { return true }
         if store.historyMode, frame["seq"] != nil {
             guard let seq = HistoryHTTP.integer(frame["seq"]), historySession != nil, seq > 0 else { throw GateFailure.protocolError }
-            if seq <= liveSequence { return true }
+            if seq <= liveSequence { onRepeatedSequence?(frame,seq);return true }
             guard seq == liveSequence + 1, let consume = onHistoryFrame else { throw GateFailure.protocolError }
             if type == "delete" || type == "room_delete" || type == "room_deleted" || type == "room" || type == "edit" && frame["files"] != nil {fileAccessRevision += 1}
             try consume(frame)
@@ -309,7 +310,7 @@ struct ReconnectDelay {
         case "message", "edit", "delete", "state":
             guard !store.historyMode else { throw GateFailure.protocolError }
             guard let seq = frame["seq"] as? Int, seq > 0 else { throw GateFailure.protocolError }
-            if seq <= store.settings.applied { return true }
+            if seq <= store.settings.applied { if !syncing && replayComplete {onRepeatedSequence?(frame,seq)};return true }
             if seq > store.settings.applied + 1 { knownHead = max(knownHead ?? seq, seq); replayComplete = false; if !syncing { syncing = true; try await sync() }; return true }
             do { try store.append(frame) } catch { throw GateFailure.storage }
         case "sync_done":

@@ -7,6 +7,7 @@ import AppKit
         let reply: String
         let roots: [String]
         let endReplies: [String]
+        let nearReply: String?
         let beta: [String]
         let port: Int
         let evidence: String
@@ -114,6 +115,8 @@ import AppKit
         let frames = try FileHandle(forWritingTo:frameURL)
         defer { try? frames.close() }
         var frameNumber = 0
+        var observedCard: String?
+        let trace = evidence.appendingPathComponent("layout.jsonl")
 
         func require(_ result: @autoclosure () -> Bool, _ reason: String) throws {
             guard result() else { throw HistoryFailure.server(reason,retryable:false) }
@@ -123,12 +126,21 @@ import AppKit
             let bounds = list.contentView.bounds
             let location = list.readingLocation(in:Set(list.contents.map(\.id)))
             let rect = list.frame(for:target.thread,message:fixture.reply,requiresMessage:true)
-            let frame: [String:Any] = [
+            var frame: [String:Any] = [
                 "stage":stage,"frame":frameNumber,"y":bounds.minY,"size":[bounds.width,bounds.height],
                 "replyY":rect.map{ $0.minY-bounds.minY } as Any? ?? NSNull(),
                 "replyVisible":rect?.intersects(bounds) ?? false,
                 "firstVisible":location?.message as Any? ?? NSNull(),"threads":cards(),"room":model.selectionIdentity,
             ]
+            if let id = observedCard {
+                frame["selected"] = model.selected?.readKey
+                frame["composer"] = controller.composeKey?.readKey
+                frame["expanded"] = list.contents.filter(\.expanded).map(\.id)
+                frame["clip"] = NSStringFromRect(bounds)
+                frame["window"] = NSStringFromRect(window.frame)
+                frame["card"] = list.frame(for:id).map(NSStringFromRect)
+                frame["pieces"] = list.layouts.first{$0.content.id==id}?.placed.map{ NSStringFromRect($0.frame) }
+            }
             try frames.write(contentsOf:JSONSerialization.data(withJSONObject:frame,options:[.sortedKeys]) + Data([10]))
             frameNumber += 1
         }
@@ -186,6 +198,273 @@ import AppKit
         try await wait("connected"){ client.isConnected && !controller.historyLoading.busy && !model.history.refreshing }
         view.chooseEmployee("alpha")
         try await captureFirst("latest",expected:Array(fixture.threads.suffix(10)))
+        if let scenario = ProcessInfo.processInfo.environment["THREAD_VIEW_CASE"] {
+            if ProcessInfo.processInfo.environment["THREAD_VIEW_SMALL"] == "1" {
+                window.setContentSize(.init(width:684,height:480))
+                view.layoutSubtreeIfNeeded()
+            }
+            if scenario == "past" {
+                view.chooseEmployee("beta")
+                try await captureFirst("past-leave",expected:fixture.beta)
+                model.setVisible(true)
+                view.revealHistorySearch(target,id:fixture.reply)
+                try await wait("past-ready"){ replyOffset() != nil && !controller.historyLoading.busy }
+            } else if scenario == "home" {
+                view.chooseHome()
+                try await wait("home-ready"){ !cards().isEmpty && !controller.historyLoading.busy }
+            } else {
+                view.chooseThread(draft)
+                try await wait("room-ready"){ !controller.historyLoading.busy }
+            }
+            if scenario == "branch", let mode=ProcessInfo.processInfo.environment["THREAD_VIEW_BRANCH_CASE"] {
+                let reveal=controller.onRevealThread
+                var opened: [ConversationKey]=[]
+                controller.onRevealThread = { key,direct in opened.append(key); reveal?(key,direct) }
+                observedCard=draft.thread
+                let epoch=client.connectionEpoch
+                guard let action=list.contents.first(where:{ $0.id==draft.thread })?.actions.first(where:{
+                    $0.identifier=="branch-"+draft.thread && $0.enabled
+                }) else { throw HistoryFailure.server("branch_button_missing",retryable:false) }
+                action.invoke()
+                action.invoke()
+                try await control("branch-seen")
+                if mode=="switch" { view.chooseEmployee("beta") }
+                if mode=="navigate" { view.chooseThread(target) }
+                let keepPlace=["switch","navigate","reconnect"].contains(mode)
+                let selected=model.selected, composer=controller.composeKey
+                if keepPlace { controller.setText("Fixture saved draft") }
+                if mode=="reconnect" {
+                    try await control("reconnect")
+                    try await wait("branch-reconnected"){ client.connectionEpoch>epoch && controller.canSend }
+                }
+                if mode=="late" {
+                    try await Task.sleep(nanoseconds:6_500_000_000)
+                    controller.pollUpdates()
+                    try require(controller.branchClickTimes[draft]==nil && opened.isEmpty,"cooldown and pending branch lifetime")
+                    // A second click reaches the list monitor before the footer button.
+                    let point=list.convert(CGPoint(x:list.bounds.midX,y:list.bounds.midY),to:nil)
+                    guard let down=NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],
+                        timestamp:0,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)
+                    else { throw HistoryFailure.invalidResponse }
+                    list.observeInput(down)
+                    action.invoke()
+                }
+                if mode=="failure-retry" {
+                    try await wait("branch-failed"){ controller.transferFailure != nil }
+                    try require(opened.isEmpty,"failed request navigated")
+                    await controller.branch(draft)
+                }
+                let child=try JSONDecoder().decode(String.self,from:try await control("branch-child"))
+                let own=ConversationKey(employee:"alpha",thread:child)
+                if mode != "reconnect" {
+                    try await wait("branch-applied"){ model.messages.values.contains{ $0.key==own && $0.branchFrom==draft.thread } }
+                }
+                if !keepPlace {
+                    try await wait("branch-confirmed"){ model.selected==own && controller.composeKey==own }
+                }
+                try await control("branch-replay")
+                try await Task.sleep(nanoseconds:350_000_000)
+                try sample("after-confirmed-branch")
+                let observation:[String:Any]=["opened":opened.map(\.thread),"expectedChild":child,
+                    "room":model.selectionIdentity,"selected":model.selected?.readKey as Any? ?? NSNull(),
+                    "composer":controller.composeKey?.readKey as Any? ?? NSNull()]
+                try JSONSerialization.data(withJSONObject:observation,options:.sortedKeys)
+                    .write(to:evidence.appendingPathComponent("branch-navigation.json"))
+                try require(opened == (keepPlace ? []:[own]),"wrong branch navigation: "+opened.map(\.thread).joined(separator:","))
+                if keepPlace {
+                    try require(model.selected==selected && controller.composeKey==composer &&
+                                controller.draft.text=="Fixture saved draft","branch overwrote newer selection or draft")
+                }
+                print("THREAD VIEW PASS")
+                return
+            }
+            view.createThread()
+            if model.isHome { controller.pickHome("alpha") }
+            if scenario == "reject" {
+                let before = model.selected
+                controller.setText(String(repeating:"x",count:65_537))
+                view.send()
+                try await wait("size-rejected"){ !controller.failures.isEmpty }
+                try require(model.selected==before && !controller.sending,"rejected send opened a thread")
+                print("THREAD VIEW PASS")
+                return
+            }
+            let commandsBeforeSend = try scrollCommands()
+            let words = scenario == "boundary" ? "First line\nSecond line\nThird line" : scenario == "long" ? String(repeating:"Fixture line\n",count:64) + "Tail" : "Fixture new post"
+            controller.setText(words)
+            if scenario == "failure" || scenario == "attachment" {
+                let attachment = home.appendingPathComponent("fixture.png")
+                let picture = NSImage(size:NSSize(width:240,height:180),flipped:false) { rect in
+                    NSColor.systemGray.setFill()
+                    rect.fill()
+                    return true
+                }
+                guard let tiff = picture.tiffRepresentation, let image = NSBitmapImageRep(data:tiff),
+                      let bytes = image.representation(using:.png,properties:[:]) else { throw HistoryFailure.invalidResponse }
+                try bytes.write(to:attachment)
+                controller.addAttachments([attachment])
+            }
+            view.refresh()
+            try await control("hold-all")
+            if scenario == "room" {
+                guard let button = view.subviews.compactMap({ $0 as? ComposerButton }).first(where:{$0.title=="보내기"})
+                else { throw HistoryFailure.invalidResponse }
+                button.performClick(nil)
+            } else {
+                guard let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,
+                    windowNumber:window.windowNumber,context:nil,characters:"\r",charactersIgnoringModifiers:"\r",
+                    isARepeat:false,keyCode:36) else { throw HistoryFailure.invalidResponse }
+                view.editor.editor.keyDown(with:event)
+            }
+            try await wait("send-accepted"){ !controller.includingPending([],scope:["alpha","beta"]).isEmpty || !controller.failures.isEmpty }
+            guard let key = controller.includingPending([],scope:["alpha","beta"]).last?.key else { throw HistoryFailure.invalidResponse }
+            let id = model.isHome ? "\(key.employee.utf8.count):\(key.employee)\(key.thread)" : key.thread
+            observedCard = id
+            func measure(_ stage:String) throws {
+                view.layoutSubtreeIfNeeded()
+                let rect = list.frame(for:id)
+                let clip = list.contentView.bounds
+                let card = list.contents.filter{$0.id==id}
+                let layout = list.layouts.first{$0.content.id==id}
+                let firstPost = layout?.content.top.compactMap { piece -> NativeThreadCard.Post? in
+                    if case .post(let post) = piece { return post }
+                    return nil
+                }.first
+                try require(firstPost?.text.string.trimmingCharacters(in:.whitespacesAndNewlines) == words &&
+                            (stage != "pending" || firstPost?.pending == true),"missing first post")
+                let pieces = layout?.placed.map{ NSStringFromRect($0.frame) } ?? []
+                try require(layout?.placed.allSatisfy{$0.frame.minY >= 0 && $0.frame.maxY <= (rect?.height ?? 0)+1} == true,
+                            "content exceeds card")
+                let values:[String:Any] = ["stage":stage,"selected":model.selected == key,"composer":controller.composeKey == key,
+                    "expanded":card.first?.expanded == true,"count":card.count,"clip":NSStringFromRect(clip),
+                    "card":rect.map(NSStringFromRect) ?? "", "window":NSStringFromRect(window.frame),"pieces":pieces]
+                try frames.write(contentsOf:JSONSerialization.data(withJSONObject:values) + Data([10]))
+                try require(model.selected == key && controller.composeKey == key && card.count == 1 && card.first?.expanded == true,
+                            "local card selection or composer missing")
+                if let rect, rect.height > clip.height {
+                    try require(abs(rect.minY-clip.minY)<=1,"long card top")
+                    return
+                }
+                try require(rect.map{ clip.insetBy(dx:-1,dy:-1).contains($0) } == true,"new card clipped")
+            }
+            try measure("pending")
+            try await control("release")
+            if scenario == "boundary", let rect = list.frame(for:id) {
+                window.setContentSize(.init(width:view.bounds.width,height:view.bounds.height+rect.height-list.contentView.bounds.height))
+                view.layoutSubtreeIfNeeded()
+                try measure("boundary")
+            }
+            if scenario == "background" || scenario == "past-background" {
+                if scenario == "past-background" {
+                    model.setVisible(true)
+                    view.revealHistorySearch(target,id:fixture.reply)
+                    try await wait("returned-past"){ replyOffset() != nil && !controller.historyLoading.busy }
+                    _ = try positionReply()
+                } else { view.chooseThread(draft) }
+                controller.setText("Fixture draft")
+                try await wait("returned"){ model.selected == (scenario == "past-background" ? target:draft) && !controller.historyLoading.busy }
+                list.readerInput(wheel:false)
+                if scenario == "background" {
+                    let origin = list.table.bounds.maxY-list.contentView.bounds.height-80
+                    list.contentView.scroll(to:NSPoint(x:0,y:origin))
+                    list.reflectScrolledClipView(list.contentView)
+                }
+            } else { try await control("confirm") }
+            if scenario == "failure" {
+                try await wait("rejected"){ !controller.failures.isEmpty }
+                try require(list.contents.allSatisfy{$0.id != id},"failed card remains")
+                controller.restoreFailure(controller.failures[0].id)
+                try require(controller.draft.text==words && controller.draft.attachments.count==1,"restore lost draft")
+                view.send()
+                try await wait("retried"){ model.selected != key && model.selected.flatMap{model.history.summaries[$0]}?.rootRole == "owner" }
+                print("THREAD VIEW PASS")
+                return
+            }
+            if scenario == "background" || scenario == "past-background" {
+                let reading = scenario == "past-background" ? target:draft
+                func anchorY() -> CGFloat? {
+                    list.frame(for:reading.thread,message:scenario == "past-background" ? fixture.reply:fixture.nearReply,requiresMessage:true).map{$0.minY-list.contentView.bounds.minY}
+                }
+                guard let initial = anchorY() else { throw HistoryFailure.invalidResponse }
+                if scenario == "background" {
+                    try require((0...120).contains(list.table.bounds.maxY-list.contentView.bounds.maxY)
+                                && (0...list.contentView.bounds.height).contains(initial),"near-end marker invisible")
+                }
+                try await control("confirm")
+                async let received = control("background")
+                for tick in 0..<60 {
+                    try sample("background")
+                    let actual = anchorY()
+                    let row:[String:Any] = ["tick":tick,"anchor":actual as Any,"expected":initial,"stage":"reader","endGap":list.table.bounds.maxY-list.contentView.bounds.maxY]
+                    try frames.write(contentsOf:JSONSerialization.data(withJSONObject:row) + Data([10]))
+                    try require(actual.map{abs($0-initial)<=1} == true && model.selected==reading &&
+                        controller.composeKey==reading && controller.draft.text=="Fixture draft","background moved reader")
+                    try await Task.sleep(nanoseconds:16_666_667)
+                }
+                let delivered = try JSONDecoder().decode([String].self,from:try await received)
+                let priorEpoch = client.connectionEpoch
+                try await control("reconnect")
+                try await wait("reader-reconnected"){ client.connectionEpoch > priorEpoch && client.replayComplete && !controller.historyLoading.busy }
+                try require(model.selected==reading && controller.draft.text=="Fixture draft","replay reopened new post")
+                for _ in 0..<35 {
+                    list.readerInput(wheel:false)
+                    list.contentView.scroll(to:.init(x:0,y:list.table.bounds.maxY-list.contentView.bounds.height))
+                    list.reflectScrolledClipView(list.contentView)
+                    if let card = list.frame(for:delivered[0]), card.intersects(list.contentView.bounds) { break }
+                    list.onNewer?()
+                    try await Task.sleep(nanoseconds:350_000_000)
+                }
+                try require(list.contents.filter{$0.id == delivered[0]}.count==1 &&
+                            list.contents.filter{$0.id == id}.count==1,"manual reading lost or duplicated new cards")
+                view.chooseThread(key)
+                try await wait("manual-read-updates"){
+                    guard let content = list.contents.first(where:{$0.id==id}) else { return false }
+                    let posts = (content.top+(content.replies ?? [])).compactMap { piece -> String? in
+                        if case .post(let post) = piece { return post.id }
+                        return nil
+                    }
+                    return delivered.dropFirst().allSatisfy{ identifier in posts.filter{$0==identifier}.count==1 }
+                }
+                await controller.branch(reading)
+                try await wait("direct-branch"){ model.selected.flatMap{model.timeline($0).first?.branchFrom} == reading.thread }
+                print("THREAD VIEW PASS")
+                return
+            }
+            try await wait("confirmed"){ !controller.bubblePending(key) }
+            try measure("confirmed")
+            for _ in 0..<30 {
+                try sample("settling")
+                try measure("settling")
+                try await Task.sleep(nanoseconds:16_666_667)
+            }
+            try require((try? scrollCommands()) == commandsBeforeSend+1,"new post received another scroll command")
+            if let rect = list.frame(for:id), rect.height > list.contentView.bounds.height {
+                list.readerInput(wheel:true)
+                list.contentView.scroll(to:.init(x:0,y:rect.maxY-list.contentView.bounds.height))
+                list.reflectScrolledClipView(list.contentView)
+                try await Task.sleep(nanoseconds:450_000_000)
+                guard let settled = list.frame(for:id) else { throw HistoryFailure.invalidResponse }
+                try require(abs(list.contentView.bounds.maxY-settled.maxY)<=1,"long card end or reader override")
+                try sample("long-manual-end")
+            }
+            if scenario == "current" {
+                let answer = try JSONDecoder().decode(String.self,from:try await control("answer"))
+                try await wait("answer-ready"){ list.frame(for:id,message:answer,requiresMessage:true) != nil }
+                list.readerInput(wheel:false)
+                func endOffset() -> CGFloat? {
+                    list.frame(for:id,message:answer,requiresMessage:true).map{ $0.maxY-list.contentView.bounds.minY }
+                }
+                list.scrollTo(id,message:answer,bottom:true,immediate:true)
+                list.readerInput(wheel:false)
+                guard let offset = endOffset() else { throw HistoryFailure.invalidResponse }
+                let original = list.frame(for:id,message:answer)!.height
+                try await control("grow")
+                try await wait("answer-growth"){ (list.frame(for:id,message:answer)?.height ?? 0) > original+20 }
+                try require(endOffset().map{abs($0-offset)<=1} == true,"current answer end shifted")
+            }
+            print("THREAD VIEW PASS")
+            return
+        }
         try snapshot("latest")
         if args.last == "restart" {
             print("CHAT ENTRY RESTART PASS")
@@ -275,7 +554,6 @@ import AppKit
         let endKey = ConversationKey(employee:"alpha",thread:fixture.threads[125])
         let middle = fixture.endReplies[2]
         let last = fixture.endReplies[63]
-        let trace = evidence.appendingPathComponent("layout.jsonl")
         var directFrames: [[String:Any]] = []
         model.setVisible(false)
         func scrollCommands() throws -> Int {

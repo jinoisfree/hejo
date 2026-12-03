@@ -81,6 +81,9 @@ import UniformTypeIdentifiers
     private var readingPlace = ""
     private var enteringPlace = true
     private var chatFolded = false
+    // The live root can precede its thread index page. Keep only its identity.
+    private var localRoot: (key:ConversationKey, clientID:String)?
+    private var acceptedPost: ConversationKey?
     private var restoredReading: SavedReadingLocation?
     private var visibleReadingCards: [String:ConversationKey] = [:]
     private var neighborhood: [ConversationKey]?
@@ -117,6 +120,8 @@ import UniformTypeIdentifiers
         neighborhood = nil
         restoredReading = nil
         visibleReadingCards.removeAll()
+        localRoot = nil
+        acceptedPost = nil
         enteringPlace = true
         windowed.reset()
     }
@@ -341,7 +346,10 @@ import UniformTypeIdentifiers
             if bottom { self.history.scrollTo(self.historyCardID(key),message:id,bottom:true) }
             else if self.navigation?.key == key { self.refresh() }
         }
-        history.onReaderInput = { [weak self] in self?.cancelReadingMovement() }
+        history.onReaderInput = { [weak self] mouseDown in
+            // A button press gets its navigation meaning from the button action.
+            self?.cancelReadingMovement(cancelBranch: !mouseDown)
+        }
         history.onViewport = { [weak self] ids in
             guard let self,self.controller.model.pinHistoryViewport(ids) else {return}
             DispatchQueue.main.async { [weak self] in self?.refresh() }
@@ -379,6 +387,20 @@ import UniformTypeIdentifiers
         headerDrag.excluded={ [weak self] point in self?.island.frame.contains(point) == true }
         islandTimer=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true) { [weak self] _ in
             Task { @MainActor in self?.tickIsland() }
+        }
+        controller.onLocalPost = { [weak self] key, id in
+            guard let self else { return }
+            controller.cancelBranchNavigation()
+            cancelNavigation()
+            resetReadingDisplay()
+            enteringPlace = false
+            automatic = false
+            replyMode = true
+            openThread = key
+            localRoot = (key,id)
+            acceptedPost = key
+            controller.composeKey = key
+            controller.model.select(key,notify:false,inHome:controller.model.isHome,markRead:false)
         }
         controller.onRestoreDraft={ [weak self] key,newPost,inHome in
             guard let self else{return};self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
@@ -735,7 +757,8 @@ import UniformTypeIdentifiers
         history.stopTargetPositioning()
     }
 
-    private func cancelReadingMovement() {
+    private func cancelReadingMovement(cancelBranch:Bool=true) {
+        if cancelBranch { controller.cancelBranchNavigation() }
         let wasNavigating = navigation != nil
         cancelNavigation()
         if extendingOlder == nil, windowRequest != nil {
@@ -749,6 +772,7 @@ import UniformTypeIdentifiers
     }
 
     private func navigate(to key:ConversationKey,message:String?=nil,inHome:Bool=false,direct:Bool=true) {
+        controller.cancelBranchNavigation()
         cancelNavigation()
         controller.historyLoading.cancelThreadWindow()
         windowRequest = nil
@@ -990,6 +1014,14 @@ import UniformTypeIdentifiers
             thumbnails.removeAll();failedThumbnails=[];fetchingThumbnails=[]
         }
         if controller.isUpdating { controller.notifyChange(); return }
+        if let failure = controller.shownFailures.last, failure.newPost,
+           let place = failure.place, controller.model.selected == failure.key, openThread == failure.key {
+            controller.moveDraft(from:failure.key,to:place,carry:true)
+            openThread = nil
+            replyMode = false
+            controller.composeKey = place
+            controller.model.select(place,notify:false,inHome:controller.model.isHome,markRead:false)
+        }
         guard !rendering else { return }; rendering=true
         let cleanup = controller.client.cacheCleanupRevision
         if cleanup != displayedCleanupRevision {
@@ -1548,6 +1580,14 @@ import UniformTypeIdentifiers
         let latest = knownThreads.last?.key
         let reachesLatest = neighborhood == nil || latest == source.last?.key
         threads = reachesLatest ? controller.includingPending(source,scope:pendingScope) : source
+        if let root = localRoot, pendingScope.contains(root.key.employee) {
+            if source.contains(where:{ $0.key == root.key }) {
+                localRoot = nil
+            } else if !threads.contains(where:{ $0.key == root.key }),
+                      let message = model.timeline(root.key).first(where:{ $0.clientMessageID == root.clientID }) {
+                threads.append(.init(key:root.key,title:String(message.text.prefix(48)),preview:message.text,latestSeq:message.seq))
+            }
+        }
         let keys = threads.map(\.key)
 
         let explicit = navigation?.endsThread == false ? navigation : nil
@@ -1602,7 +1642,7 @@ import UniformTypeIdentifiers
         if let saved { restoredReading = saved }
         if let navigation,navigation.opensThreadWhenReady,let message=navigation.message,
            model.canDisplayHistoryBody(message,in:navigation.key) { openThread = navigation.key }
-        let target = navigation?.key ?? saved?.key ?? (beginning
+        let target = acceptedPost ?? navigation?.key ?? saved?.key ?? (beginning
             ? (inHistory ? keys.last : newest(model.selectionIdentity) ?? keys.last)
             : nil)
         _ = windowed.visibleKeys(keys,target:target,size:inHistory ? ThreadWindow.pageSize : 50)
@@ -1615,7 +1655,7 @@ import UniformTypeIdentifiers
             var previous: Date?
             if history.followsAnswer {
                 let rooms = Set(threads.map{ $0.key.employee })
-                for line in model.messages.values where rooms.contains(line.key.employee) && line.streaming && line.role != "owner" {
+                for line in model.messages.values where rooms.contains(line.key.employee) && (!inHistory || line.key == unfoldedForReading) && line.streaming && line.role != "owner" {
                     expandedMessages.insert(line.id)
                 }
             }
@@ -1646,6 +1686,10 @@ import UniformTypeIdentifiers
         enteringPlace = false
         history.show(cards,identity:readingPlace,entry:nil,historyMode:inHistory,autoloadAppended:appended,
                      prependAnchor:prepend,readingLocation:saved?.location)
+        if let key = acceptedPost {
+            acceptedPost = nil
+            history.presentLocalCard(historyCardID(key))
+        }
         if beginning, navigation?.immediate == true, !preparingOpening {
             history.layoutSubtreeIfNeeded()
             resolveNavigation()
@@ -1791,7 +1835,10 @@ import UniformTypeIdentifiers
 #else
         let actualRoot=summary.flatMap { value in messages.first{$0.id==value.rootID} } ?? messages.first{$0.pending}
 #endif
-        guard let root=actualRoot else {return unloadedThreadContent(thread,summary:summary,messages:messages,expanded:expanded)}
+        let liveRoot = localRoot.flatMap { root in
+            root.key == thread.key ? messages.first{ $0.clientMessageID == root.clientID } : nil
+        }
+        guard let root=actualRoot ?? liveRoot else {return unloadedThreadContent(thread,summary:summary,messages:messages,expanded:expanded)}
         let candidates = messages.filter { $0.id != root.id }
         let order = replyOrder(thread.key,messages:candidates)
         let byID = Dictionary(uniqueKeysWithValues:candidates.map { ($0.id,$0) })
@@ -1843,7 +1890,7 @@ import UniformTypeIdentifiers
         let target=replyMode && model.selected==thread.key
         let highlighted=messages.contains{$0.id==highlightedMessageID} && (highlightUntil.map{$0>islandModel.now} ?? (drawerSelectedID != nil))
         let now=controller.clock(),copiedLink=copiedID=="link:"+thread.id,copiedText=copiedID=="text:"+thread.id
-        let branchAsked=controller.branching[thread.key].map{now.timeIntervalSince($0)<6} ?? false
+        let branchAsked=controller.branchClickTimes[thread.key].map{now.timeIntervalSince($0)<6} ?? false
         let sure=controller.confirmingDelete[thread.key].map{now.timeIntervalSince($0)<4} ?? false
         let quiet=CardText.quiet(dark:dark),accent=NSColor.controlAccentColor
         var actions:[NativeThreadCard.Action]=[
