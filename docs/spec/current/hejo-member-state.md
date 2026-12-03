@@ -1,6 +1,6 @@
 # HEJO 회원 상태 연결의 현재 계약
 
-근간은 [ARCHITECTURE](../ARCHITECTURE.md)의 관제 화면·허브(회원 상태) 행이다. 적용 제품 커밋은 공개 이력 `7ee6521513a5b3ae336f86a5e9141641be9c0ae0`이다(대역 허브·주입 시계 앱 시험으로 검증한 소스 기준이며, 앱 설치·원격 반영을 뜻하지 않는다). 근거는 [HEJO-STATE-RETRY 판정서](../../changes/HEJO-STATE-RETRY-20261203/verdict.md) 2회다.
+근간은 [ARCHITECTURE](../ARCHITECTURE.md)의 관제 화면·허브(회원 상태) 행이다. 적용 제품 커밋은 공개 이력 `8c0cbe6c93290e1e84a5071bf88318a3a9e69caf`이다(구현 `7ee6521`에 원격 `72ad59c`를 병합)(대역 허브·주입 시계 앱 시험으로 검증한 소스 기준이며, 앱 설치·원격 반영을 뜻하지 않는다). 근거는 [HEJO-STATE-RETRY 판정서](../../changes/HEJO-STATE-RETRY-20261203/verdict.md) 2회다.
 
 ## 시작 때 연결 (HEJO-STATE-RETRY)
 
