@@ -1,7 +1,7 @@
 import AppKit
 
 @MainActor func composerFacesNetwork(_ args: [String]) async throws {
-    let store = try LocalStore(directory: URL(fileURLWithPath: args[2]))
+    let store = try LocalStore(directory: URL(fileURLWithPath: args[2]), historyMode: true)
     let client = GateClient(store: store, credentials: MemoryCredentials())
     let controller = try testConversation(client: client)
     let view = ConversationView(controller: controller)
@@ -35,15 +35,28 @@ import AppKit
     }
     func photos(_ mode: String) async throws {
         try await waitFor { faces.buttons.count == 6 && faces.buttons.allSatisfy { $0.imageView.avatar.image != nil } }
+        view.layoutSubtreeIfNeeded()
+        window.displayIfNeeded()
         for button in faces.buttons {
             let reference = try homeRequire(NSImage(contentsOf: store.directory.appendingPathComponent(button.name + ".png")), "reference")
             func pixel(_ image: NSImage) throws -> NSColor {
                 let rep = try homeRequire(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)), "bitmap")
                 return try homeRequire(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB), "pixel")
             }
-            let actual = try pixel(button.imageView.avatar.image!).redComponent
+            let surface = button.imageView
+            try check(!surface.isHiddenOrHasHiddenAncestor && surface.bounds.width == 24 && surface.visibleRect.contains(surface.bounds), "visible photo area " + mode + " " + button.name)
+            let rendered = try homeRequire(surface.bitmapImageRepForCachingDisplay(in: surface.bounds), "photo render")
+            surface.cacheDisplay(in: surface.bounds, to: rendered)
+            let center = try homeRequire(rendered.colorAt(x: rendered.pixelsWide / 2, y: rendered.pixelsHigh / 2)?.usingColorSpace(.sRGB), "rendered center")
+            let actual = center.redComponent
             let expected = try pixel(reference).redComponent
             try check(abs(actual - expected) < 0.01, "wrong picture for " + button.name + " actual=\(actual) expected=\(expected)")
+        }
+        if let output = ProcessInfo.processInfo.environment["HEJO_COMPOSER_FACE_EVIDENCE"] {
+            let row = try homeRequire(faces.bitmapImageRepForCachingDisplay(in: faces.bounds), "face row")
+            faces.cacheDisplay(in: faces.bounds, to: row)
+            let png = try homeRequire(row.representation(using: .png, properties: [:]), "row image")
+            try png.write(to: URL(fileURLWithPath: output).appendingPathComponent(mode + ".png"))
         }
         print("six matching pictures", mode)
     }
@@ -105,24 +118,24 @@ import AppKit
             view.createThread(); try await click("직원 A")
             controller.setText(text); view.refresh()
             if pinned && text.hasPrefix("@") { try check(marker() == nil && faces.ring, "manual mention keeps picked ring") }
-            let count = controller.model.messages.count
+            let count = client.liveSequence
             view.send()
-            try await waitFor { controller.model.messages.count == count + 2 }
+            try await waitFor { client.liveSequence == count + 2 }
         }
         view.createThread(); try await click("직원 A")
-        let count = controller.model.messages.count
+        let count = client.liveSequence
         await controller.sendCurrent(homeNew: true)
-        try check(controller.draft.picks == ["alpha"] && controller.model.messages.count == count, "empty Return preserves pick")
+        try check(controller.draft.picks == ["alpha"] && client.liveSequence == count, "empty Return preserves pick")
         controller.setText("재선택")
         applyRoster(roster.filter { $0["id"] as? String != "alpha" })
         await controller.sendCurrent(homeNew: true)
         try check(controller.draft.text == "재선택" && controller.draft.picks == ["alpha"], "lost recipient preserves draft")
         try await click("직원 B")
         view.send()
-        try await waitFor { controller.model.messages.count == count + 2 }
+        try await waitFor { client.liveSequence == count + 2 }
         applyRoster(roster)
         view.createThread(); try await click("직원 A")
         controller.addAttachments([keepFile]); view.send()
-        try await waitFor { controller.model.messages.count == count + 4 }
+        try await waitFor { client.liveSequence == count + 4 }
     }
 }

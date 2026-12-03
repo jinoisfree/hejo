@@ -84,6 +84,8 @@ async def exercise(root, binary):
     finally:
         await gate.cancel_background_tasks()
         await gate.disconnect()
+        from gateway.status import flush_runtime_status_async
+        assert await flush_runtime_status_async()
 
 
 if __name__ == "__main__":
