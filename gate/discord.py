@@ -186,16 +186,18 @@ def attach_discord(native, adapter):
     _discord, _bot = adapter, native
     if getattr(native, '_hejo_discord_listener', False):
         return
+    def current_bridge():
+        from .adapter import _connections_for
+        return getattr(_connections_for(adapter).connected("default"), "discord", None)
+
     async def on_message(message):
-        from .adapter import _primary
-        bridge = getattr(_primary, 'discord', None)
+        bridge = current_bridge()
         if bridge is not None:
             await bridge.on_message(message)
     native.add_listener(on_message, 'on_message')
     if component_ui():
         async def on_interaction(interaction):
-            from .adapter import _primary
-            bridge = getattr(_primary, 'discord', None)
+            bridge = current_bridge()
             if bridge is not None:
                 await bridge.on_interaction(interaction)
         native.add_listener(on_interaction, 'on_interaction')

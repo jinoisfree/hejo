@@ -243,13 +243,13 @@ class LocalIngress:
             if not a.journal.message(row['msg_id']):
                 return web.json_response({})
             chat = self.scope(data['employee'], row.get('room'), row['thread'])
-            from .adapter import _delivery_scope
-            token = _delivery_scope.set((data['employee'], chat, row['thread'], None))  # four values; a local delete has no origin message
+            scope = a._connections.delivery_scope
+            token = scope.set((data['employee'], chat, row['thread'], None))  # A local delete has no origin message.
             try:
                 if not await a.delete_message(chat, row['msg_id']):
                     raise Rejected('journal_write_failed', 503)
             finally:
-                _delivery_scope.reset(token)
+                scope.reset(token)
             return web.json_response({})
 
     async def thread(self, request):
