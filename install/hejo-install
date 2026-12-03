@@ -554,7 +554,7 @@ def remove_home_channels(home, receipt, targets):
                 target["state"] = "removing"
                 save_receipt(home, receipt)
                 try:
-                    written = write_config(path, document, mode)
+                    write_config(path, document, mode)
                 except Exception:
                     target["state"] = "applied"
                     save_receipt(home, receipt)

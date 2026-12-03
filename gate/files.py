@@ -8,6 +8,8 @@ import shutil
 import time
 import uuid
 
+from .journal import fsync_directory
+
 MAX_FILE_BYTES = 50 * 1024 * 1024
 RETENTION_SECONDS = 24 * 60 * 60
 ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -71,13 +73,7 @@ class FileStore:
                 "mime": mimetypes.guess_type(name)[0] or "application/octet-stream",
                 "size": path.stat().st_size}
 
-    @staticmethod
-    def fsync_dir(path):
-        fd = os.open(path, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+    fsync_dir = staticmethod(fsync_directory)
 
     async def stage(self, employee, name, chunks):
         if self.agent_blocked(employee):
