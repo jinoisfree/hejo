@@ -1,4 +1,4 @@
-[설계 인계: HEJO-DIAG-REQUEST-20261203 / 진단 요청 창구 되살리기와 "묻지 않고 바로 요청"] · 1판 · 2026-12-03
+[설계 인계: HEJO-DIAG-REQUEST-20261203 / 진단 요청 창구 되살리기와 "묻지 않고 바로 요청"] · 2판 · 2026-12-03 — **TASK-01·02 취소, TASK-03만 한다**([verdict](verdict.md) 1회차. HEJO-DIAG-ROOM이 같은 목표를 서버에 적용함). 운영 worktree의 미추적 시험 초안 `tests/test_pack_liaison.py`는 지운다(커밋하지 않음). TASK-03 증거는 같은 worktree `.build/diag-request/`에 둔다
 
 1. **목표:** 고객 응대 직원이 진단 요청을 사장에게 묻지 않고 바로 하도록 한다. 11-27 출입증 개편 뒤 팩 필터에 걸린 `team_diagnosis_request`를 요청 창구 선언으로 되살린다. 직원 기억의 "진단 요청 제안" 문구와 낡은 CCTV 사진 등록 메모도 정리한다.
 2. **설계 원본:** [spec.md](spec.md)(칸 표 0절, 현황 1절, REQ·AC 2절, 설계 3절). 실제 값은 운영 저장소 `docs/changes/HEJO-DIAG-REQUEST-20261203/ops-targets.md`에 있다.
@@ -26,7 +26,7 @@
 - 확인: AT-DR-10~11.
 - 운영 `./sync`·운영 main 커밋은 하지 않는다. 04:30 자동 기록이 실행 원본을 모은다.
 
-## TASK-03 (기억 교체, TASK-02 통과 확인 뒤에만)
+## TASK-03 (기억 교체. 선행 조건 '도구 등록'은 HEJO-DIAG-ROOM 3회차로 충족)
 - ops-targets "TASK-03 기억 교체 대상"과 HEJO-MEMO-TIDY 절차를 그대로 따른다. 사전 sha256 `c0f37088…`, 바꿀 index는 11·13·20이다.
 - 확인: AT-DR-12~13.
 
