@@ -267,3 +267,21 @@ Hermes 시험 가상 환경과 본체 `ebb026eef8e800e1b7471ed147b7287e878f8aa4`
 | `python3 -B scripts/scan_private.py` | 0 | 지적 0 | `scan-private.log` |
 
 전체 명령 두 번의 종료 코드는 모두 1이다. 각 중단 지점은 별도로 재실행해 통과했고, 중단으로 건너뛴 단계도 이어서 시험했다. 계획 담당이 분리 검증 증거와 전체 실행 실패 기록을 검토한 뒤 새 푸시 후보를 판정한다.
+
+## TASK-08 보완 2: a475f51 병합
+
+공개 작업본 `hejo-click-proof-public-20261202`에서 `git fetch github main`으로 `a475f51b35f90821b703751c1befff5629cddf09`를 확인했다. 기존 후보 `d6dd2242bc9e69ade5c6c5497f61c8326ecae663`와 충돌 없이 병합해 `8d1c09e734568d3592b8bece3dd8135cbd5e55d7`를 만들었다. 기존 클릭·방 요청 변경과 원격의 DM 버튼 변경은 각각 병합 전 내용과 일치한다.
+
+직전 검증과 같은 Hermes 시험 가상 환경, 임시 Hermes 본체 소스 `ebb026eef8e800e1b7471ed147b7287e878f8aa4`, PyYAML 6.0.3을 사용했다. 앱 시험은 로그인 세션에서 기존 로컬 개발 서명으로 실행했다.
+
+| 실행 | 종료 | 통과·실패 | 공개 작업본 로그(`.build/click-proof/merge-a475f51/`) |
+|---|---:|---|---|
+| `git fetch github main` 및 `git merge --no-ff github/main` | 0 / 0 | 지정 원격 해시 일치, 충돌 0 | `fetch.log`, `merge.log`, `commit.txt` |
+| `pytest gate/tests/test_click_proof.py gate/tests/test_room_request_guards.py tests/acceptance/test_dm_sent_buttons.py` | 0 | 27개 통과·실패 0, 하위 단언 5개 통과 | `focused.log` |
+| `pytest gate/tests` | 0 | 768개 통과·실패 0, 하위 단언 62개 통과 | `gate.log` |
+| `bash scripts/test.sh` | 0 | 게이트·수락 1,272개 통과·실패 0, 하위 단언 67개 통과·경고 1개. Hermes 전달, 앱 빌드·서명·Swift 및 앱 연동, 마지막 버튼 전송 통과 | `full.log` |
+| `python3 -B scripts/scan_private.py` | 0 | 지적 0 | `scan-private.log` |
+
+전체 스크립트 안의 추가 파이썬 시험은 4개·21개·3개 묶음이 각각 모두 통과했다. Discord AT-HD-46, Swift 창 포커스 AT92, 의견 응답 협상 모드도 전체 실행에서 통과했다. 시험의 보호 경로 쓰기 감지 0건과 운영 설정·다운로드 메타데이터 일치를 확인했다.
+
+보고 직전 `git ls-remote github refs/heads/main`은 종료 0이며 `a475f51b35f90821b703751c1befff5629cddf09`를 반환했다(`remote-main-final.log`). 이 원격 커밋은 새 병합 후보의 조상이다. 공개 작업 트리는 깨끗하다. 새 후보는 계획 담당의 독립 검증과 별도 푸시 승인이 남아 있다.
