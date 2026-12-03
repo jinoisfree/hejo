@@ -99,3 +99,42 @@
 관측기는 시험 클라이언트가 받은 프레임 종류와 브리지가 상태를 발행한 호출 위치를 기록하고 원래 함수를 호출했다. 양쪽 파일 단위 실패에서 재시작한 연결 감시기가 보낸 정상 `discord_status` 한 건을 시험의 재시작 대기 루프가 읽었다. 이 루프는 해당 프레임을 집계 목록에 추가하지 않고 끝난다. 마지막 단언은 그 목록에 상태 프레임 한 건을 더 기대했다. 양쪽 단독 통과에서는 재시작 전 감시기의 상태 통지가 늦게 도착해 대기 루프가 먼저 소비했고, 재시작 후 감시기의 통지가 마지막 집계에 남았다. 실행 순서·시점에 따라 통과 여부가 바뀐다. 실패 시에도 메시지 6건·입력 중 알림 2건, 게시물별 팔로우와 첨부 전송, 실패 후 재시도, 재시작 상태 수신은 확인됐다. 재현된 차이는 수락 시험의 추가 상태 프레임 개수에 한정된다.
 
 **최종 검토 인계.** 스레드 보기 수락 조건은 실창에서 확인했다(증거 수준 3). 새 통합의 제품 변경은 공개 main에서 들어왔으며 보고서 후속 커밋은 이 문서만 담는다. 검토자는 두 부모의 분기 응답·기록장 변경과 실창 표본, AT-HD-46 대조 및 AT-JO-04의 두 실행을 함께 확인한다.
+
+## V1~V3 직접 분기 보완
+
+보완 제품 커밋은 `f43863c7c9c76bf33561f712928aac982be029a6`이다. [판정 문서](verdict.md)의 공개 문·8초 지연·방 전환 실패는 `.build/thread-view/review-89e5a63/{public-gate,late-reply,switched-room}/app.stderr.log`와 같은 이름의 종료 코드에서 확인했다. 아래 재검증 경로는 작업본의 `.build/thread-view/branch-f43863c/` 기준이다. 이 보완에서 문, 스키마, 수락 시험 원문은 이전 판정 커밋과 동일하다.
+
+- **V1.** 요청 ID가 있는 실시간 응답은 기존 ID로 대응시킨다. 공개 문 `8d1c09e`는 첫 생성 메시지를 방송하고 같은 `client_msg_id`의 멱등 재요청에는 기존 기록을 요청 연결에만 보낸다. 앱은 같은 부모의 새 방송을 후보로 모은다. 같은 소켓에서 명령이 순서대로 처리되므로, 고유한 `ref`를 가진 기존 `roster` 응답으로 최초 요청 처리가 끝났음을 확인한 다음 같은 ID를 재요청한다. 다음 `roster` 응답까지 받은 과거 순번 중 후보와 일치하는 단일 영수증으로 자식을 확인한다. 다른 재생이 끼어 여러 순번이 보이면 한 번 더 확인하고, 계속 모호하면 이동을 끝낸다. 과거 순번은 모델에 다시 적용하지 않는다.
+- **V2.** 카드 버튼의 6초 중복 클릭 표시와 화면을 이동시킬 요청을 별도로 관리한다. 같은 요청이 살아 있는 동안 다시 누르면 새 생성 ID를 발급하지 않는다. 정상 확인, 해당 요청의 오류, 연결 세대 전환 또는 사용자 탐색에서 이동 대기를 정리한다.
+- **V3.** 방·스레드 선택, 새 글·검색·알림 이동 및 읽기 스크롤이 이전 요청의 자동 열기를 취소한다. 카드 버튼을 누른 마우스 입력은 그 버튼의 동작에서 처리하므로 중복 클릭 자체가 대기를 취소하지 않는다. 늦게 도착한 자식 데이터는 기존 기록 경로에서 반영한다.
+- **시험 변경.** 기존 AppKit 창 하네스에 카드의 분기 버튼 동작, 선택·입력 대상, 열기 호출 횟수 및 가짜 문의 생성 행 대조를 추가했다. 같은 부모의 동시 요청에는 별도 인증된 두 번째 시험 소켓을 사용한다. 오류 뒤 재시도와 재접속도 실행한다. 구형 앱 회귀용 가짜 문은 통합 문의 분기 응답처럼 요청 ID를 돌려준다. 공개 문 호환성은 해당 커밋의 실제 게이트로 따로 검사한다.
+
+분기 회귀는 `THREAD_VIEW_CASE=branch`로 실행한다. `THREAD_VIEW_BRANCH_CASE`를 비우면 여섯 경우를 수집하며, 경우 하나를 지정하면 그 경우만 실행한다. 공개 문 대조에서는 `git archive 8d1c09e gate schemas config`를 임시 폴더에 풀어 `PYTHONPATH` 맨 앞에 뒀다. `python -P`로 불러온 `gate.adapter`가 그 폴더 아래인지 확인한 뒤 작업본의 같은 시험과 같은 Swift 바이너리를 실행했다. 경우별 `branch-delivery.json`은 가짜 문의 요청별 실제 처리 시간과 생성한 자식을, `branch-navigation.json`은 앱의 실제 열기 목록과 최종 선택·입력 대상을 기록한다.
+
+| 실창 회귀 | 공개 문 | 통합 문 |
+|---|---|---|
+| 같은 부모의 두 기기와 재생 | 로컬 자식 한 번, 다른 기기 자식 0회. 확인 구간에 다른 기기 기록을 다시 넣자 같은 ID의 확인을 한 번 더 수행했다. 로컬 생성 행은 한 건이었다. | 로컬 자식 한 번, 다른 기기 자식 0회. 늦은 재생 후 추가 열기 0회. |
+| 6초 표시 만료 후 같은 버튼 재클릭 | 8.003초 뒤 로컬 자식 한 건을 한 번 열었다. | 8.002초 뒤 로컬 자식 한 건을 한 번 열었다. |
+| 요청 직후 다른 방 선택 | 1.004초 뒤 자식 반영, 열기 0회. 새 방의 선택·입력 대상·초안을 유지했다. | 1.002초 뒤 자식 반영, 열기 0회. 같은 조건을 통과했다. |
+| 같은 방의 다른 카드 선택 / 재접속 | 두 경우 모두 이전 요청에 의한 열기 0회. | 두 경우 모두 이전 요청에 의한 열기 0회. |
+| 서버 거절 후 재시도 | 거절 때 열기 0회, 재시도한 자식 한 건을 한 번 열었다. | 거절 때 열기 0회, 재시도한 자식 한 건을 한 번 열었다. |
+
+| 실제 명령 | 종료 | 검증과 상대 로그 |
+|---|---:|---|
+| `bash app/scripts/build.sh` | 0 | 앱 빌드와 서명. `build.log` |
+| `bash -c "$(sed 's/xcrun swiftc /xcrun swiftc -j 6 /' app/Tests/HistoryTransport.sh)" app/Tests/HistoryTransport.sh` | 0 | 같은 소스·플래그의 실창 하네스 컴파일과 링크. `compile.log` |
+| `THREAD_VIEW_CASE=branch THREAD_VIEW_BRANCH_CASE=<경우> python -P -m pytest -q --import-mode=importlib app/Tests/HistoryChatEntryFixture.py` | 각 0 | 공개·통합 각 6경우. `{public,integrated}-<경우>.log`, 같은 이름의 `.exit`와 폴더 |
+| `THREAD_VIEW_CASE=background python -P -m pytest -q --import-mode=importlib app/Tests/HistoryChatEntryFixture.py` | 0 | 검토 때 실패한 기존 background 사례를 공개 문에서 통과했다. `public-background.log` |
+| `python -m pytest -q gate/tests/test_threads.py gate/tests/test_click_proof.py gate/tests/test_room_request_guards.py tests/acceptance/test_dm_sent_buttons.py` | 0 | 분기 멱등성 및 방·DM 버튼 회귀 33건, 하위 검사 5건 통과. `gate.log` |
+| `THREAD_VIEW_CASE=<경우> python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 각 0 | 통합 문 TV-01~04 기본 15경우. 작은 창 네 경우에는 `THREAD_VIEW_SMALL=1` 사용. `<경우>.log`, `<경우>/frames.jsonl`. 배경 두 위치의 60프레임에서 기준 답글 최대 편차 0pt, 작은 창의 1,222pt 긴 글과 309pt 첨부 카드의 마지막 테두리까지 도달했다. |
+| `python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 기존 방 진입과 읽기 위치 복구. `chat-entry.log` |
+| `bash scripts/test.sh` | 1 | 최종 제품 커밋에서 1,271건 및 하위 검사 67건 통과, AT-HD-46 1건 실패. 앞 절의 공개 기준 대조와 같은 Discord 상태 프레임 개수 단언이다. `full.log` |
+| `python -m gate.tests.gateway_delivery` | 0 | 전체 시험이 중단된 뒤 게이트웨이 전달 단계를 별도로 통과했다. `delivery.log` |
+| `python -m pytest -q app/Tests/HistoryAutoloadFixture.py -k jump` | 1 | 35건 통과. AT-JO-04의 기록 로딩 전 클릭 사례에서 대조군과 최대 89pt 차이가 났다. `jump.log` |
+| `python -m pytest -qs 'app/Tests/HistoryAutoloadFixture.py::test_history_autoload[jump-input-cold-click]'` | 각 0 | 공개 기준의 앱·문과 보완본의 앱·문을 번갈아 두 번씩 실행했다. 네 번 모두 최대 차이 0pt. 공개 기준 하네스 별도 빌드 종료 0. `jump-public-compile.log`, `jump-{public,candidate}-{1,2}.log` |
+| `bash app/scripts/test.sh` | 1 | 앱 테스트 바이너리를 다시 빌드했다. 분기·삭제 제어, 전송·복구, 추적을 켠 AT-WJ-05 휠·클릭·키 입력은 통과했다. 추적을 끈 비교 실행에서 휠 대상 창의 포커스 단언으로 중단됐다. `app.log` |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0 | 전체 스크립트의 마지막 버튼 검사. `buttons.log` |
+| `bash -c "$(sed -n '1,8p;64,66p;71,$p' app/scripts/test.sh)" app/scripts/test.sh` | 0 | 같은 바이너리와 기존 추적 파일로 중단됐던 비교 단계부터 끝까지 다시 실행했다. 휠 이동 후 최대 편차 0pt, 추적 파일 해시 동일, 버튼 호버 11건·기록·서랍 카드·공개 문 연결 해제 통과. `app-resume.log` |
+| `python3 scripts/scan_private.py` | 0 | 임시 홈·합성 명부로 제품 및 갱신된 추적 문서 검사. `scan.log` |
+
+**재검토 인계.** 구현자 판단은 V1~V3 보완 구현 완료, 실창 증거 수준 3이다. AT-HD-46과 AT-JO-04 묶음 실행의 실패는 남아 있다. AT-JO-04의 묶음·단독 실행 사이 차이의 원인은 미확정이다. 중간 변경본의 전체 시험 두 실행은 최종 입력 처리 수정으로 중단했다(각 종료 143). 위 표는 최종 제품 커밋에서 새로 실행한 결과다. 이 보고서의 후속 커밋은 문서만 담는다.
