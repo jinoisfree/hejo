@@ -39,10 +39,12 @@ async def main():
                 if frame['text']=='unconfirmed':await ws.close();break
                 if frame['text'] in ['reject','new-reject','home-reject']:
                     await asyncio.sleep(.25);await emit('error',code='too_large',ref=frame['client_msg_id']);continue
-                assert frame['text']=='delay'
+                assert frame['text'] in ('delay', 'unserved')
                 await asyncio.sleep(.6)
                 row=dict(v=1,type='message',seq=len(records)+1,msg_id=str(uuid.uuid4()),employee='alpha',thread=thread,role='owner',text=frame['text'],files=[],buttons=[],reply_state=None,client_msg_id=frame['client_msg_id'],ts='2026-11-15T00:00:01Z')
                 validator.validate(row);records.append(row);await ws.send_json(row)
+                if frame['text']=='unserved':
+                    await emit('error',code='hejo_profile_unserved',ref=frame['client_msg_id'])
         except (ConnectionResetError,asyncio.CancelledError):pass
         except Exception as error:errors.append(repr(error))
         return ws
@@ -59,7 +61,7 @@ async def main():
             else:args=[str(Path(sys.argv[1]).resolve()),'--task37-network',home,address];env=dict(os.environ,HERMES_HOME=home,HERMES_ROOT=home)
             result=await asyncio.to_thread(subprocess.run,args,env=env)
             assert result.returncode==0 and not errors,(result.returncode,errors)
-            if len(sys.argv)==2:assert seen==['delay','reject','unconfirmed','new-reject','home-reject'],seen
+            if len(sys.argv)==2:assert seen==['delay','reject','unconfirmed','new-reject','home-reject','unserved'],seen
             print('COMPOSER_FIXTURE_PASS',seen)
     finally:await runner.cleanup()
 if __name__=='__main__':asyncio.run(main())

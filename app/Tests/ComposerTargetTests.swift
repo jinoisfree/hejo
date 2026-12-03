@@ -134,6 +134,22 @@ import AppKit
     do{_=try await controller.files.upload(changed,employee:"alpha",expectedSize:1);throw TestFailure.assertion("AT88 changed file accepted")}
     catch let error as OutgoingFileProblem {try check(error.message=="보내는 사이 파일이 바뀌었어요. 다시 보내 주세요: changed.txt","AT88 real loader reports changed filename")}
     try check(echo.clientMessageID != nil,"AT88 echo uses actual confirmation identity")
+    controller.setText("")
+    ui.chooseEmployee("alpha"); ui.chooseThread(key)
+    let window=NSWindow(contentRect:ui.frame,styleMask:[.titled],backing:.buffered,defer:false)
+    window.contentView=ui;window.orderFrontRegardless()
+    defer {window.orderOut(nil)}
+    controller.setText("unserved")
+    await controller.sendCurrent()
+    let savedButUndelivered = "글은 저장됐지만 연결되지 않은 직원에게는 전달하지 못했어요."
+    try await waitFor { ui.notice.stringValue == savedButUndelivered }
+    ui.layoutSubtreeIfNeeded()
+    try check(ui.notice.frame.height > 0 && !ui.notice.isHiddenOrHasHiddenAncestor,
+              "the chat composer renders the stored-but-undelivered notice")
+    try check(controller.model.timeline(key).filter{$0.text=="unserved"}.count==1 &&
+              controller.failures.isEmpty && !controller.sending,
+              "saved owner post is acknowledged without retry or draft restoration")
+    print("AT-HF-88 FORWARDER FAILURE NOTICE PASS")
     try hejoTypingNoSelectionChecks(view:ui,controller:controller)
     print("AT-HF-88 NETWORK PASS")
 }
