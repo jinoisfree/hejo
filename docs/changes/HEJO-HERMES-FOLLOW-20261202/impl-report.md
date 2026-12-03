@@ -335,3 +335,18 @@ AT-HHF-34에서 사장이 보조 직원에게 글을 보낸 뒤 답장을 받지
 기준 Hermes의 `python -m gate.tests.gateway_delivery`는 두 작업본 모두 종료 0이었다. 후보는 실제 적재기의 다른 모듈 이름과 동일 릴리스 링크를 확인했다. 두 홈 강제 재탐색으로 모듈이 교체된 뒤에도 기본·보조 턴과 답장이 각각 1건, 보조 자발 발신이 1건이었다. 허용 사례는 턴 1, 허용 목록 밖·전달자 부재·허용 목록 부재는 각각 턴 0이었다. 기준판 프로젝트 턴 1과 보조 턴 중지·입력 중 표시 정리, 기본 직원의 답장까지 확인했다. 로그는 `{baseline,candidate}-gateway.log`다.
 
 두 작업본의 앱 단계와 최종 버튼 연동은 각각 종료 0이었다. 서버 줄 Google 연결 해제 루프백이 두 작업본에서 통과했고 설정·다운로드 감시 항목의 차이는 없었다. 시험 뒤 입력 지문은 실행 전과 일치하며 Python 보호 경로 쓰기 로그는 0건이다. 개별 증거를 대조한 `check-evidence.py`, 개인값 검사, `git diff --check`는 종료 0이었다. 이번 서버 줄 자체 시험에서 AT-HHF-30을 충족했다.
+
+## F4b 재시도
+
+11회차 판정 `e6021d5` 뒤 받은 재시도 승인(`1bce8af`)으로 진행했다. 깨끗한 별도 체크아웃의 후보 `62b0ec1122edcf24c5082526fc272a8e6ab486c7`에서 릴리스 `62b0ec1122ed-hermes-follow`를 만들었다. 증거는 `.build/hermes-follow-f4/f4b-retry/`의 `preflight.json`과 `operations.json`이다.
+
+| 항목 | 관측 |
+|---|---|
+| 사전 대조 | 문 링크 6개는 `4763b7238b6e-click-proof`, 보조 블록 5개는 옛 값. 서비스 실행, 연결 프로필 6개, 처리 중 에이전트·작업 0. 정지 직전에 재대조 |
+| 백업 | `~/Library/Application Support/hejo-backups/hermes-follow-62b0ec11/`, 모드 `0700`. 문 링크 대상, 영수증과 각 프로필의 hejo 키를 대조. 1차 백업도 보존 |
+| AT-HHF-31 | 릴리스 생성·설치·`--check` 모두 종료 0. 문 링크 6개와 영수증이 새 릴리스를 가리킴. 보조 허용 목록 5개는 `[owner]`, 영수증에 옛 블록 보존. 변경 범위 밖 설정 값 대조 통과 |
+| 재개 | `bootout`과 기존 plist의 `bootstrap` 각 1회, 종료 0. 서비스 PID 4579 → 12293, 런타임 PID 4888 → 12400, 연결 프로필 6 → 6 |
+| AT-HHF-32 | 연결을 확인한 뒤 600초 관찰. 새 로그의 `profile_mismatch`, `hejo_profile_unserved`, `hejo_start_failed`, `hejo_primary_unavailable`, `hejo_registry_version_mismatch`는 각각 0건. 종료 시 같은 서비스·런타임 PID와 연결 프로필 6개 확인 |
+| 모듈 이름 | 새 로그에서 기본 `hermes_plugins.hejo` 1줄, 보조 `hejo__home_*` 0줄. 이 관찰로 보조 모듈 적재는 확인되지 않았다. |
+
+설치와 재시작 검증을 통과했다. 롤백 조건은 발생하지 않았다. 관찰 중 추가 정지 이벤트가 없어 `hejo_primary_unavailable`의 정지 알림 경로는 관측 기회가 없었다. AT-HHF-34는 사장이 앱에서 보조 직원 한 명과 기본 직원에게 한 건씩 보내 각 답장을 확인한 뒤 판정한다.
