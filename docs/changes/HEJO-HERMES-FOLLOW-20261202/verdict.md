@@ -355,3 +355,23 @@
 6. **남은 것:**
    - 푸시 승인: `github` `main` ← `eb1d7ee`
    - 푸시 확인 뒤 서버 백업 `hermes-follow-453057ef`·`hermes-follow-62b0ec11`을 삭제하고 최종 판정한다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-08(0.2.17 릴리스 준비) / 16회차
+
+1. **판정: 완료(준비).** 푸시 승인과 사장 게시를 기다린다.
+2. **검증 조건:** 교차 모델. worktree는 `hejo-release-0.2.17`, P = `05ac10a132ea69e0b3240cdb361ca90c890e3c0d`(부모 `eb1d7ee` = 현재 github main)다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 적합.**
+   - P는 0.2.16 절차대로 버전 값 6줄(4개 파일)만 바꿨다.
+   - 문서 밖에 `0.2.16` 참조가 남지 않았다.
+   - 서명 공개키는 0.2.16과 같다.
+4. **직접 확인한 것:**
+   - `git diff eb1d7ee 05ac10a`: Info.plist 0.2.17/19와 시험 기대값 3곳
+   - `prepared.json`: commit = P, version 0.2.17, build 19
+   - ZIP `shasum` = `81847cbe…87fa`로 prepared 값과 일치
+   - ZIP 안 앱: `CFBundleShortVersionString` 0.2.17, `CFBundleVersion` 19, 식별자 `io.github.hermes-hejo.hejo`
+   - `release-logs`: build·full·prepare·appcast 종료 0, `full.log` 끝 `APP_TEST_OK`·`RESULT_DONE_WIRE_PASS`
+5. **지적:** 없음.
+6. **남은 것:**
+   - 푸시 승인: `github` `main` ← P
+   - 사장 게시: `install/hejo-ship publish --prepared <worktree>/.build/ship-0.2.17/prepared.json --approve-commit 05ac10a132ea69e0b3240cdb361ca90c890e3c0d`
+   - 게시 확인 뒤 최종 판정과 서버 백업 삭제
