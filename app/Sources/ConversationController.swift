@@ -810,6 +810,11 @@ struct ConversationFailedSend: Identifiable {
             if !entry.draft.attachments.isEmpty {Task {await files.keepSent(entry.draft.attachments,date:entry.at)}}
         }
         if frame["type"] as? String == "error" {
+            if frame["code"] as? String == "hejo_profile_unserved" {
+                notice = "글은 저장됐지만 연결되지 않은 직원에게는 전달하지 못했어요."
+                notifyChange()
+                return
+            }
             deleting=[];makingRoom=false
             if let ref=frame["ref"] as? String {newPostIDs.remove(ref)}
             let entry=(frame["ref"] as? String).flatMap { pending.removeValue(forKey:$0) }
