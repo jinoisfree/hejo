@@ -1,4 +1,4 @@
-[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 6판(TASK-06·07 노션 append 고침 추가)
+[설계 인계: HEJO-CLICK-PROOF-20261202 / 방 안 버튼 답의 사장 확인 실패 + 노션 한도 진단] · 7판(TASK-08 공개 줄 통합·운영 수집 추가)
 
 ## 칸·원본·쓰기 주체·수명
 
@@ -69,6 +69,23 @@
    **TASK-07 (서버 적용, 계획 담당이 TASK-06을 검증한 뒤에만)**
    - TASK-05와 같은 절차다. 사전 대조 기준은 실행 원본 sha256 = `e01c9c60`의 같은 파일이다. 백업은 `notion-append-<짧은 해시>`, 이어서 교체 → `--check` → 재시작 1회 → AT-CP-54. 실패하면 백업을 복원한다.
    - 운영 `./sync`·main 커밋·푸시는 하지 않는다.
+
+   **TASK-08 (마무리: 공개 줄 통합과 운영 시험 수집)**
+   - (가) 공개 줄. 작업본은 `../.worktrees/hejo-click-proof-public-20261202`(브랜치 같은 이름, 현재 `3b75934`)다.
+     - `github` 원격을 fetch한 뒤 `github/main`(2026-12-03 확인 `7794445ab14976d2630d49a6033ea4b080978ee2`)을 이 브랜치에 **merge**한다(rebase·force 금지). 사전 시험에서 cherry-pick 충돌은 없었다. 충돌이 나서 의도 판단이 필요하면 멈추고 보고한다.
+     - 합친 결과에서 `test_click_proof.py`·`test_room_request_guards.py`를 돌린다.
+     - gate 전체를 `github/main` 단독과 합친 결과로 비교한다. 합친 결과의 실패 노드는 `github/main` 단독의 실패 노드에 포함돼야 한다(`.build/click-proof/merge/`).
+     - `scan_private.py` 종료 0을 확인한다.
+   - (나) 같은 브랜치에 문서 커밋을 하나 더 한다. 계획 저장소 main(`f5dce0f`)의 다음 파일을 그대로 복사해 `git commit --only`로 커밋한다.
+     - `docs/changes/HEJO-CLICK-PROOF-20261202/`의 spec·tasks·handoff·plan-review·verdict·impl-report
+     - `tests/acceptance/HEJO-CLICK-PROOF.md`
+     - `docs/spec/current/hejo-journal-fold.md`
+     - 복사 뒤 `scan_private.py` 종료 0. 개인값이 걸리면 그 파일을 빼고 보고한다.
+   - (다) 운영 시험 수집. 새 시험 `team-kit/tests/test_notion_budget_diagnostic.py`·`test_notion_append_budget.py`(운영 커밋 `c25bd22b`의 바이트 그대로)를 실행 원본 `~/.hermes/plugin-store/team-kit/tests/`에 둔다.
+     - 실행 원본 위치에서 두 시험을 돌린다(운영 AGENTS.md 146행 방식).
+     - `./sync`·운영 main 커밋은 하지 않는다. 다음 04:30 자동 기록이 `api.py`와 함께 모은다.
+     - 실행 원본의 다른 파일은 건드리지 않고, 재시작도 하지 않는다.
+   - 보고: impl-report `TASK-08` 절에 합친 커밋·문서 커밋의 전체 해시, 비교 결과, 수집한 시험 파일 sha256을 적는다. git push 금지.
 
    **병렬 갈래: 없음(갈래 3개 미만: TASK-02는 TASK-01에 선행 의존, 독립 갈래는 TASK-01·03 두 개)**
 
