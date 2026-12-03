@@ -9,7 +9,7 @@
 |---|---|
 | 허용 사용자 | 우선순위는 Hermes가 정한다. hejo는 YAML `platforms.hejo.extra.allowed_users`를 Hermes YAML 다리(`apply_yaml_bridge`)에 넘기기만 한다 |
 | 앱→직원 글 | 기본 프로필 직원은 기본 hejo 문의 처리기로, 보조 직원은 **그 직원 프로필의 hejo 전달자 처리기**로 넣는다. 분배는 `gate/adapter.py` 한 곳에서 한다. 전달자가 없거나 끊겼으면 직원 턴을 만들지 않는다. 그때 사장 글은 기록장에 남기고 앱에 오류 프레임(`hejo_profile_unserved`)을 보낸다. 기본 어댑터로 대신 넣지 않는다 |
-| 알려진 결함(2026-12-03, 수정 중 TASK-07) | Hermes가 홈마다 hejo를 다른 모듈 이름으로 적재해서, 기본 문과 보조 전달자를 서로 잇는 등록이 실제 다중 프로필 서버에서 끊긴다(`hejo_profile_unserved`·`hejo_primary_unavailable`). 공개 main `7794445`에 있다. 고칠 때까지 서버에 다시 설치하지 않는다 |
+| 다중 홈 등록 | Hermes는 홈마다 hejo를 다른 모듈 이름으로 적재하고, 강제 재탐색 때 모듈만 다시 import한다. 그래서 기본 문과 보조 전달자는 `gate/registrations.py`의 프로세스 공유 슬롯(판 번호 확인) 한 곳에서 서로를 찾는다. 등록은 객체가 연결돼 있는 동안 유지된다. 서버 반영은 `62b0ec1`(2026-12-04)이고, 공개 main 반영은 TASK-07d다 |
 | 턴 주인 | 보조 직원 턴의 활성 세션·바쁜 대화·중지·진행 정리는 그 전달자 어댑터가 가진다. 직원→앱 보내기는 기본 문으로 모인다. 리스너·기록장은 기본 프로필만 연다 |
 | 보조 프로필 설정 | 설치 도우미가 보조 프로필 hejo 블록을 `{"enabled": true, "extra": {"role": "forwarder", "allowed_users": ["owner"]}}`로 쓴다. 갱신 때 옛 블록(허용 목록 없음)은 hejo 값으로 보고 교체한다. 설치 뒤 사장이 고친 블록은 충돌로 보고 그대로 둔다. 새 설치 전부터 있던 블록은 영수증에 남기고 교체하며, 제거하면 되돌린다. `gate/`는 허용 목록 기본값을 만들지 않는다 |
 | 이동한 Hermes 모듈 | 승인·질문·명령 확인 버튼과 그림 주소 안전 검사는 `gate/hermes_modules.py`가 새 주소(`approval.*`, `utils.url_safety`)를 먼저 쓴다. `ModuleNotFoundError.name`이 새 주소 자신이거나 그 상위 패키지일 때만 옛 주소(`tools.*`)로 넘어간다 |
