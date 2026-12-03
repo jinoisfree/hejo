@@ -102,3 +102,33 @@ HomeRoom.channelPost는 자동 접두어를 생성한 경우 본문과 선택한
 운영 배포 대상으로 삼을 때는 서버와 앱의 실제 대상 및 승인 절차를 분리한다. 서버는 기본 및 보조 다섯 프로필의 문 링크와 게이트웨이 서비스다. 적용 전 현 F4 릴리스 `453057ef925e-hermes-follow` 링크·설치 영수증·각 프로필 hejo 키를 백업한다. 복귀가 필요하면 기존 릴리스로 복원하고 링크와 설치 검사·서비스 복귀를 확인한다. 앱은 설치된 hejo 번들이다. 교체 전 기존 앱을 응용 프로그램 폴더 밖의 규정된 백업 위치에 보관하고 복귀 시 해당 번들을 복원한다. 서버와 앱 적용 후 확인에는 승인된 새 글만 사용한다. 운영 설치·재시작·기존 글 재전송은 미실행이다.
 
 V-03은 정적 주소 6개까지 확인됐으며 설치 앱 세션의 사진 GET 및 실제 표시 수는 여전히 미관측이다.
+
+## V-06 공개 체크아웃 일반 설치 조합
+
+공개 기준은 `7c4a64e68d97cb60fe13f02ebfd546c919b371d5`다. 테스트 준비 커밋 `38f88caf012b0d36164e9c01a693c885e1ad2a9b`에서 F4의 디렉터리 로더 회귀를 먼저 옮기고, 앱 조합 시험을 실제 설치기로 전환했다. 제품·시험 커밋 `4ff4f77ba757d0cfbc4d206836cf1ddf73ba471d`는 수락된 F4의 실행기별 연결 및 턴 문맥, Discord 기본 문 조회, Unix 삭제의 문맥과 연결 경계 시험을 공개 문에 옮겼다. 공개판 `owner_message`의 기존 반환 형식과 권한 검사는 보존했다. 별도 F4 줄의 사진 첨부 반환 변경과 CLICK-PROOF 시험은 이식 범위에 포함하지 않았다. 시험 커밋 `504d8ae7a8be9da190dff4eff8514a79b79df699`는 공개 wire 및 history 스키마 양쪽의 소스를 검증한다.
+
+공개 앱 제품 소스, 설치기와 스키마의 제품 차이는 없다. V-05의 앱 바이너리를 그대로 사용했다. 두 회차 시험 바이너리 SHA-256은 일치한다. 별도 F4 서버 작업본 `hejo-forwarder-registration-20261203`은 수락한 `f84cb06c5e37c32161e4f2cb2f5f0bce7496e333`에서 깨끗한 상태다.
+
+### 기준판과 수정판
+
+임시 HERMES_HOME에서 실제 `install/hejo-install` 설치와 `--check`를 실행했다. 시험에서는 포트만 바인딩 시 자동 배정하고 Tailscale 주소 조회를 비활성화했다. 기본·보조 링크, 로드된 어댑터 파일과 문이 파싱한 wire·history 스키마가 모두 시험 대상 체크아웃을 가리키는지 확인했다.
+
+- 기준판에서 모듈별 실제 팩토리로 보조 전달자가 연결된 뒤 기본 문에서 보조 전달자를 찾지 못했다. 문 단독 시험은 `hejo_profile_unserved`로 종료 1이었다. 같은 앱과 일반 설치 조합에서도 사장 글이 저장되고 직원 응답이 없어 종료 1이었다. 최신 조합 시험으로 재현할 때 기준 커밋의 문·스키마·설치기를 임시 아카이브로 풀고 시험 장치만 함께 사용했다.
+- 수정판의 일반 설치 링크로 기동한 조합에서는 홈·고정 방의 사진 두 자리와 클릭 멘션을 확인했다. 최초 연결과 재연결 후 같은 방과 스레드에 각각 답변 한 건이 왔다. 미연결 글은 사장 글 한 건과 보이는 실패 배너를 만들고, 직원 전달과 재연결 자동 전송은 없었다. 전체 사장 글 3건, 보조 직원 응답 2건이다.
+- 같은 앱 바이너리의 여섯 사진·선택·지연 업로드와 작성기 안내는 공개 문과 연동하여 회귀 시험을 통과했다.
+
+| 실행 | 종료 | 앱 작업본의 .build/composer-faces/v06 아래 로그 |
+|---|---:|---|
+| 기준 `python -m gate.tests.gateway_delivery --case directory-loader` | 1 | baseline-directory.log |
+| 기준 `python app/Tests/composer_faces_directory_fixture.py app/.build/cf-tests <기준 임시 체크아웃>` | 1 | baseline-final.log |
+| 공개 수정판 `python -m gate.tests.gateway_delivery` | 0 | gateway.log |
+| 공개 수정판 `python app/Tests/composer_faces_directory_fixture.py app/.build/cf-tests .` | 0 | combined.log |
+| `python app/Tests/composer_faces_fixture.py app/.build/cf-tests` | 0 | faces.log |
+| `python app/Tests/composer_target_fixture.py app/.build/cf-tests` | 0 | notice.log |
+| 방 요청·보류 pytest | 0 | room-requests.log |
+| 전달·권한·설치 pytest | 1 | related.log, related-retry.log |
+| `python3 scripts/scan_private.py` | 0 | scan.log |
+
+방 요청·보류 pytest는 `gate/tests/test_room_request*.py gate/tests/test_defer_contract.py`를 실행해 232건 및 하위 검사 40건이 통과했다. 전달·권한·설치 묶음은 `bash .build/composer-faces/v06/run.sh related`로 두 번 실행했다. 모두 173건 통과 및 Discord AT-HD-46 상태 프레임 단언 1건 실패였다. 기준 임시 아카이브의 첫 비교에서도 같은 Discord 단언이 실패했다(base-related.log). 그 실행에 빠졌던 hub 소스를 포함한 기준 비교는 173건 통과였다(base-related-final.log, 종료 0). 기준·수정판에서 Discord 시험을 각각 단독 재실행했을 때도 통과했다(base-discord.log, candidate-discord.log). 전체 회귀 명령은 이번에 실행하지 않았다.
+
+완료된 V-05 서명 빌드의 앱 소스가 그대로여서 새 앱 번들 빌드는 생략했다. V-06의 일반 설치 조합을 위한 운영 배포·재시작은 실시하지 않았다. 별도 F4 배포의 적용·롤백 인계를 유지한다. 실제 설치 앱의 사진 GET과 표시 수는 여전히 미관측이다.
