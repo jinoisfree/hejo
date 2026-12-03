@@ -42,6 +42,10 @@ final class MemoryCredentials: GateCredentialStore {
         Task { @MainActor in
             do {
                 let args = CommandLine.arguments
+                if args.count >= 4 && args[1] == "--member-settings-retry" {
+                    try await MemberSettingsRetryTests.run(args)
+                    NSApp.terminate(nil); return
+                }
                 #if HEJO_PERF_TESTING
                 if args.count == 3 && args[1] == "--hejo-s3-driver" {
                     try await hejoTransitionClockTests(resources:URL(fileURLWithPath:args[2]))

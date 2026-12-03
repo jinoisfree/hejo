@@ -190,6 +190,7 @@ struct StateDocument: Codable, Equatable {
                             guard let state = self, state.generation == epoch, !Task.isCancelled else { return }
                             state.checkingDefer = false
                             try state.accept(full, requestedRevision: revision, complete: true)
+                            state.onFailure?(false)
                             state.scheduleSend()
                         }
                         guard let revision = self?.document.rev else { return }

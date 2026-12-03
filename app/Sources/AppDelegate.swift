@@ -36,6 +36,7 @@ import AppKit
     private var loginChangeFailed = false
     private var settingsRevision = 0
     private var settingsTask: Task<Void, Never>?
+    private var memberSettingsTask: Task<Void, Never>?
     private var activityMonitor: Any?
     private var pendingURLs:[URL]=[]
     func application(_ application:NSApplication,open urls:[URL]) {
@@ -103,7 +104,13 @@ import AppKit
             pet.canCollapse={ [weak self] in self?.conversationView.pickingFiles != true }
             pet.onExpansionChanged = { [weak self] expanded in if expanded { self?.conversationView.unfolded() } else { self?.conversationView.folded() };self?.conversation.model.setVisible(expanded); if expanded { self?.conversation.model.memberState.activate() };self?.refreshPetActivity() }
             connection = LoginWindow(client: client)
-            connection.onSignedIn = { [weak self] _, me in self?.currentAccount = me.account; self?.petSettings?.accountName.stringValue = me.account; self?.applyMemberSettings(me.settings) }
+            connection.onSignedIn = { [weak self] _, me in
+                guard let self else { return }
+                self.cancelMemberSettingsSync()
+                self.currentAccount = me.account
+                self.petSettings?.accountName.stringValue = me.account
+                self.applyMemberSettings(me.settings)
+            }
             installEditMenu()
             let menu = makeStatusMenu()
             item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -143,7 +150,7 @@ import AppKit
             if store.settings.address.isEmpty || !store.settings.signsInAutomatically {
                 // Without automatic sign-in every launch starts at the login screen (saved id/password still fill in).
                 Task { if !store.settings.address.isEmpty { await client.signOut() }; connection.present() }
-            } else { client.resume(); Task { await syncMemberSettings() } }
+            } else { client.resume(); startMemberSettingsSync() }
         } catch GateFailure.alreadyRunning {
             for app in NSRunningApplication.runningApplications(withBundleIdentifier: AppIdentity.bundleID) where app.processIdentifier != ProcessInfo.processInfo.processIdentifier { app.activate(options: []) }
             NSApp.terminate(nil)
@@ -189,6 +196,7 @@ import AppKit
         pauseItem?.title = pet?.pet.isPaused == true ? "다시 시작" : "잠시 쉬기"
     }
     func applicationWillTerminate(_ notification: Notification) {
+        cancelMemberSettingsSync()
         appUpdate?.stop()
         threeTap?.stop()
         if let activityMonitor { NSEvent.removeMonitor(activityMonitor) }
@@ -214,12 +222,63 @@ import AppKit
         pet.pet.setAccessibilityLabel("hejo · \(store.settings.petName) · 대화 열기")
         conversationView.refresh()
     }
-    private func syncMemberSettings() async {
-        for _ in 0..<20 where client.bearer == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
-        guard let address = store.settings.hubAddress, let token = client.bearer,
-              let me = try? await HubClient(address: address).me(token: token) else { return }
-        currentAccount = me.account; petSettings?.accountName.stringValue = me.account; applyMemberSettings(me.settings)
+    private func startMemberSettingsSync() {
+        guard memberSettingsTask == nil, let address = store.settings.hubAddress else { return }
+        let hub = HubClient(address: address)
+        memberSettingsTask = Task { [weak self] in
+            guard let self else { return }
+            defer { if !Task.isCancelled { self.memberSettingsTask = nil } }
+            await Self.syncMemberSettings(
+                fetch: {
+                    guard let token = self.client.bearer else { return nil }
+                    return try await hub.me(token: token)
+                },
+                sleep: { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) },
+                onFailure: { self.conversation.model.memberState.onFailure?(true) },
+                apply: { me in
+                    self.currentAccount = me.account
+                    self.petSettings?.accountName.stringValue = me.account
+                    self.applyMemberSettings(me.settings)
+                }
+            )
+        }
     }
+
+    private func cancelMemberSettingsSync() {
+        memberSettingsTask?.cancel()
+        memberSettingsTask = nil
+    }
+
+    static func syncMemberSettings(
+        fetch: () async throws -> HubClient.Me?,
+        sleep: (TimeInterval) async throws -> Void,
+        onFailure: () -> Void,
+        apply: (HubClient.Me) -> Void
+    ) async {
+        var retryDelay: TimeInterval = 1
+        while !Task.isCancelled {
+            let wait: TimeInterval
+            do {
+                let me = try await fetch()
+                // A request can finish successfully after this startup task was cancelled.
+                guard !Task.isCancelled else { return }
+                if let me {
+                    apply(me)
+                    return
+                }
+                // The keychain read is still pending. Keep the hub retry delay for a failed request.
+                wait = 0.5
+            } catch {
+                guard !Task.isCancelled else { return }
+                if retryDelay == 1 { onFailure() }
+                guard error as? HubClient.Failure == .unreachable else { return }
+                wait = retryDelay
+                retryDelay = min(retryDelay * 2, MemberState.interval)
+            }
+            do { try await sleep(wait) } catch { return }
+        }
+    }
+
     private func saveMemberSettings() {
         settingsRevision += 1
         guard settingsTask == nil else { return }
@@ -372,7 +431,13 @@ import AppKit
         if shelfWindow?.window.isVisible != true && staffCards?.anyVisible != true {conversation.shelf.forget()}
     }
     @objc private func openChat() { pet.showChat() }
-    @objc private func signOut() { conversation.model.memberState.disconnect(); currentAccount = ""; petSettings?.accountName.stringValue = "로그인 전"; Task { await client.signOut(); petSettings?.updateConnection(client.status.text); connection.present() } }
+    @objc private func signOut() {
+        cancelMemberSettingsSync()
+        conversation.model.memberState.disconnect()
+        currentAccount = ""
+        petSettings?.accountName.stringValue = "로그인 전"
+        Task { await client.signOut(); petSettings?.updateConnection(client.status.text); connection.present() }
+    }
     @objc private func openAgentConnections() { showConnections() }
     private func showConnections(_ profile:String?=nil, question:String?=nil){
         if toolsWindow==nil {toolsWindow=ConnectionsWindow(controller:conversation)}
