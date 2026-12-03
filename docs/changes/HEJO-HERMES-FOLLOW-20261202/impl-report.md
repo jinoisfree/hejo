@@ -220,3 +220,32 @@ GUI 로그인 세션에서 `bash scripts/test.sh`를 실행해 **종료 0**을 �
 - `3546d2c` 이후 `app/`·`schemas/`·`hub/` 범위의 추적 변경은 `app/Tests/rooms_fixture.py`와 `app/Tests/agent_management_fixture.py`다. 3.3판의 `gate/`, 설치, 와이어, 스크립트 변경 0건. 개인값 검사와 `git diff --check` 종료 0.
 
 아카이브 소스와 공통 시험 의존성의 임시 사본은 정리했다. 최종 비교의 F7 운영 업데이트 보류는 계속 적용된다.
+
+## TASK-07 다중 홈 플러그인 등록 수정
+
+대상은 공개 기준 `7794445ab14976d2630d49a6033ea4b080978ee2` 위의 검증 대상 `db740131cf608de05c5d38f54d71dab726efdfbb`다. 8회차 판정 V-10·V-11과 REQ-HHF-06 AC-08을 적용했다. 증거는 `.build/hermes-follow/task07/`에 있다.
+
+### 실제 적재 경계
+
+- 두 Hermes 소스는 각각 `git archive ebb026eef8`, `git archive v0.23.6`으로 풀었다. 기준판 `hermes_cli/plugins_loader.py`의 153·655·674행과 후보판의 156·840·859행에서 같은 흐름을 확인했다. 이름은 플러그인 이름을 줄인 접두사와 적재를 맡은 `PluginManager.scope_key`로 결정된다. 첫 scope만 기본 이름을 쓰고, 다른 scope는 키를 SHA-256으로 해시한 앞 12자리를 붙인다. 파일 적재 전 해당 이름과 하위 모듈을 제거하고, 적재 실패 때도 그 이름 아래의 부분 적재를 제거한다.
+- 두 판에서 scope는 `hermes_cli/plugins.py`의 `get_plugin_manager` 및 `hermes_constants.hermes_home_key`를 거친 홈 키다. 같은 확정 홈 경로로 귀결되는 두 이름은 같은 digest를 쓰고, 서로 다른 홈 키는 같은 플러그인 파일을 가리켜도 별도 digest가 생긴다. 한 scope에서 만들어진 어댑터 여러 개도 각 객체의 프로필 이름과 무관하게 같은 모듈 이름으로 기록된다. 두 판의 격리 검증에서 첫 scope의 기본 이름, 별도 홈의 서로 다른 digest, 같은 홈을 가리키는 별칭의 같은 digest를 확인했다(`scopes-{base,cand}.log`).
+- 운영 로그에서 보조 쪽에 나온 한 digest는 그 로그를 낸 코드가 같은 적재 scope에서 왔음을 보여준다. 이 로그만으로 전체 보조 프로필 5개의 manager 또는 적재가 같은 scope였는지는 확인할 수 없다. 운영 홈의 별칭 관계나 factory 선택을 가정할 필요 없이, 기본 문과 보조 전달자가 같은 이름 또는 서로 다른 이름으로 적재되는 경우를 모두 처리했다.
+- 기존 `gateway_delivery`는 Hermes가 두 홈의 얇은 진입점을 적재해도 양쪽에서 같은 `gate.register`를 가져왔다. 따라서 어댑터 클래스와 전역값이 모두 `gate.adapter`에 있었다. 공용 pytest 및 AppKit 시험 대역도 `gate.adapter.HejoAdapter`를 직접 만들어 연결한다. 새 전달 시험에서는 실제 패키지를 임시 릴리스에 두고 두 홈에 설치기와 같은 링크를 만들었다. 기존 다른 시험의 관찰용 진입점은 계속 제공한다.
+
+### 코드와 수락 시험
+
+`gate/registrations.py`는 Hermes 적재기가 지우는 패키지 접두사 밖의 고정 `sys.modules` 슬롯을 쓴다. 슬롯에서 판 번호를 확인하고, 등록을 잠금으로 보호한다. 객체는 약한 참조로 두며 등록 모듈이 교체된 경우 이전 객체를 조회에서 제거한다. 옛 객체가 나중에 해제되어도 현재 객체와 같을 때만 항목을 지운다. 판 번호가 다르면 등록과 조회를 닫고 `hejo_registry_version_mismatch` 종류 이름만 남긴다. 수신 문이 설정한 프로젝트·방 요청의 턴 컨텍스트도 보조 전달자가 같은 값을 읽도록 공유 슬롯에 두었다. Hermes의 runner나 적재기 내부 속성은 제품 코드에서 사용하지 않는다.
+
+| 수락 시험 | 확인 |
+|---|---|
+| AT-HHF-35 | 두 판에서 이름이 다른 두 실제 적재 모듈과 같은 릴리스 링크를 먼저 단언했다. 앱→보조 직원 턴·답장 각 1건, 보조 자발 발신 1건, 방 글·방 요청 시작·기본 직원 글 각각 턴·답장 1건. 전달자 부재에서는 턴 0건, 앱 오류 1건. 보조 턴 중지와 입력 중 표시 정리 뒤 기본 직원이 답장했다. 기준판 후속 글 `debounced`, 후보판 `queued`. 기준판 프로젝트 1건, 후보판은 기존 F7 거부만 관찰했다. |
+| AT-HHF-36 | 두 이름으로 import한 등록 함수가 같은 객체를 찾고, 한 이름을 지워 다시 적재하면 옛 객체 조회가 실패한다. 새 객체 등록 뒤 옛 객체 해제가 새 등록을 지우지 않는다. 판 번호 불일치 시 등록과 조회가 모두 거부되고 로그에 종류 이름만 나온다. |
+| AT-HHF-37 | 시험을 제외하고 `_primary`·`_forwarders` 직접 조회 0건. Discord 이벤트와 양방향 전달이 같은 등록 함수를 사용한다. |
+
+새 시험을 수정 전 코드에 붙이면 두 모듈 이름 확인을 통과한 뒤 발신에서 `hejo_primary_unavailable`, 별도로 수신 단계만 실행했을 때 `hejo_profile_unserved`를 재현했다. 해당 기록은 `gateway-before.log`, `gateway-before-inbound.log`다. 수정 뒤 전체 전달 시험은 양쪽 모두 종료 0이다(`gateway-{base,candidate}-final.log`).
+
+첫 전체 비교에서 로컬 삭제와 Discord·Slack 시험이 가져오는 `gate.adapter._delivery_scope` 이름이 빠져 양쪽에서 같은 세 건이 실패했다. 그 이름을 공유 컨텍스트의 별칭으로 되살렸다. 최종 비교에는 이전 판 비교에 쓰던 읽기 전용 시험용 키트 라이브러리도 제공했다. 첫 비교의 네 번째 실패는 그 입력이 필요했던 설치 수락 시험이었다(`compare-final/compare.json`).
+
+최종 두 판 비교는 `scripts/hermes_compare.py`의 파일별 격리·분류를 사용했다. `comparison/compare.json`에 기록된 구현 커밋은 `db740131cf608de05c5d38f54d71dab726efdfbb`다. 두 판 통과 1,264건, 알려진 막힘 F7 한 건, 경고·다른 약속 미입증·격리 실패 0건이다. Hermes 아카이브 지문은 실행 전후 같다. 종료 1은 F7에서만 나왔다. 짧은 임시 홈으로 다시 실행한 로컬 전송·Discord·Slack 및 등록표 확인 4건은 통과했다(`focused.log`).
+
+로그인 세션의 `bash scripts/test.sh`는 종료 0이었다. Python 1,254건과 하위 단언 62건이 통과했고 기존 asyncio 경고 1건이 나왔다. 실제 적재기를 쓴 전달 시험, 앱 서명, 앱 연동, 설정·다운로드 메타데이터 검사와 마지막 `RESULT_DONE_WIRE_PASS`까지 확인했다. Python 쓰기 감시가 활성화됐고 보호 경로 쓰기 기록은 0건이다. 로그는 `full.log`와 `login-final-command.log`다. 개인값 검사와 `git diff --check`는 종료 0이다. 시험용 아카이브·후보 venv와 로그는 독립 검토를 위해 남겼다.
