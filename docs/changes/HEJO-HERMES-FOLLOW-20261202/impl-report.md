@@ -314,3 +314,24 @@ AT-HHF-34에서 사장이 보조 직원에게 글을 보낸 뒤 답장을 받지
 백업은 `~/Library/Application Support/hejo-backups/hermes-follow-453057ef/`에 모드 `0700`으로 보존했다. 증거는 `.build/hermes-follow-f4/rollback/`의 `preflight.json`과 `operations.json`에 있다.
 
 재연결 뒤 600초 관찰을 마쳤다. 재시작부터 추가된 `gateway.log`에서 `hejo_profile_unserved`, `profile_mismatch`, `hejo_start_failed`는 각각 0건이었다. 관찰 종료 시 동일 PID와 연결 프로필 6개를 재확인했다. AT-HHF-33은 통과했다. 복원 후 실제 대화는 이 롤백 검증에 포함하지 않았다.
+
+## TASK-07b 서버 줄 이식과 AT-HHF-30 재측정
+
+서버 작업 트리 `hejo-server-line-20261203-hhf`의 `b4a90eb9a1f3595a6abf70ebd35d1be369490270` 위에 공개 코드 `5be62bd` → `db74013` → `2457c10`을 순서대로 이식했다. 대응 커밋은 `6e9e54a`, `d5a328f`, `7516bcf`다. 실제 시험 후보는 `62b0ec1122edcf24c5082526fc272a8e6ab486c7`다. 증거는 `.build/hermes-follow-f4/task07b/`에 있다.
+
+설치본의 `owner_message`는 첨부 메타데이터를 반환한다. 충돌을 해결할 때 이 동작을 살리고 프로젝트 턴 컨텍스트를 프로세스 공유 슬롯에서 가져오게 했다. 첫 Python 실행에서 서버 줄 CLICK-PROOF 시험이 `gate.adapter._project_delivery`를 import한다는 점을 확인했다. 후보에 공유 컨텍스트의 별칭을 되살려 기존 단언을 보존했다(`candidate-python-collection.log`). Google 해제 연결 코드와 설치·앱 파일은 이식 전과 같고, 기록장 `gate/journal.py`의 Git 객체는 시작점 `4763b72`와 같다. 시험을 뺀 `gate/`에서 옛 `_primary`·`_forwarders` 모듈 전역 조회는 0건이다.
+
+첫 cherry-pick 계속 명령에서 활성화한 개인값 훅이 홈 지정 없이 실행돼 운영 홈의 소유자 입력을 읽은 뒤 YAML 모듈 누락으로 멈췄다. 검사기는 오류 종류 지문만 출력했다. 빈 임시 홈을 지정해 훅을 통과시켰으며 이후 개인값 검사도 같은 조건으로 실행했다.
+
+기준 Hermes `ebb026eef8`은 Git 아카이브로 풀었다. 같은 로그인 세션, 읽기 전용 Hermes 시험 venv, 짧은 임시 홈, 임시 PyYAML 6.0.3을 사용했다. 비교용 GD 입력은 F4a 때 복구한 키트 `5fc52892`와 동일 CLI 사본 및 방 전이 아카이브다. 새 실행 전의 키트·CLI·두 입력 아카이브 지문이 F4a 기록과 일치했다. Python·게이트웨이·앱·최종 버튼 명령은 서로 겹치지 않게 순차 실행했다. 앱 설정 진단은 F4a와 같은 방식으로 변경된 최상위 감시 항목 이름만 기록했다.
+
+| Python 실행 | 통과 | 실패 | 하위 단언 통과 | 종료 |
+|---|---:|---:|---:|---:|
+| 시작점 `4763b72` | 1,578 | 11 | 62 | 1 |
+| 후보 `62b0ec1` | 1,585 | 11 | 62 | 1 |
+
+두 판의 실패 시험 식별자 집합은 같다. Google 묶음 6건, 옛 릴리스 1건, 연결 해제 4건이며 후보만 실패 0건이다. Python 단계는 `python -m pytest gate/tests tests/acceptance -q -o asyncio_default_fixture_loop_scope=function -p no:cacheprovider`로 실행했다. 종료 0인 실패 집합 비교는 `compare-python.json`에 기록했다.
+
+기준 Hermes의 `python -m gate.tests.gateway_delivery`는 두 작업본 모두 종료 0이었다. 후보는 실제 적재기의 다른 모듈 이름과 동일 릴리스 링크를 확인했다. 두 홈 강제 재탐색으로 모듈이 교체된 뒤에도 기본·보조 턴과 답장이 각각 1건, 보조 자발 발신이 1건이었다. 허용 사례는 턴 1, 허용 목록 밖·전달자 부재·허용 목록 부재는 각각 턴 0이었다. 기준판 프로젝트 턴 1과 보조 턴 중지·입력 중 표시 정리, 기본 직원의 답장까지 확인했다. 로그는 `{baseline,candidate}-gateway.log`다.
+
+두 작업본의 앱 단계와 최종 버튼 연동은 각각 종료 0이었다. 서버 줄 Google 연결 해제 루프백이 두 작업본에서 통과했고 설정·다운로드 감시 항목의 차이는 없었다. 시험 뒤 입력 지문은 실행 전과 일치하며 Python 보호 경로 쓰기 로그는 0건이다. 개별 증거를 대조한 `check-evidence.py`, 개인값 검사, `git diff --check`는 종료 0이었다. 이번 서버 줄 자체 시험에서 AT-HHF-30을 충족했다.
