@@ -316,3 +316,26 @@
    - TASK-07d(공개 통합과 푸시 승인)
    - 백업 `hermes-follow-453057ef`·`hermes-follow-62b0ec11` 삭제는 TASK-07d 판정 뒤에 한다.
    - 롤백 허가 1회는 쓰지 않은 채 이 판정으로 닫는다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-07d(공개 통합) / 14회차
+
+1. **판정: 부분 완료(푸시 전 기준 이동).** 통합 내용과 검증은 충족했다. 다만 검증 중 github main이 `72ad59c`에서 `8c0cbe6`(HEJO-STATE-RETRY, `app/` 6개 파일)으로 앞서가서, `c660d7d`는 빨리 감기 푸시가 안 된다.
+2. **검증 조건:** 교차 모델. 브랜치는 `hejo-hermes-follow-integrate-20261204`, 코드 커밋은 `8d8c0bb8a81f6a26769085444c3b5d79fb4818a6`, 보고 커밋은 `c660d7d51203ac5a8df5416a18cea4e771df94d5`다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 적합.**
+   - 공개 수정(registrations 판 2)을 그대로 이식했다.
+   - `72ad59c` 동작은 유지된다: CLICK-PROOF 프로젝트 컨텍스트 별칭 보존. `72ad59c..c660d7d`의 변경은 `gate/`·`docs/`뿐이다.
+   - 시험을 뺀 `gate/`에서 `_primary`·`_forwarders` 0건(직접 grep)
+4. **직접 확인한 것(`.build/hermes-follow/task07d/`):**
+   - `gateway-{base,candidate}.exit` 0/0. `PLUGIN_MODULES_RESULT distinct`. 재탐색 뒤 기본·`beta` 턴 1·답장 1, 보조 발신 1.
+   - `comparison-repeat/compare.json`: hejo `8d8c0bb`, 미입증·경고·격리 실패 0, 알려진 막힘 F7 `project` 한 건.
+     - 첫 비교의 기준판 전용 AT-HD-46 1건은 동시 실행 5→3 재비교에서 재현되지 않았다.
+     - 후보판 결과가 아니라 기준판 쪽 실패라 회귀 판단에 영향이 없다.
+   - `public-baseline.exit` 0, `full.exit` 0(`APP_TEST_OK`·`RESULT_DONE_WIRE_PASS`).
+     - `full-first.exit` 1은 AppKit AT89 애니메이션 단언 하나다.
+     - 이 범위에서 `app/` 변경은 0이라 시간 의존 변동으로 본다(비차단).
+5. **지적:**
+   - **V-14(기준 이동, 환경):** github main `8c0cbe6`이 `72ad59c`를 포함하고, 추가 변경은 `app/` 6개 파일이다(`AppDelegate.swift`, `MemberState.swift`, 앱 시험·`app/scripts/test.sh`). `gate/` 겹침은 없고 `git merge-tree` 결과 충돌이 없다.
+   - 푸시하려면 이 위에 병합하고 로그인 전체 시험을 한 번 더 돌려야 한다.
+6. **남은 것:**
+   - TASK-07e: `github/main` 병합 → `bash scripts/test.sh` 1회 → 푸시 승인 요청.
+   - `gate/`가 바뀌지 않으므로 gateway_delivery·두 판 비교는 다시 돌리지 않는다.
