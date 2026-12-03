@@ -349,7 +349,9 @@ class Journal:
             elif row["type"] == "delete":
                 result = None
             elif result is not None:
-                result.update({k: v for k, v in row.items() if k not in {"v", "type", "seq"}})
+                result.update({k: v for k, v in row.items() if k not in {"v", "type", "seq", "_meta"}})
+                if "_meta" in row:
+                    result["_meta"] = {**result.get("_meta", {}), **row["_meta"]}
                 if row["type"] == "edit" and row.get("buttons") == [] and "buttons" in result.get("_meta", {}):
                     # The edit retires resolver ids as well as visible buttons, including on recovery.
                     result["_meta"] = {k: v for k, v in result["_meta"].items() if k != "buttons"}

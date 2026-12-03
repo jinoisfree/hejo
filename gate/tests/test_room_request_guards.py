@@ -53,7 +53,7 @@ async def test_a_local_patch_of_a_room_request_prompt_is_refused_and_changes_not
 
 @pytest.mark.asyncio
 async def test_a_click_on_an_edited_room_request_prompt_is_never_an_owner_answer(registered, monkeypatch):
-    """Even when an edit got in some other way and replaced the merged metadata, the flow's own first row decides."""
+    """The merged view retains the request marker after editing, and the flow decides from its first row."""
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
     gate = await start_gate(RoutesService(()), manual=False)
     async with ClientSession(trust_env=False) as session:
@@ -65,7 +65,7 @@ async def test_a_click_on_an_edited_room_request_prompt_is_never_an_owner_answer
                                              metadata={"hejo_buttons": [{"label": "예", "style": "default"}]})
             assert edited.success
             merged = gate.journal.message(question["msg_id"])
-            assert META not in merged["_meta"]                      # the merged view no longer shows the room request
+            assert META in merged["_meta"]  # The merged view retains the marker. The flow uses the first row.
             frame = await receive(owner, lambda row: row.get("type") == "edit" and bool(row.get("buttons")))
             head = gate.journal.head
             button = frame["buttons"][0]
