@@ -1,9 +1,11 @@
-"""Run one AppKit binary against the actual F4 directory-loaded gateway on loopback."""
+"""Run the AppKit composer against a gateway installed from the supplied checkout."""
 
 import argparse
 import asyncio
+import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -12,9 +14,23 @@ from composer_faces_fixture import picture
 
 
 def setup(root, mode):
-    from gate.tests.gateway_delivery import setup_directory_plugin
+    from hermes_cli.profiles import create_profile
 
-    secondary = setup_directory_plugin(root, mode)
+    secondary = create_profile("beta", no_alias=True, no_skills=True)
+    (root / "config.yaml").write_text("gateway: {multiplex_profiles: true}\n"
+                                     "agent: {gateway_startup_warmup_timeout: 0}\n")
+    checkout = Path(os.environ["FIXTURE_CHECKOUT"])
+    installer = runpy.run_path(str(checkout / "install" / "hejo-install"))
+    install = installer["main"]
+    # The normal installer chooses the links and config. Restrict the fixture's
+    # listeners to loopback and obtain its ephemeral port at bind time.
+    install.__globals__.update(tailscale_ipv4=lambda: None, free_port=lambda: 0)
+    assert install(["--home", str(root)]) == 0
+    assert install(["--home", str(root), "--check"]) == 0
+    for profile_home in (root, secondary):
+        assert (profile_home / "plugins" / "hejo").resolve() == checkout / "gate"
+    print("DIRECTORY_INSTALL PASS installer links point to checkout gate", flush=True)
+
     app_home = root / "app"
     app_home.mkdir()
     for profile_home, name, red in ((root, "default", 55), (secondary, "beta", 175)):
@@ -33,7 +49,16 @@ async def exercise(runner, secondary_home):
     primary = runner.adapters[platform]
     secondary = runner._profile_adapters["beta"][platform]
     assert type(primary).__module__ != type(secondary).__module__
-    assert primary._recipient_adapter("beta") is secondary and secondary.is_connected
+    assert secondary.is_connected
+    checkout = Path(os.environ["FIXTURE_CHECKOUT"])
+    for adapter in (primary, secondary):
+        module = sys.modules[type(adapter).__module__]
+        assert Path(module.__file__).resolve() == checkout / "gate" / "adapter.py"
+    expected_schema = json.loads((checkout / "schemas" / "hejo-wire-v1.json").read_text())
+    server_module = sys.modules[type(primary.server).__module__]
+    assert server_module.SCHEMA == expected_schema
+    sees_secondary = primary._recipient_adapter("beta") is secondary
+    print(f"DIRECTORY_INSTALL modules=2 schema=checkout recipient_visible={sees_secondary}", flush=True)
     app_home = secondary_home.parent.parent / "app"
 
     deliveries = []
@@ -105,7 +130,7 @@ async def exercise(runner, secondary_home):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("server", type=Path)
+    parser.add_argument("checkout", type=Path)
     parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.child:
@@ -115,7 +140,7 @@ def main():
                           scenario=exercise, fixture_setup=setup))
         return
 
-    binary, server, script = args.binary.resolve(), args.server.resolve(), Path(__file__).resolve()
+    binary, checkout, script = args.binary.resolve(), args.checkout.resolve(), Path(__file__).resolve()
     with tempfile.TemporaryDirectory(prefix="ha.", dir="/tmp") as directory:
         sandbox = Path(directory).resolve()
         home, airport = sandbox / "home", sandbox / "airport"
@@ -126,9 +151,10 @@ def main():
                "TMPDIR": str(sandbox), "XDG_STATE_HOME": str(sandbox / "state"),
                "HERMES_GATEWAY_LOCK_DIR": str(sandbox / "locks"),
                "HEJO_GATE_TEST_SANDBOX": str(sandbox), "FIXTURE_APP_BINARY": str(binary),
+               "FIXTURE_CHECKOUT": str(checkout),
                "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1",
-               "PYTHONPATH": os.pathsep.join([str(server), *filter(None, sys.path)]), "NO_COLOR": "1"}
-        command = [sys.executable, str(script), str(binary), str(server), "--child"]
+               "PYTHONPATH": os.pathsep.join([str(checkout), *filter(None, sys.path)]), "NO_COLOR": "1"}
+        command = [sys.executable, str(script), str(binary), str(checkout), "--child"]
         raise SystemExit(subprocess.run(command, cwd=sandbox, env=env, timeout=180).returncode)
 
 

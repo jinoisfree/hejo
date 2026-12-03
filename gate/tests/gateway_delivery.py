@@ -5,6 +5,7 @@ import ipaddress
 import json
 import logging
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -59,6 +60,26 @@ def setup(root, mode="allowed"):
                   "display": {"busy_input_mode": "queue"},
                   "cron": {"wrap_response": False}}
         (home / "config.yaml").write_text(yaml.safe_dump(config))
+    return secondary
+
+
+def setup_directory_plugin(root, mode):
+    secondary = setup(root)
+    source = Path(__file__).resolve().parents[2]
+    release = root / "fixture-release"
+    shutil.copytree(source / "gate", release / "gate",
+                    ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    shutil.copytree(source / "schemas", release / "schemas")
+    # Keep the installed adapter factory and load it separately for each profile.
+    with (release / "gate" / "__init__.py").open("a") as entry:
+        entry.write("\nregister_hejo = register\ndef register(ctx):\n"
+                    "    register_hejo(ctx)\n"
+                    "    from gate.tests.gateway_delivery import register_peer\n"
+                    "    register_peer(ctx)\n")
+    for home in (root, secondary):
+        plugin = home / "plugins" / "hejo"
+        shutil.rmtree(plugin)
+        plugin.symlink_to(release / "gate", target_is_directory=True)
     return secondary
 
 
@@ -490,8 +511,90 @@ async def exercise_busy_stop(runner, primary, forwarder, held, entered):
                           "primary_replied": True, "secondary_typing_cleared": True}}
 
 
+async def exercise_directory_plugin(runner, secondary_home, calls):
+    from aiohttp import ClientSession
+    from gateway.config import Platform
+    from uuid import uuid4
+
+    platform = Platform("hejo")
+    primary = runner.adapters[platform]
+    original = runner._profile_adapters["beta"][platform]
+    assert type(primary).__module__ != type(original).__module__
+    assert original.is_connected
+
+    contexts = []
+    def observe_delivery(adapter):
+        handler = adapter._message_handler
+
+        async def observed(event):
+            contexts.append(adapter.current_delivery())
+            return await handler(event)
+
+        adapter.set_message_handler(observed)
+
+    observe_delivery(original)
+    async with ClientSession(trust_env=False) as client:
+        async with client.ws_connect(f"http://127.0.0.1:{primary.server.port}/v1/ws") as ws:
+            async def wait_for(predicate):
+                async with asyncio.timeout(10):
+                    while not predicate(row := await ws.receive_json()):
+                        pass
+                    return row
+
+            await ws.send_json(dict(v=1, type="hello", device_name="Fixture", app_version="test",
+                                    features=["rooms"], pair_code=primary.auth.pair_code()))
+            await wait_for(lambda row: row["type"] == "sync_done")
+            await ws.send_json(dict(v=1, type="room_save", title="Fixture room",
+                                    members=["default", "beta"], lead="default"))
+            room = (await wait_for(lambda row: row["type"] == "room"))["room"]["id"]
+
+            async def post(phase, expect_reply):
+                thread, request = str(uuid4()), str(uuid4())
+                before = len(calls)
+                frame = dict(v=1, type="send", id=request, client_msg_id=request, room=room,
+                             employee="beta", thread=thread, targeted=True, text="Fixture " + phase)
+                await ws.send_json(frame)
+                owner = await wait_for(lambda row: row.get("thread") == thread and row.get("role") == "owner")
+                outcome = await wait_for(lambda row: (row.get("thread") == thread and row.get("role") == "employee")
+                                         or (row["type"] == "error" and row.get("ref") == request))
+                if expect_reply:
+                    assert outcome.get("role") == "employee", outcome.get("code")
+                    assert outcome["employee"] == "beta" and outcome["room"] == room
+                    assert len(calls) == before + 1 and calls[-1]["thread"] == thread
+                    assert Path(calls[-1]["home"]).resolve() == secondary_home.resolve()
+                    assert contexts[-1] == ("beta", room, thread, owner["msg_id"])
+                else:
+                    assert outcome.get("code") == "hejo_profile_unserved" and len(calls) == before
+                print(f"DIRECTORY_DELIVERY {phase} calls={len(calls)-before} "
+                      f"same_thread_reply={int(expect_reply)} error={outcome.get('code')}", flush=True)
+                return frame, owner
+
+            await post("connected", True)
+            await original.disconnect()
+            missed, saved = await post("disconnected", False)
+            await runner._handle_profile_adapter_fatal_error("beta", platform, original)
+            async with asyncio.timeout(20):
+                while (replacement := runner._profile_adapters.get("beta", {}).get(platform)) is None:
+                    await asyncio.sleep(0.025)
+            assert replacement is not original and replacement.is_connected
+            observe_delivery(replacement)
+            await original.disconnect()
+            await post("replacement-after-stale-disconnect", True)
+
+            await ws.send_json(missed)
+            receipt = await wait_for(lambda row: row.get("client_msg_id") == missed["client_msg_id"])
+            assert receipt["msg_id"] == saved["msg_id"]
+            records = [row for row in primary.journal.records if row["type"] == "message" and row.get("room") == room]
+            assert len(calls) == len(contexts) == 2
+            assert len(records) == 5 and sum(row["thread"] == missed["thread"] for row in records) == 1
+            print("DIRECTORY_DELIVERY no reconnect replay; duplicate returns original receipt", flush=True)
+
+
 async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
     isolate(sandbox)
+    directory_plugin = mode == "directory-loader"
+    if directory_plugin:
+        fixture_setup = setup_directory_plugin
     secondary = fixture_setup(Path(os.environ["HERMES_HOME"]), mode)
     from gateway import run
     from gateway.config import Platform
@@ -531,6 +634,9 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
                 if ready.is_set() and runner and runner._running and runner._profile_adapters.get("beta"):
                     break
                 await asyncio.sleep(0.05)
+        if directory_plugin:
+            await exercise_directory_plugin(runner, secondary, calls)
+            return
         if mode == "allowed":
             if scenario is None:
                 results = await exercise(runner, secondary, sockets)
@@ -561,7 +667,7 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
         print("GATEWAY_EXIT clean", flush=True)
 
 
-MODES = ("allowed", "excluded", "missing-forwarder", "missing-allowlist")
+MODES = ("allowed", "excluded", "missing-forwarder", "missing-allowlist", "directory-loader")
 
 
 def main():
