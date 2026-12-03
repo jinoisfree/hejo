@@ -285,3 +285,11 @@ AT-HHF-37의 옛 `_primary`·`_forwarders` 제품 코드 직접 조회는 0건�
 로그인 세션의 `bash scripts/test.sh`는 공개 시작점과 최종 통합 후보에서 각각 종료 0이었다. 시작점 Python 1,272건, 후보 1,275건, 양쪽 하위 단언 67건을 통과했다. 후보 최초 전체 실행은 AppKit의 AT89 삽입 행 애니메이션 단언에서 종료 1이었다(`full-first.log`). 해당 앱 코드·시험·실행 스크립트는 시작점과 같다. 같은 후보로 전체 재실행했을 때 AT89, 서명, 실물 게이트웨이, 앱 연동, 설정·다운로드 감시 및 최종 버튼 시험까지 통과했다. 최종 비교에서 후보만 실패한 항목은 0건이다. 로그는 `public-baseline.log`, `full.log`, `login-command.log`다.
 
 증거 대조, 빈 임시 홈에서의 개인값 검사 및 `git diff --check`는 종료 0이었다.
+
+## TASK-07e 공개 main 병합과 재검증
+
+14회차 V-14(`568e8c5`)에 따라 통합 전 `c660d7d51203ac5a8df5416a18cea4e771df94d5` 위에 `git fetch github main`으로 확인한 `8c0cbe6c93290e1e84a5071bf88318a3a9e69caf`를 병합했다. `git merge --no-ff github/main`은 충돌 없이 `ed1aca1262024f618bbe211b095fc03c517b2f8a`를 만들었다. 병합 전 대비 STATE-RETRY의 앱 파일 6개만 변경됐으며, 병합한 `app/` 트리는 가져온 공개 main과 같다. `gate/` 변경이 0건이라 별도 게이트웨이·두 Hermes 판 비교는 TASK-07d 증거를 적용했다. 이번 실행의 증거는 `.build/hermes-follow/task07e/`에 있다.
+
+병합본에서 TASK-07d와 같은 로그인 세션·짧은 임시 홈·PyYAML 사본으로 `bash scripts/test.sh`를 한 번 실행해 종료 0을 확인했다. Python 1,275건과 하위 단언 67건, STATE-RETRY 앱 시험 13건, 앱 통합과 최종 `RESULT_DONE_WIRE_PASS`가 통과했다. Python 쓰기 감시에서 보호 경로 쓰기 기록은 0건이었다. 전체 로그는 `full.log`, 종료와 감시 상태는 `login-command.log`다.
+
+빈 임시 홈에서 개인값 검사와 `git diff --check`는 종료 0이다. 가져온 `github/main`을 통합 브랜치의 조상으로 확인했다.
