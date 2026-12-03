@@ -187,15 +187,15 @@ def attach_discord(native, adapter):
     if getattr(native, '_hejo_discord_listener', False):
         return
     async def on_message(message):
-        from .adapter import _primary
-        bridge = getattr(_primary, 'discord', None)
+        from .registrations import connected
+        bridge = getattr(connected(), 'discord', None)
         if bridge is not None:
             await bridge.on_message(message)
     native.add_listener(on_message, 'on_message')
     if component_ui():
         async def on_interaction(interaction):
-            from .adapter import _primary
-            bridge = getattr(_primary, 'discord', None)
+            from .registrations import connected
+            bridge = getattr(connected(), 'discord', None)
             if bridge is not None:
                 await bridge.on_interaction(interaction)
         native.add_listener(on_interaction, 'on_interaction')

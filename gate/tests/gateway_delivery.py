@@ -5,6 +5,8 @@ import ipaddress
 import json
 import logging
 import os
+import re
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -38,22 +40,36 @@ def isolate(sandbox):
     sys.addaudithook(audit)
 
 
-def setup(root, mode="allowed"):
+def setup(root, mode="allowed", *, separate_modules=False):
     import yaml
     from hermes_cli.profiles import create_profile
     secondary = create_profile("beta", no_alias=True, no_skills=True)
+    if separate_modules:
+        source = Path(__file__).resolve().parents[1]
+        release = root.parent / "release"
+        shutil.copytree(source, release / "gate",
+                        ignore=shutil.ignore_patterns("tests", "__pycache__", "*.pyc"))
+        shutil.copytree(source.parent / "schemas", release / "schemas")
     for name, home in (("default", root), ("beta", secondary)):
         plugin = home / "plugins" / "hejo"
-        plugin.mkdir(parents=True, exist_ok=True)
-        (plugin / "plugin.yaml").write_text("name: hejo\nkind: platform\nversion: 1.0.0\n")
-        (plugin / "__init__.py").write_text("from gate import register as gate_register\nfrom gate.tests.gateway_delivery import register_peer\ndef register(ctx):\n    gate_register(ctx)\n    register_peer(ctx)\n")
+        if separate_modules:
+            plugin.parent.mkdir(exist_ok=True)
+            plugin.symlink_to(release / "gate", target_is_directory=True)
+            peer = plugin.with_name("probe_peer")
+            peer.mkdir()
+            (peer / "plugin.yaml").write_text("name: probe_peer\nkind: platform\nversion: 1.0.0\n")
+            (peer / "__init__.py").write_text("from gate.tests.gateway_delivery import register_peer as register\n")
+        else:
+            plugin.mkdir(parents=True, exist_ok=True)
+            (plugin / "plugin.yaml").write_text("name: hejo\nkind: platform\nversion: 1.0.0\n")
+            (plugin / "__init__.py").write_text("from gate import register as gate_register\nfrom gate.tests.gateway_delivery import register_peer\ndef register(ctx):\n    gate_register(ctx)\n    register_peer(ctx)\n")
         extra = ({"port": 0, "listen": ["127.0.0.1"]} if name == "default" else {"role": "forwarder"})
         if name == "default" or mode != "missing-allowlist":
             extra["allowed_users"] = ["someone-else" if mode == "excluded" else "owner"]
         platforms = {"probe_peer": {"enabled": True, "token": f"fixture-{name}"},
             "hejo": {"enabled": name == "default" or mode != "missing-forwarder",
                      "home_channel": {"platform": "hejo", "chat_id": name, "name": "Fixture"}, "extra": extra}}
-        config = {"plugins": {"enabled": ["hejo"]},
+        config = {"plugins": {"enabled": ["hejo", "probe_peer"] if separate_modules else ["hejo"]},
                   "gateway": {"multiplex_profiles": True, "platforms": platforms},
                   "agent": {"gateway_startup_warmup_timeout": 0},
                   "display": {"busy_input_mode": "queue"},
@@ -84,17 +100,15 @@ def register_peer(ctx):
 
 
 def observe_hejo_bindings():
-    from gate.server import GateServer
-
     sockets = []
-    hejo_start = GateServer.start.__code__
 
     def observe(event, args):
         if event != "socket.bind" or not isinstance(args[1], tuple):
             return
         frame = sys._getframe(1)
         while frame is not None:
-            if frame.f_code is hejo_start:
+            server = frame.f_globals.get("GateServer")
+            if server and frame.f_code is server.start.__code__:
                 sockets.append(args[0])
                 return
             frame = frame.f_back
@@ -177,6 +191,12 @@ async def exercise(runner, secondary, sockets):
             assert len({piece["thread"] for piece in pieces})==1
         assert [row["seq"] for row in primary.journal.page(0)]==list(range(1,primary.journal.head+1))
         assert all(p.is_connected and not p.sent for p in peers)
+        result = await own[Platform("hejo")].send("beta", "Fixture unsolicited beta")
+        assert result.success
+        row = await ws.receive_json(timeout=5)
+        assert row["type"] == "message" and row["employee"] == "beta" and row["text"] == "Fixture unsolicited beta"
+        assert sum(frame.get("text") == row["text"] for frame in primary.journal.page(0)) == 1
+        print("UNSOLICITED_BETA_RESULT " + json.dumps({"messages": 1}), flush=True)
         print("AT99_OFFICIAL_DELIVERY_PASS", flush=True)
         await ws.close()
     return {"acceptance": "AT-HF-22", "tcp_listeners": len(listeners), "delivered": 4,
@@ -238,7 +258,7 @@ async def exercise_authorization(primary, calls, mode, secondary):
             if record.getMessage() == "hejo_profile_unserved":
                 unserved.set()
 
-    loggers = [logging.getLogger(name) for name in ("gateway.run", "gate.adapter")]
+    loggers = [logging.getLogger(name) for name in ("gateway.run", type(primary).__module__)]
     handler = Denials()
     for logger in loggers:
         logger.addHandler(handler)
@@ -404,7 +424,7 @@ async def exercise_other_ingress(primary, calls, secondary):
 
 def observe_busy_entry():
     from importlib.util import find_spec
-    from gate.adapter import HejoAdapter
+    from gateway.platforms.base import BasePlatformAdapter
 
     entered = asyncio.Queue()
     if find_spec("gateway.session_authority") is not None:
@@ -420,7 +440,7 @@ def observe_busy_entry():
 
         SessionAuthority.admit_native = admit
     else:
-        original = HejoAdapter._queue_text_debounce
+        original = BasePlatformAdapter._queue_text_debounce
 
         async def buffer(adapter, key, event):
             await original(adapter, key, event)
@@ -428,7 +448,7 @@ def observe_busy_entry():
                 assert adapter._text_debounce_store()[key].event is event
                 entered.put_nowait((adapter, event.source.thread_id, "debounced"))
 
-        HejoAdapter._queue_text_debounce = buffer
+        BasePlatformAdapter._queue_text_debounce = buffer
     return entered
 
 
@@ -490,9 +510,10 @@ async def exercise_busy_stop(runner, primary, forwarder, held, entered):
                           "primary_replied": True, "secondary_typing_cleared": True}}
 
 
-async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
+async def child(sandbox, mode, *, scenario=None, fixture_setup=None):
     isolate(sandbox)
-    secondary = fixture_setup(Path(os.environ["HERMES_HOME"]), mode)
+    root = Path(os.environ["HERMES_HOME"])
+    secondary = fixture_setup(root, mode) if fixture_setup else setup(root, mode, separate_modules=True)
     from gateway import run
     from gateway.config import Platform
 
@@ -512,6 +533,15 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
 
     # Observation only: the real duplicate check and the full start_gateway lifecycle run.
     run.GatewayRunner._refuse_duplicate_claim = observe
+    routing_faults = []
+
+    class ObserveRoutingFaults(logging.Handler):
+        def emit(self, record):
+            if record.getMessage() in {"hejo_profile_unserved", "hejo_primary_unavailable"}:
+                routing_faults.append(record.getMessage())
+
+    observer = ObserveRoutingFaults()
+    logging.getLogger("hermes_plugins").addHandler(observer)
     ready = asyncio.Event()
     original_wait = run.GatewayRunner.wait_for_shutdown
 
@@ -531,6 +561,15 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
                 if ready.is_set() and runner and runner._running and runner._profile_adapters.get("beta"):
                     break
                 await asyncio.sleep(0.05)
+        if fixture_setup is None and mode == "allowed":
+            primary = runner.adapters[Platform("hejo")]
+            forwarder = runner._profile_adapters["beta"][Platform("hejo")]
+            primary_module, forwarder_module = (type(adapter).__module__ for adapter in (primary, forwarder))
+            assert primary_module == "hermes_plugins.hejo.adapter", primary_module
+            assert re.fullmatch(r"hermes_plugins\.hejo__home_[0-9a-f]{12}\.adapter", forwarder_module), forwarder_module
+            assert (root / "plugins/hejo").is_symlink() and (secondary / "plugins/hejo").is_symlink()
+            assert (root / "plugins/hejo").resolve() == (secondary / "plugins/hejo").resolve()
+            print("PLUGIN_MODULES_RESULT " + json.dumps({"distinct": True, "shared_release": True}), flush=True)
         if mode == "allowed":
             if scenario is None:
                 results = await exercise(runner, secondary, sockets)
@@ -549,11 +588,15 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=setup):
             result = await exercise_busy_stop(runner, runner.adapters[Platform("hejo")],
                                               runner._profile_adapters["beta"][Platform("hejo")], held, entered)
             print("BUSY_STOP_RESULT " + json.dumps(result), flush=True)
+            assert not routing_faults, routing_faults
+        elif fixture_setup is None and mode == "missing-forwarder":
+            assert routing_faults == ["hejo_profile_unserved"], routing_faults
     except BaseException:
         import traceback
         traceback.print_exc()
         raise
     finally:
+        logging.getLogger("hermes_plugins").removeHandler(observer)
         if runner:
             await runner.stop()
         verdict = await asyncio.wait_for(task, 40)
