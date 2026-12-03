@@ -189,3 +189,33 @@
    - TASK-07(공개 수정 + 재현 시험) → TASK-07b(서버 줄 이식·비교)
    - F4b 재시도는 사용자의 새 승인이 있어야 한다.
    - 복원 뒤 기본 직원·보조 직원 실제 대화는 사장 관측으로 확인한다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW TASK-07(다중 홈 등록) / 9회차
+
+1. **판정: 부분 완료.** AT-HHF-35·37은 충족했다. AT-HHF-36은 조건대로 구현됐지만, 그 조건(계획 담당 작성)이 Hermes의 실제 재적재 동작과 맞지 않아 회귀 위험이 생겼다.
+2. **검증 조건:** 교차 모델. 대상은 공개 worktree 브랜치 `hejo-hermes-follow-public-20261202`다. 코드 커밋은 `db740131cf608de05c5d38f54d71dab726efdfbb`, 보고 커밋은 `691e8a1`(impl-report만)이다. 작업 트리는 깨끗하다.
+3. **설계 적합성: 부분 부적합(설계 오류, 계획 담당).**
+   - 맞는 부분:
+     - 적재기가 지우지 않는 고정 `sys.modules` 슬롯 한 곳에 공유 등록을 두었다.
+     - 판 번호를 확인하고, 해제는 등록한 객체 자신일 때만 한다.
+     - 턴 컨텍스트(`delivery_scope`·`project_delivery`)도 공유한다.
+     - Hermes 내부 속성에 기대지 않는다.
+   - 어긋난 부분: `gate/registrations.py`의 `available()`·`connected()`는 등록 모듈이 다시 적재되면(`_GENERATION` 교체) 옛 객체를 조회에서 빼고, 옛 모듈의 조회도 닫는다. 그런데 Hermes는 강제 재탐색(`discover_plugins(force=True)`) 때 다음과 같이 동작한다.
+     - 플러그인 모듈을 지우고 다시 import한다(`_evict_modules`).
+     - 이미 연결된 어댑터 객체는 그대로 두고 처리기만 다시 연결한다([확인] v0.23.6 `gateway/run_plugin_rewire.py` 모듈 설명·`_rewire_plugin_handlers`, 기준판 같은 파일 109행). 강제 재탐색은 `reload-plugins` 제어 명령, `hermes plugins install/enable`, Desktop, 도구가 일으킨다.
+     - 기준판에는 플랫폼 재구성(`run_platform_reconcile.py`)이 없다.
+     - 후보판의 빌드 기록은 플러그인 등록 여부만 비교한다.
+   - 그래서 재탐색 뒤에도 기존 어댑터가 계속 살아 있지만, 새 코드에서는 기본 문을 포함한 모든 조회가 `None`이 된다. 재시작 전까지 앱 글이 모두 `hejo_profile_unserved`가 될 수 있다(코드 읽기로 추론, 실행 확인 안 함).
+   - 이전 코드(모듈 전역)는 옛 모듈 안에서 서로를 계속 찾았으므로 이것은 새 회귀다.
+   - 원인은 내가 쓴 AT-HHF-36의 "다시 적재 뒤 옛 객체가 남지 않는다"이다. 살아 있는 객체는 남아야 했다.
+4. **직접 확인한 것:**
+   - `git diff 7794445 db74013`: `gate/adapter.py`·`discord.py`의 모듈 전역 참조가 모두 `registrations`를 거친다. 새 파일 `gate/registrations.py`, 시험 2개.
+   - `gate/tests/gateway_delivery.py:569`는 보조 모듈 이름이 `hermes_plugins.hejo__home_<12자리>.adapter`임을 먼저 단언한다(재현 조건 충족).
+   - `gateway-{base,candidate}-final.exit` = 0/0
+   - `comparison/compare.json`의 hejo 커밋은 `db74013`이고 두 판 통과 다수다. 보류는 F7 한 건(구현 보고 대조).
+   - `full.log` 끝: `APP_TEST_OK`, `RESULT_DONE_WIRE_PASS`
+   - `test_registrations.py`는 "다시 적재 뒤 옛 객체 조회 실패"를 단언한다. 이 단언이 고칠 대상이다.
+5. **지적:**
+   - **V-12(설계 오류, 계획 담당 AT-HHF-36):** 모듈 재적재를 이유로 살아 있는 등록 객체를 버리지 않는다. 등록의 수명은 객체 자신이 정한다: 약한 참조가 살아 있고 `is_connected`이며, 등록한 객체의 해제(연결 끊김) 전까지다. 같은 프로필에 새 객체가 연결되면 교체한다. 판 번호 불일치 차단은 유지한다.
+   - **V-13(시험 누락):** 실제 게이트웨이에서 연결 뒤 강제 재탐색을 한 다음 양방향 전달을 확인하는 시험이 없다.
+6. **남은 것:** TASK-07c(V-12·V-13) → TASK-07b(서버 줄 이식). F4b 재시도는 사용자 새 승인 뒤에 한다.
