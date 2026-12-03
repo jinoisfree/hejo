@@ -236,3 +236,6 @@
 3. **설계 적합성(4.2):** `git diff a475f51 8d1c09e`는 이 작업 12개 파일뿐이다. 이 작업의 문 코드·시험은 `d6dd224`와 바이트가 같다. 함께 들어온 DM 버튼 변경(`history_queries.py` 1줄)과 겹치지 않는다.
 4. **시험(로그 `.build/click-proof/merge-a475f51/` 직접 읽음):** 지정 27개 통과, 게이트 전체 768개 통과, `scripts/test.sh` 종료 0(앞 회차의 불안정 실패 재발 없음), `scan_private` 지적 0.
 5. **남은 일:** 사용자 터미널 푸시 → 원격 포함 확인. 04:30 운영 자동 기록 확인.
+
+## 푸시 확인 (14회차)
+- 사용자가 터미널에서 `8d1c09e734568d3592b8bece3dd8135cbd5e55d7`를 github main에 푸시했다(`a475f51..8d1c09e`). `git ls-remote` = 대상, `merge-base --is-ancestor` 포함 확인. **최종 완료.** 남은 관측: 04:30 운영 자동 기록이 노션 `api.py`·`diagnosis_requests.py` 실행 원본을 모았는지.
