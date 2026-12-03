@@ -13,7 +13,7 @@ import tempfile
 from composer_faces_fixture import picture
 
 
-def setup(root, mode):
+def setup(root, _mode):
     from hermes_cli.profiles import create_profile
 
     secondary = create_profile("beta", no_alias=True, no_skills=True)
@@ -54,9 +54,10 @@ async def exercise(runner, secondary_home):
     for adapter in (primary, secondary):
         module = sys.modules[type(adapter).__module__]
         assert Path(module.__file__).resolve() == checkout / "gate" / "adapter.py"
-    expected_schema = json.loads((checkout / "schemas" / "hejo-wire-v1.json").read_text())
     server_module = sys.modules[type(primary.server).__module__]
-    assert server_module.SCHEMA == expected_schema
+    for name, actual_schema in (("hejo-wire-v1", server_module.SCHEMA),
+                                ("hejo-history-v1", server_module.HISTORY_SCHEMA)):
+        assert actual_schema == json.loads((checkout / "schemas" / (name + ".json")).read_text())
     sees_secondary = primary._recipient_adapter("beta") is secondary
     print(f"DIRECTORY_INSTALL modules=2 schema=checkout recipient_visible={sees_secondary}", flush=True)
     app_home = secondary_home.parent.parent / "app"
