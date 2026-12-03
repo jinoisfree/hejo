@@ -20,6 +20,7 @@ from .hub import HubLink
 from .journal import Journal, HejoJournalError
 from . import owner, roster, reply_rules
 from . import registrations as adapter_registry
+from .registrations import delivery_scope as _delivery_scope
 from . import buttons as native_buttons
 from .hermes_modules import load as load_hermes_module
 from .files import FileStore, UnknownFile, RETENTION_SECONDS
@@ -611,7 +612,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     async def delete_message(self, chat_id, message_id):
         owner = getattr(self, "_owner_profile", None) or "default"
-        scope = adapter_registry.delivery_scope.get()
+        scope = _delivery_scope.get()
         if scope is not None:
             if self.forwarder and scope[0] != owner:
                 return False
@@ -856,11 +857,11 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             allow_gateway_control=False, raw_message={"text": original["text"]},
             metadata={"project_continuation": True, "project_delivery": delivery_id})
         token = adapter_registry.project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
-        scope = adapter_registry.delivery_scope.set((target, chat, thread, msg))
+        scope = _delivery_scope.set((target, chat, thread, msg))
         try:
             await self._dispatch_owner_event(adapter, event, require_idle=True)
         finally:
-            adapter_registry.delivery_scope.reset(scope)
+            _delivery_scope.reset(scope)
             adapter_registry.project_delivery.reset(token)
 
     def _question_lock(self, identifier):
@@ -1125,7 +1126,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     def current_delivery(self):
         """(employee, room_id, thread_id, message_id) of the owner message being delivered now, else None."""
-        scope = adapter_registry.delivery_scope.get()
+        scope = _delivery_scope.get()
         if (not scope or len(scope) != 4 or not isinstance(scope[1], str) or not scope[1].startswith("room:")
                 or not isinstance(scope[3], str)):
             return None
@@ -1134,7 +1135,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     def _room_requests_for(self, request):
         """The flow that owns the journal when the request is the delivery being handled now, else None."""
-        if adapter_registry.delivery_scope.get() != (request.employee_id, "room:" + request.room_id, request.thread_id, request.id):
+        if _delivery_scope.get() != (request.employee_id, "room:" + request.room_id, request.thread_id, request.id):
             return None
         target = adapter_registry.connected() if self.forwarder else self
         return target.room_requests if target is not None else None
@@ -1223,7 +1224,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return False
         description = (room.get("description") or "")
         shelf = await self.room_shelf_context(request.room_id, request.thread_id, request.employee_id)
-        token = adapter_registry.delivery_scope.set((request.employee_id, source.chat_id, request.thread_id, start_id))
+        token = _delivery_scope.set((request.employee_id, source.chat_id, request.thread_id, start_id))
         try:
             await self._dispatch_owner_event(adapter, MessageEvent(
                 text=note, source=source, user_id="owner", message_id=start_id,
@@ -1233,12 +1234,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         except ProfileUnserved:
             return False
         finally:
-            adapter_registry.delivery_scope.reset(token)
+            _delivery_scope.reset(token)
         return True
 
     async def delegated_room_policy(self, target_room_id, prompt, *, approval=None):
         """Preview or apply a change from the gate's verified owner-message delivery."""
-        scope = adapter_registry.delivery_scope.get()
+        scope = _delivery_scope.get()
         primary = adapter_registry.connected() if self.forwarder else self
         if not scope or len(scope) != 4 or not scope[1].startswith("room:") or primary is None or primary.server is None:
             return {"outcome": "denied", "effects": []}
@@ -1355,7 +1356,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             # message; only a genuine owner message may start a request discovery (below).
             if room_id and primary is not None:
                 primary.room_requests.turn_started((target, room_id, thread), msg_id)
-            token = adapter_registry.delivery_scope.set((target, source.chat_id, thread, msg_id))
+            token = _delivery_scope.set((target, source.chat_id, thread, msg_id))
             try:
                 await self._dispatch_owner_event(adapter, MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
                     channel_context=channel_context,
@@ -1374,7 +1375,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     primary.room_requests.turn_ended((target, room_id, thread), msg_id)
                 raise
             finally:
-                adapter_registry.delivery_scope.reset(token)
+                _delivery_scope.reset(token)
         results = await asyncio.gather(*(deliver(target) for target in targets))
         if False in results:
             await self.server.error("hejo_profile_unserved", frame.get("id"), conn)
