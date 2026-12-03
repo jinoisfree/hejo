@@ -145,3 +145,21 @@
    - 앱 단계·최종 버튼 호출은 두 커밋 모두 종료 0, 설정 메타데이터 변경 항목 없음.
 5. **지적:** V-8·V-9 해소. 비차단 기록: 시험 키트 입력은 S0 원본 클론이 없어 보존 기록으로 재구성했다(원본 전체 지문 대조는 미확인). 두 커밋에 같은 입력을 썼으므로 비교 판정에는 영향이 없다.
 6. **남은 것:** F4b(서버 적용) — 운영 작업이라 사용자 명시 승인 뒤 handoff-f4.md 4절대로 진행한다.
+
+## 검증 판정: HEJO-HERMES-FOLLOW F4b(서버 적용) / 7회차
+
+1. **판정: 부분 완료(사장 관측 대기).** AT-HHF-31·32를 충족했고 롤백은 없다. 남은 것은 AT-HHF-34(사장 관측)다.
+2. **검증 조건:** 교차 모델. 설치 커밋은 `453057ef925eaf4bf393c4a80590ee01c326324b`, 보고 커밋은 `0aa030d`이다. 사용자 허가 범위(설치·보조 블록 갱신·재시작 1회) 안에서 실행됐다.
+3. **설계 적합성:** handoff-f4 4절 절차대로 진행됐다(사전 대조 → 백업 → release/install/check → bootstrap → 로그 관찰).
+4. **직접 확인한 것(읽기만):**
+   - 기본·보조 문 링크 6개 모두 `453057ef925e-hermes-follow`
+   - 기본 프로필 hejo `enabled=True`·`allowed_users=['owner']`
+   - 보조 프로필 5개 hejo 블록 = `{'enabled': True, 'extra': {'role': 'forwarder', 'allowed_users': ['owner']}}`
+   - `ai.hermes.gateway` 실행 중, 런타임 시작 12:29:16
+   - 그 뒤 `gateway.log`에서 ERROR·`profile_mismatch`·`hejo_profile_unserved`·`hejo_start_failed` 0줄
+   - 구현 증거 `operations.json`: bootout·bootstrap 0, 연결 프로필 6→6, 600초 관찰
+   - 백업: `~/Library/Application Support/hejo-backups/hermes-follow-453057ef/`. 작업 판정 뒤 지운다.
+5. **지적:** 없음.
+6. **남은 것:**
+   - AT-HHF-34: 사장이 앱에서 보조 직원 1명·기본 직원 1명에게 글 1건씩 보내고 답을 받는다. 그 뒤 검증자가 로그·기록장 사본으로 턴·답장을 확인한다.
+   - 거부되면 롤백한다(AT-HHF-33).
