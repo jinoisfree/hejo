@@ -510,6 +510,79 @@ async def exercise_busy_stop(runner, primary, forwarder, held, entered):
                           "primary_replied": True, "secondary_typing_cleared": True}}
 
 
+async def exercise_plugin_rediscovery(runner, root, secondary, calls):
+    """AT-HHF-36: force discovery in both homes while keeping the gateway adapters."""
+    from uuid import uuid4
+
+    from aiohttp import ClientSession
+    from gateway.config import Platform
+    from hermes_cli.plugins import discover_plugins
+    from hermes_constants import reset_hermes_home_override, set_hermes_home_override
+
+    hejo = Platform("hejo")
+    checks = (("default", root, runner.adapters), ("beta", secondary, runner._profile_adapters["beta"]))
+    for profile, home, adapters in checks:
+        adapter = adapters[hejo]
+        adapter_module = type(adapter).__module__
+        package = adapter_module.rsplit(".", 1)[0]
+        previous = sys.modules[package]
+        token = set_hermes_home_override(str(home))
+        try:
+            discover_plugins(force=True)
+        finally:
+            reset_hermes_home_override(token)
+        assert package in sys.modules and sys.modules[package] is not previous, package
+        live_adapters = runner.adapters if profile == "default" else runner._profile_adapters[profile]
+        assert live_adapters[hejo] is adapter and adapter.is_connected
+        print("PLUGIN_REDISCOVERY_RESULT " + json.dumps({"profile": profile, "module_reloaded": True,
+                                                        "adapter_retained": True}), flush=True)
+
+    primary = runner.adapters[hejo]
+    forwarder = runner._profile_adapters["beta"][hejo]
+    async with ClientSession(trust_env=False) as client:
+        async with client.ws_connect(f"http://127.0.0.1:{primary.server.port}/v1/ws") as ws:
+            await ws.send_json({"v": 1, "type": "hello", "device_name": "Fixture", "app_version": "test",
+                                "pair_code": primary.auth.pair_code()})
+            assert (await ws.receive_json(timeout=5))["type"] == "welcome"
+            assert (await ws.receive_json(timeout=5))["type"] == "sync_done"
+
+            text = "Fixture beta after rediscovery"
+            sent = await forwarder.send("beta", text)
+            outbound = 0
+            if sent.success:
+                row = await ws.receive_json(timeout=5)
+                assert row["type"] == "message" and row["employee"] == "beta" and row["text"] == text
+                outbound = sum(frame.get("text") == text for frame in primary.journal.page(0))
+
+            observed = {}
+            for profile, home, _ in checks:
+                thread = str(uuid4())
+                start = len(calls)
+                identifier = str(uuid4())
+                await ws.send_json({"v": 1, "type": "send", "id": identifier, "employee": profile,
+                                    "thread": thread, "client_msg_id": str(uuid4()), "text": "Fixture after reload"})
+                async with asyncio.timeout(10):
+                    while True:
+                        frame = await ws.receive_json()
+                        if frame["type"] == "error":
+                            assert frame["code"] == "hejo_profile_unserved"
+                            break
+                        if (frame.get("thread") == thread and frame.get("role") == "employee"
+                                and frame.get("text") == "Fixture employee reply"):
+                            assert frame["employee"] == profile
+                            break
+                turns = calls[start:]
+                assert all(turn["thread"] == thread and Path(turn["home"]).resolve() == home.resolve()
+                           for turn in turns)
+                replies = [row for row in primary.journal.page(0)
+                           if row.get("thread") == thread and row.get("role") == "employee"]
+                observed[profile] = {"turns": len(turns), "replies": len(replies)}
+    evidence = {"inbound": observed, "beta_outbound": outbound}
+    print("RELOADED_DELIVERY_RESULT " + json.dumps(evidence), flush=True)
+    assert sent.success and outbound == 1, sent.error
+    assert observed == {profile: {"turns": 1, "replies": 1} for profile, _, _ in checks}
+
+
 async def child(sandbox, mode, *, scenario=None, fixture_setup=None):
     isolate(sandbox)
     root = Path(os.environ["HERMES_HOME"])
@@ -589,6 +662,9 @@ async def child(sandbox, mode, *, scenario=None, fixture_setup=None):
                                               runner._profile_adapters["beta"][Platform("hejo")], held, entered)
             print("BUSY_STOP_RESULT " + json.dumps(result), flush=True)
             assert not routing_faults, routing_faults
+            if fixture_setup is None:
+                await exercise_plugin_rediscovery(runner, root, secondary, calls)
+                assert not routing_faults, routing_faults
         elif fixture_setup is None and mode == "missing-forwarder":
             assert routing_faults == ["hejo_profile_unserved"], routing_faults
     except BaseException:
