@@ -1,0 +1,46 @@
+test_already_closed (__main__.SentButtons.test_already_closed) ... FAIL
+test_explicit_draft_and_result_labels (__main__.SentButtons.test_explicit_draft_and_result_labels) ... ok
+test_reopening_restores_live_defaults (__main__.SentButtons.test_reopening_restores_live_defaults) ... FAIL
+test_result_text_cannot_close_a_pending_request (__main__.SentButtons.test_result_text_cannot_close_a_pending_request) ... ok
+test_success_retires_only_original_controls (__main__.SentButtons.test_success_retires_only_original_controls) ... FAIL
+
+======================================================================
+FAIL: test_already_closed (__main__.SentButtons.test_already_closed)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_dm_sent_buttons.py", line 25, in test_already_closed
+    self.assertEqual(self.buttons(1), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: ['승인', '거절', '의견', '확인'] != []
+
+First list contains 4 additional elements.
+First extra element 0:
+'승인'
+
+- ['승인', '거절', '의견', '확인']
++ []
+
+======================================================================
+FAIL: test_reopening_restores_live_defaults (__main__.SentButtons.test_reopening_restores_live_defaults)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_dm_sent_buttons.py", line 54, in test_reopening_restores_live_defaults
+    self.assertEqual(self.index.button_change(2),
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     self.index.present("notice-1", defer_ready=True)["buttons"])
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != [{'id': 'std:approve', 'label': '승인', 'ki[614 chars]rk'}]
+
+======================================================================
+FAIL: test_success_retires_only_original_controls (__main__.SentButtons.test_success_retires_only_original_controls)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "test_dm_sent_buttons.py", line 38, in test_success_retires_only_original_controls
+    self.assertEqual(self.index.button_change(5), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: None != []
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.046s
+
+FAILED (failures=3)
