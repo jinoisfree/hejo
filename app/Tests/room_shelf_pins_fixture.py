@@ -4,7 +4,6 @@ The app pins, is refused once, and unpins. The gate side checks every effect in 
 one `room` row per change, each carrying the whole pin list, and no row for a refused pin.
 """
 import asyncio
-import json
 import os
 from pathlib import Path
 import sys

@@ -1,4 +1,3 @@
-import uuid
 
 from aiohttp import ClientSession, UnixConnector
 import pytest

@@ -1,5 +1,4 @@
 """Owner provenance is scoped to the receiving employee, never supplied by model text."""
-import asyncio
 import uuid
 import pytest
 from gate.adapter import HejoAdapter

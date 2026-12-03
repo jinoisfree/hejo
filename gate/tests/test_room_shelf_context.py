@@ -3,7 +3,6 @@
 Level 2: the real gate, owner messages over the real socket, the production catalog process and a child that
 answers per employee. The "agent" is the message handler: it records the context it was handed.
 """
-import json
 from uuid import uuid4
 
 import pytest

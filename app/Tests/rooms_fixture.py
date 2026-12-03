@@ -1,10 +1,8 @@
 """AT70/71/80: actual AppKit client + actual gate + fake Hermes, isolated home only."""
 import asyncio
 from itertools import groupby
-import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 from aiohttp import ClientSession

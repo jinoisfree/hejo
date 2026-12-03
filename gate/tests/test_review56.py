@@ -7,7 +7,6 @@ import runpy
 import subprocess
 import sys
 import time
-from types import SimpleNamespace as NS
 import uuid
 import pytest
 from gate.connection_manager import Connections

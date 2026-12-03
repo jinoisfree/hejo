@@ -5,7 +5,6 @@ import hmac
 import ipaddress
 import json
 import logging
-import os
 import secrets
 import traceback
 import time
