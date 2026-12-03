@@ -246,3 +246,24 @@ HTTP 한도와 닫힌 한도를 가를 실제 호출 근거가 남아 있지 않
 | `test_notion_append_budget.py` | `3fbecad7fbbae06e7a785296c203717792ddaaf8787fda15800b4b9f06f03aef` |
 
 다음 단계는 계획 담당의 독립 검증과 공개 푸시 승인, 운영 자동 수집 뒤 원격 반영 확인이다.
+
+## TASK-08 보완: 최신 main 병합
+
+`hejo-click-proof-public-20261202`에서 `git fetch github main`으로 `5310bd161289346c48ad25689e6b547063715274`를 확인했다. 기존 후보 `dfcd17d10c169632c0a4b2c35ce184779bd75834`에 충돌 없이 병합했다. 새 병합 커밋은 `d6dd2242bc9e69ade5c6c5497f61c8326ecae663`이다. 원격 재조회에서도 같은 `github/main` 해시를 확인했고, 두 부모 커밋이 새 후보의 조상이다. 클릭 수정과 시험 4파일은 병합 전 후보와 동일하다.
+
+Hermes 시험 가상 환경과 본체 `ebb026eef8e800e1b7471ed147b7287e878f8aa4`의 임시 소스, 임시 PyYAML 6.0.3을 사용했다. 앱 시험은 기존 로컬 개발 서명으로 로그인 세션에서 실행했다. 운영 Hermes 경로 쓰기 시도는 실행 로그에서 0건이었다.
+
+| 실행 | 종료 | 통과·실패 | 공개 작업본 로그(`.build/click-proof/merge-5310bd1/`) |
+|---|---:|---|---|
+| `git fetch github main` 및 `git merge --no-ff github/main` | 0 / 0 | 지정 해시 일치, 충돌 0 | `fetch.log`, `remote-main.log`, `merge.log`, `commit.txt` |
+| `bash scripts/test.sh` 첫 실행 | 1 | 파이썬 1,266개 통과·1개 실패, 하위 단언 62개 통과. Discord 상태 프레임 개수 단정에서 중단 | `full.log` |
+| Discord 실패 시험 단독 재실행 | 0 | 원격 기준 2회·병합본 2회 각각 1개 통과, 실패 0 | `discord-remote-{1,2}.log`, `discord-merged-{1,2}.log` |
+| `bash scripts/test.sh` 재실행 | 1 | 파이썬 1,267개·하위 단언 62개 통과, Hermes 게이트웨이 전달과 앱 빌드·서명 확인 통과. Swift 창 포커스 AT92 한 건에서 중단 | `full-retry.log` |
+| 같은 Swift 시험 바이너리 단독 재실행 | 0 | AT92를 포함한 Swift 시험 통과(`APP_TEST_OK`) | `app-core-retry.log` |
+| 앱 연동 중단 지점 이후 실행 | 1 | 연결·방 승인·알림·버튼 호버 등 통과. 의견 응답 AppKit 시험 2개 통과·1개 실패(협상 모드) | `app-continuation.log` |
+| 의견 응답 AppKit 시험 단독 재실행 | 0 / 0 | 같은 앱 바이너리로 원격 기준 3개·병합본 3개 통과, 실패 0 | `opinion-remote.log`, `opinion-merged.log` |
+| 남은 서랍·연결 해제 및 최종 버튼 전송 시험 | 0 / 0 | 단계별 통과 | `app-drawer-tail.log`, `button-wire.log` |
+| `pytest -q gate/tests/test_click_proof.py gate/tests/test_room_request_guards.py` | 0 | 22개 통과·실패 0 | `focused.log` |
+| `python3 -B scripts/scan_private.py` | 0 | 지적 0 | `scan-private.log` |
+
+전체 명령 두 번의 종료 코드는 모두 1이다. 각 중단 지점은 별도로 재실행해 통과했고, 중단으로 건너뛴 단계도 이어서 시험했다. 계획 담당이 분리 검증 증거와 전체 실행 실패 기록을 검토한 뒤 새 푸시 후보를 판정한다.
