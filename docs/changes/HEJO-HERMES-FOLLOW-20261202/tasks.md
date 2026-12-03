@@ -20,7 +20,7 @@
 | TASK-07b | TASK-07을 서버 줄 후보에 이식, AT-HHF-30 재측정(새 후보). F4b 재시도는 사용자 새 승인 뒤 | REQ-HHF-08 | TASK-07c | 검증 완료(10회차) |
 | TASK-07d | 공개 수정(`7d6eeda`의 TASK-07·07c 코드)을 현재 github main `72ad59c` 위에 통합, AT-HHF-16·35~37 재검증, 두 판 비교 → 푸시 승인 | REQ-HHF-06 AC-08 | TASK-07c | 검증 완료(15회차, `ed1aca1`에 포함) |
 | TASK-07e | 14회차 V-14: `github/main` `8c0cbe6` 병합, 로그인 `bash scripts/test.sh` 1회 → 푸시 승인 | REQ-HHF-05 | TASK-07d | 완료, github main `eb1d7ee` 반영 확인(2026-12-04) |
-| TASK-08 | 사용자 "릴리즈 진행"(2026-12-04): hejo 0.2.17(build 19) 공개 릴리스. github main `eb1d7ee` 위 버전 커밋 P(`Info.plist`, `tests/acceptance/test_ship.py:218`, `app/Tests/ShelfTests.swift:215`, `app/Tests/PictureCropTests.swift:174·176`) → build·test.sh·scan_private → `install/hejo-ship prepare` → P 푸시 승인 → 사장 `hejo-ship publish --prepared … --approve-commit P` | 릴리스 | TASK-07e | 진행 |
+| TASK-08 | 사용자 "릴리즈 진행"(2026-12-04): hejo 0.2.17(build 19) 공개 릴리스. github main `eb1d7ee` 위 버전 커밋 P(`Info.plist`, `tests/acceptance/test_ship.py:218`, `app/Tests/ShelfTests.swift:215`, `app/Tests/PictureCropTests.swift:174·176`) → build·test.sh·scan_private → `install/hejo-ship prepare` → P 푸시 승인 → 사장 `hejo-ship publish --prepared … --approve-commit P` | 릴리스 | TASK-07e | 완료(17회차, v0.2.17) |
 
 ## 범위 밖 후속 (이 작업에서 하지 않음)
 

@@ -375,3 +375,21 @@
    - 푸시 승인: `github` `main` ← P
    - 사장 게시: `install/hejo-ship publish --prepared <worktree>/.build/ship-0.2.17/prepared.json --approve-commit 05ac10a132ea69e0b3240cdb361ca90c890e3c0d`
    - 게시 확인 뒤 최종 판정과 서버 백업 삭제
+
+## 검증 판정: HEJO-HERMES-FOLLOW 최종 / 17회차
+
+1. **판정: 완료.** F4(서버 적용), TASK-07~07e(다중 홈 등록 수정과 공개 반영), TASK-08(0.2.17 릴리스)이 모두 끝났다.
+2. **검증 조건:** 교차 모델 + 사장 관측(13회차).
+3. **직접 확인한 것(2026-12-04):**
+   - `git ls-remote github`: `refs/heads/main` = `refs/tags/v0.2.17` = `05ac10a132ea69e0b3240cdb361ca90c890e3c0d`. 사장이 직접 빨리 감기로 푸시했다.
+   - `gh release view v0.2.17`: draft 아님, 대상 `05ac10a`, 자산 `hejo-0.2.17-arm64.zip`(7,322,687 bytes = prepared size)·`appcast.xml`, Latest. 사장이 `hejo-ship publish`로 게시했다.
+   - 서버 설치본은 `62b0ec1`(F4b 완료)이다.
+   - 백업 `hermes-follow-453057ef`·`hermes-follow-62b0ec11`을 내용 확인 뒤 삭제했다. 내용은 링크·hejo 키·영수증 사본뿐이었다(AGENTS: 작업 판정 뒤 삭제).
+   - 이전 릴리스 폴더 `/Users/Shared/hejo-releases/4763b7238b6e-click-proof`는 남아 있다.
+4. **남은 것(범위 밖 후속, tasks.md):**
+   - F7: 프로젝트 이어 보내기. 운영 Hermes 업데이트 보류 사유다.
+   - F1: team-kit 사용량 "없음"
+   - F2: 운영판 수정 처분
+   - F3: 운영 Hermes 업데이트(F7·F1 뒤)
+   - F5: 옛 모듈 주소 대체 철거
+   - 기본 직원 1:1 관측은 비차단으로 남긴다(13회차).
