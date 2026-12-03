@@ -20,6 +20,8 @@ async def test_chat_entry(gate, tmp_path):
     evidence.mkdir(parents=True, exist_ok=True)
     threads = [fixture_id(5000 + i) for i in range(130)]
     beta = [fixture_id(6000 + i) for i in range(3)] + [threads[9]]
+    thread_view = os.environ.get("THREAD_VIEW_CASE")
+    near_reply = None
     roots = []
     end_replies = []
     end_thread = threads[125]
@@ -34,6 +36,12 @@ async def test_chat_entry(gate, tmp_path):
                 reply = await gate.send(room, "\n".join(f"Reply fixture line {i}" for i in range(48)),
                                         metadata={"thread_id": key})
                 assert reply.success
+            if thread_view == "background" and room == "alpha" and key == threads[-1]:
+                for text in ("Before", "Fixture reading marker", "After"):
+                    sent = await gate.send(room, text, metadata={"thread_id": key})
+                    assert sent.success
+                    if text == "Fixture reading marker":
+                        near_reply = sent.message_id
             if room == "alpha" and key == end_thread:
                 for number in range(64):
                     text = (f"End fixture {number}" if number < 63 else
@@ -58,6 +66,8 @@ async def test_chat_entry(gate, tmp_path):
             entry["cursorID"] = hashlib.sha256(cursor.encode()).hexdigest()[:16]
         queries.append(entry)
         try:
+            if hold == "hold-all":
+                await asyncio.wait_for(held.wait(), timeout=12)
             if document["kind"] == "threads" and document["scope"] == "alpha":
                 if hold == "hold-alpha" or hold == "hold-anchor" and document.get("anchor"):
                     entry["held"] = True
@@ -78,11 +88,63 @@ async def test_chat_entry(gate, tmp_path):
 
     gate.server.history_query = query
 
+    send_barrier = asyncio.Event()
+    destination = {}
+    attempts = []
+    receive = gate.receive
+
+    async def delayed_send(frame, conn, **kwargs):
+        if thread_view and frame["type"] == "send":
+            attempts.append(frame["client_msg_id"])
+            destination.update(room=frame.get("room") or frame["employee"], thread=frame["thread"])
+            await asyncio.wait_for(send_barrier.wait(), timeout=20)
+            if thread_view == "failure" and not destination.get("rejected"):
+                destination["rejected"] = True
+                await gate.server.error("too_large", frame["id"], conn)
+                return
+        return await receive(frame, conn, **kwargs)
+
+    gate.receive = delayed_send
     pairing = gate.auth.pair_code()
 
     async def control(request):
         nonlocal hold
         action = request.match_info["action"]
+        if action == "answer":
+            response = await gate.send(destination["room"], "Fixture answer", metadata={
+                "thread_id": destination["thread"], "expect_edits": True})
+            destination["answer"] = response.message_id
+            return web.json_response(response.message_id)
+        if action == "grow":
+            response = await gate.edit_message(destination["room"], destination["answer"],
+                                               "Fixture answer\n" * 12, finalize=False)
+            assert response.success
+            return web.json_response({})
+        if action == "background":
+            room, thread = destination["room"], destination["thread"]
+            response = await gate.send(room, "Fixture stream", metadata={"thread_id": thread})
+            for index in range(3):
+                await gate.edit_message(room, response.message_id, ("Line\n" * (index + 1)) + "Tail", finalize=False)
+                await asyncio.sleep(0.05)
+            attachment = tmp_path / "fixture-background.txt"
+            attachment.write_text("Attachment", encoding="utf-8")
+            attached = await gate.send_document(room, str(attachment), metadata={"thread_id": thread})
+            assert attached.success
+            await gate._record({"type": "message", "role": "owner", "employee": room,
+                                "thread": fixture_id(7004), "msg_id": fixture_id(7005),
+                                "client_msg_id": fixture_id(7006), "text": "Fixture other device",
+                                "files": [], "buttons": [], "reply_state": None, "ts": "2026-01-01T00:00:00Z"})
+            created = await gate.send(room, "Fixture background root", metadata={"thread_id": fixture_id(7001)})
+            assert created.success
+            await gate._record({"v": 1, "type": "message", "role": "employee", "employee": room,
+                                "thread": fixture_id(7002), "msg_id": fixture_id(7003),
+                                "branch_from": {"thread": thread}, "text": "Fixture remote branch",
+                                "files": [], "buttons": [], "reply_state": None,
+                                "ts": "2026-01-01T00:00:00Z"})
+            return web.json_response([fixture_id(7001), response.message_id, attached.message_id])
+        if action == "confirm":
+            send_barrier.set()
+            return web.json_response({})
         if action == "held":
             return web.json_response(any(row.get("held") and "ended" not in row for row in queries))
         queries.append({"control": action, "at": time.monotonic()})
@@ -118,7 +180,7 @@ async def test_chat_entry(gate, tmp_path):
     await site.start()
     fixture = tmp_path / "chat-entry.json"
     fixture.write_text(json.dumps(dict(threads=threads, beta=beta, reply=reply.message_id, roots=roots,
-                                       endReplies=end_replies,
+                                       endReplies=end_replies, nearReply=near_reply,
                                        port=site._server.sockets[0].getsockname()[1],
                                        evidence=str(evidence))), encoding="utf-8")
     trace = evidence / "layout.jsonl"
@@ -134,6 +196,14 @@ async def test_chat_entry(gate, tmp_path):
         (evidence / "app.stderr.log").write_bytes(stderr)
         assert process.returncode == 0, stderr.decode()[-4000:]
         print(stdout.decode(), end="")
+        if thread_view:
+            assert b"THREAD VIEW PASS" in stdout
+            assert len(attempts) == (2 if thread_view == "failure" else 0 if thread_view == "reject" else 1)
+            confirmed = [row for row in gate.journal.records if row.get("client_msg_id") in attempts]
+            assert len(confirmed) == (0 if thread_view == "reject" else 1)
+            if confirmed:
+                assert confirmed[0]["thread"] == destination["thread"]
+            return
         assert trace.stat().st_size > 0
         held_for_warm = next(row for row in queries if row.get("held"))
         assert sum(row.get("held", False) and row.get("thread") == end_thread for row in queries) == 4

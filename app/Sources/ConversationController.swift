@@ -475,6 +475,7 @@ struct ConversationFailedSend: Identifiable {
     }
     var onConnectionsFrame: (([String:Any])->Void)?
     var onConnectionOpinion: ((String, String, ConversationKey) -> Bool)?
+    var onLocalPost: ((ConversationKey,String) -> Void)?
     var onRevealThread: ((ConversationKey, Bool) -> Void)?
     @discardableResult private func revealThread(_ key: ConversationKey, direct: Bool = false) -> Bool {
         guard !paused || !client.store.historyMode, let onRevealThread else { return false }
@@ -491,7 +492,7 @@ struct ConversationFailedSend: Identifiable {
         return stoppedTargets[key] ?? model.history.summaries[key]?.activity.lastSpeaker ?? key.employee
     }
     private(set) var interruptions: [ConversationKey:Date] = [:]
-    private(set) var branching: [ConversationKey:Date] = [:]
+    private(set) var branching: [ConversationKey:(at:Date, id:String, epoch:Int)] = [:]
     private(set) var deleting = Set<ConversationKey>()
     private(set) var confirmingDelete: [ConversationKey:Date] = [:]
     private var checklistSelections:[String:(ReplyChecklist,Set<String>)]=[:]
@@ -553,10 +554,11 @@ struct ConversationFailedSend: Identifiable {
     }
     func branch(_ key:ConversationKey) async {
         guard model.groups[key.employee]?.isEmptyArchive != true else { return }
-        if let at=branching[key],clock().timeIntervalSince(at)<6 {return}
+        if let request=branching[key],clock().timeIntervalSince(request.at)<6 {return}
         guard canSend else {transferFailed(GateFailure.notConnected);return}
-        branching[key]=clock();notifyChange()
-        do { try await client.send(["v":1,"type":"thread_branch","id":UUID().uuidString.lowercased(),"room":key.employee,"thread":key.thread,"client_msg_id":UUID().uuidString.lowercased()]) }
+        let id = UUID().uuidString.lowercased()
+        branching[key]=(clock(),id,client.connectionEpoch);notifyChange()
+        do { try await client.send(["v":1,"type":"thread_branch","id":id,"room":key.employee,"thread":key.thread,"client_msg_id":id]) }
         catch { branching[key]=nil;transferFailed(error) }
     }
     func deleteThread(_ key:ConversationKey) async {
@@ -714,7 +716,7 @@ struct ConversationFailedSend: Identifiable {
         model.expireTyping()
         let now=clock();confirmingDelete=confirmingDelete.filter{now.timeIntervalSince($0.value)<4}
         interruptions=interruptions.filter{key,at in working(key) && !employeeReplied(key,after:at)}
-        branching=branching.filter{now.timeIntervalSince($0.value)<6}
+        branching=branching.filter{now.timeIntervalSince($0.value.at)<6}
         if historyChangePending || old != (confirmingDelete.count,interruptions.count,branching.count) {notifyChange()}
     }
     func receive(_ frame: [String: Any], modelApplied: Bool = false) {
@@ -779,7 +781,11 @@ struct ConversationFailedSend: Identifiable {
         }
         if let employee=(frame["room"] ?? frame["employee"]) as? String,let thread=frame["thread"] as? String {
             let key=ConversationKey(employee:employee,thread:thread)
-            if (frame["branch_from"] as? [String:Any])?["thread"] is String,client.replayComplete {
+            if let parent = (frame["branch_from"] as? [String:Any])?["thread"] as? String,
+               client.replayComplete, let request = branching[ConversationKey(employee:employee,thread:parent)],
+               request.epoch == client.connectionEpoch,
+               !client.store.historyMode || request.id == frame["client_msg_id"] as? String {
+                branching[ConversationKey(employee:employee,thread:parent)] = nil
                 model.select(key);revealThread(key)
             }
             if frame["role"] as? String == "owner",frame["text"] as? String != "/stop" { stoppedTargets.removeValue(forKey:key) }
@@ -980,9 +986,13 @@ struct ConversationFailedSend: Identifiable {
 #endif
         let id = UUID().uuidString.lowercased()
         let address = client.store.settings.address, epoch = client.connectionEpoch
-        if newPost {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
+        if newPost && !client.store.historyMode {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
         let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:model.selectionIdentity,newPost:newPost,at:clock(),revision:composeRevision,place:place ?? key)
-        pending[id]=attempt;notice="";notifyChange()
+        performUpdates {
+            pending[id] = attempt
+            if newPost && client.store.historyMode && !bubble { onLocalPost?(key,id) }
+            notice = ""
+        }
         if !draft.attachments.isEmpty {activeUploads[key]=id;uploads[key]=IslandUpload(completed:0,total:draft.attachments.count) }
         defer {if activeUploads[key]==id,address==replicaAddress {uploads[key]=nil;activeUploads[key]=nil}}
         var sendStarted = false

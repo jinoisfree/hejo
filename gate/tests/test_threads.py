@@ -127,6 +127,7 @@ async def test_at75_branch_snapshot_idempotence_and_first_owner_only(gate, clien
     await ws.send_json(branch)
     created = await client.read(ws)
     assert created["text"] == "‘원래 제목’에서 이어지는 스레드" and created["branch_from"] == {"thread": thread}
+    assert created["client_msg_id"] == branch["client_msg_id"]
     new = created["thread"]; assert new != thread
     await ws.send_json(branch); assert (await client.read(ws)) == created
     await gate.send("alpha", "snapshot excludes later", metadata={"thread_id": thread}); await client.read(ws)
