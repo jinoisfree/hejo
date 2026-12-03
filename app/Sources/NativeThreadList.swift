@@ -437,14 +437,17 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         replyPlacement = (anchor, true)
         return anchor
     }
-    private func readerAnchor(preferredMessage: String?) -> ReaderAnchor? {
+    private func readerAnchor(allowAtEnd:Bool, preferredMessage: String?) -> ReaderAnchor? {
         let visible = contentView.bounds
         if let preferredMessage, let layout = layouts.first(where:{$0.anchors[preferredMessage] != nil}),
            let rect = frame(for:layout.content.id,message:preferredMessage), rect.intersects(visible) {
             return .init(card:layout.content.id,message:preferredMessage,offset:rect.minY-visible.minY,
                          input:userScrolls,revision:scrollRevision)
         }
-        for layout in layouts.filter({ $0.content.expanded }) + layouts.filter({ !$0.content.expanded }) {
+        let expanded = layouts.filter { $0.content.expanded }
+        let readingOpenCard = expanded.contains { frame(for:$0.content.id)?.intersects(visible) == true }
+        guard readingOpenCard || allowAtEnd || table.bounds.maxY-visible.maxY > 2 else { return nil }
+        for layout in expanded + layouts.filter({ !$0.content.expanded }) {
             guard let card = frame(for:layout.content.id), card.intersects(visible) else { continue }
             let message = layout.anchors.sorted { $0.value.minY < $1.value.minY }.first {
                 $0.value.offsetBy(dx:card.minX,dy:card.minY).intersects(visible)
@@ -516,7 +519,8 @@ final class NativeThreadList: NSScrollView, NSTableViewDataSource, NSTableViewDe
         }
         let outgoingReply = historyMode ? outgoingReplyAnchor(in:contents):nil
         let anchor = historyMode && outgoingReply == nil
-            ? readerAnchor(preferredMessage:prependAnchor) : nil
+            ? readerAnchor(allowAtEnd:autoloadAppended || contents.first?.id != self.contents.first?.id,
+                           preferredMessage:prependAnchor) : nil
         keepGeneration += 1
         let oldHeights = rowHeights
         let oldIDs = self.contents.map(\.id)
