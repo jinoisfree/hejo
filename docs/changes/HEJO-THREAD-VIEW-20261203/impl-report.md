@@ -65,3 +65,37 @@
 | `python3 scripts/scan_private.py` | 0 | 통합 코드와 갱신된 보고서를 임시 홈·가짜 명부로 검사했다. `scan.log`, `scan.exit` |
 
 남은 실패는 전체 시험의 Discord AT-HD-46이다. 스레드 보기 TV-01~04는 모두 통과했다. AppKit 회귀는 앞선 중단 지점도 재실행으로 통과했다. 통합 제품 이후의 커밋은 이 재검증 보고서만 갱신한다.
+
+## 방 버튼 변경을 포함한 공개 main 재통합
+
+검토 대상 제품 커밋은 `d93085aeade9022c788eb5c36bbede37e0c6e991`이다. 첫 부모는 기존 후보 `20f7316adc3a45dbbfb1f28e92fb870531904ee5`, 둘째 부모는 조회·fetch한 공개 main `8d1c09e734568d3592b8bece3dd8135cbd5e55d7`이다. 수동 충돌 해결은 없었다. 양쪽이 수정한 `gate/adapter.py`에서 스레드 보기는 로컬 분기 요청 ID를 실시간 응답에 싣고, 공개 main은 방 버튼 소유권 판정의 주석을 정정했다. `gate/journal.py`는 공개 main 그대로다. 메시지 상태를 합칠 때 기존 수신자·되돌리기 정보를 보존하고 새 버튼 정보로 같은 키를 교체한다.
+
+이번 로그는 아래의 모든 경로에 대해 작업본 기준 `.build/thread-view/main-8d1c09e/`에 있다. 각 명령의 종료 코드는 로그 옆 같은 이름의 `.exit`에 보관했다. 별도 임시 홈과 가짜 명부를 사용했다. 통합 전후 `app/`의 소스가 일치하여 직전 통합본에서 컴파일한 AppKit 시험 하네스로 실창을 열고, 게이트는 새 통합본에서 실행했다.
+
+| 명령 | 종료 | 관측과 상대 로그 |
+|---|---:|---|
+| `bash app/scripts/build.sh` | 0 | 통합본에서 다시 빌드하고 앱 서명을 확인했다. `build.log` |
+| `THREAD_VIEW_CASE=<경우> python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 일반 창 11경우, 작은 창 4경우 모두 통과. 작은 창에는 `THREAD_VIEW_SMALL=1`을 사용했다. 각 경우의 `<경우>.log`, `<경우>/frames.jsonl`, `<경우>/layout.jsonl` |
+| `python -m pytest -q gate/tests/test_click_proof.py gate/tests/test_room_request_guards.py tests/acceptance/test_dm_sent_buttons.py` | 0 | 방 버튼 전달 뒤 소유자 확인, 편집·만료된 요청, DM 버튼을 포함해 27건과 하위 검사 5건 통과. `room-buttons.log` |
+| `python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 기존 방 진입·위치 복구와 재시작 통과. `chat-entry.log` |
+| `bash scripts/test.sh` | 1 | gate·수락 검사 1,271건, 하위 검사 67건 통과. AT-HD-46 한 건이 실패해 뒤 단계는 별도로 실행했다. `full.log` |
+| `python -m gate.tests.gateway_delivery` | 0 | 격리한 게이트웨이의 실제 전달과 종료 확인. `delivery.log` |
+| `python -m pytest -q app/Tests/HistoryAutoloadFixture.py -k jump` | 1 | 35건 통과. 기록이 준비되기 전 클릭의 스크롤 궤적과 대조군 간 최대 차이가 89pt였다. `jump.log` |
+| `python -m pytest -s -q app/Tests/HistoryAutoloadFixture.py::test_history_autoload[jump-input-cold-click]` | 0 | 동일 커밋·같은 하네스에서 실패 사례만 다시 실행했다. 대조군과의 최대 차이는 0pt였다. 첫 실행에서 차이가 생긴 원인은 미확정이다. `jump-cold-click.log` |
+| `bash app/scripts/test.sh` | 0 | 앱·시험 바이너리 재빌드, 방 작성·실패 복구, 사용자 휠·클릭·키 입력, 기록과 연결 해제까지 스크립트 끝까지 통과. AT-WJ-05의 3가지 입력 모두 30pt 이동 후 추가 편차 0pt. `app.log` |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0 | 전체 스크립트의 마지막 버튼 검사 통과. `buttons.log` |
+| `python3 scripts/scan_private.py` | 0 | 임시 홈과 가짜 명부로 통합본의 추적 파일과 갱신한 보고서를 검사했다. `scan.log` |
+
+**실창 측정.** 일반 방의 첫 대기 카드 높이는 134pt였고 600pt 표시 영역에 위·아래 테두리가 함께 들어왔다. 배경 갱신 전 목록 끝까지 80pt 및 1,336pt 남은 두 위치에서 각각 60프레임 동안 기준 답글의 최대 y 편차는 0pt였다. 작은 창에서 높이 168pt인 경계 카드와 표시 영역의 상하단이 정확히 일치했다. 긴 글(1,222pt)은 표시 영역(298pt) 상단에서 시작해 수동 이동 후 하단이 일치했다. 첨부 카드는 172pt에서 309pt로 자랐고 마지막 첨부까지 도달했다. 경우별 원본에서 추출한 값은 `measurement.log`에 있다.
+
+**AT-HD-46 대조.** 공개 기준과 통합본을 각 커밋의 `git archive`로 꺼내 동일 Python·의존성, 가짜 Discord 전송, 동일 pytest 입력으로 실행했다. 기준과 통합본에서 `gate/discord.py`, 수락 시험 및 공통 클라이언트 코드는 같다.
+
+| 명령·입력 | 공개 기준 | 통합본 | 상대 로그 |
+|---|---|---|---|
+| `python -m pytest -vv tests/acceptance/test_discord.py::test_at_hd_46_follow_once_per_post_and_retry_after_failure` | 3회 모두 종료 0 | 3회 모두 종료 0 | `discord-public-{1,2,3}.log`, `discord-merged-{1,2,3}.log` |
+| `python -m pytest -vv tests/acceptance/test_discord.py` | 종료 1, 47건 통과 및 AT-HD-46 실패 | 종료 0, 48건 통과 | `discord-file-public.log`, `discord-file-merged.log` |
+| `python -m pytest -s -q -p status_trace`로 위 두 입력을 각각 관측 | 단독 종료 0, 파일 종료 1 | 단독 종료 0, 파일 종료 1 | `trace-{public,merged}-{single,file}.log`, 증거 폴더의 `status_trace.py` |
+
+관측기는 시험 클라이언트가 받은 프레임 종류와 브리지가 상태를 발행한 호출 위치를 기록하고 원래 함수를 호출했다. 양쪽 파일 단위 실패에서 재시작한 연결 감시기가 보낸 정상 `discord_status` 한 건을 시험의 재시작 대기 루프가 읽었다. 이 루프는 해당 프레임을 집계 목록에 추가하지 않고 끝난다. 마지막 단언은 그 목록에 상태 프레임 한 건을 더 기대했다. 양쪽 단독 통과에서는 재시작 전 감시기의 상태 통지가 늦게 도착해 대기 루프가 먼저 소비했고, 재시작 후 감시기의 통지가 마지막 집계에 남았다. 실행 순서·시점에 따라 통과 여부가 바뀐다. 실패 시에도 메시지 6건·입력 중 알림 2건, 게시물별 팔로우와 첨부 전송, 실패 후 재시도, 재시작 상태 수신은 확인됐다. 재현된 차이는 수락 시험의 추가 상태 프레임 개수에 한정된다.
+
+**최종 검토 인계.** 스레드 보기 수락 조건은 실창에서 확인했다(증거 수준 3). 새 통합의 제품 변경은 공개 main에서 들어왔으며 보고서 후속 커밋은 이 문서만 담는다. 검토자는 두 부모의 분기 응답·기록장 변경과 실창 표본, AT-HD-46 대조 및 AT-JO-04의 두 실행을 함께 확인한다.
