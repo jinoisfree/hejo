@@ -5,4 +5,4 @@
 | TV-T2 | View, NativeThreadList와 필요 시 카드 레이아웃. T1의 목적지·읽기 앵커로 배경 갱신과 카드 전체 표시 처리 | TV-02, TV-03 |
 | TV-T3 | 격리된 AppKit 창에서 수락 시나리오, 기존 회귀, 빌드와 개인값 검사 | [수락 기준](../../../tests/acceptance/HEJO-THREAD-VIEW.md)의 프레임 관측·명령·종료 코드·커밋과 로그를 impl-report.md에 연결 |
 
-검토 후 현재 명세에는 적용된 동작을 반영한다. 작업 문서와 해당 제품 변경만 대상으로 삼는다.
+TV-T1~T3의 검토와 [현재 명세](../../spec/current/hejo-room-workspace.md) 반영을 마쳤다. 수락 결과와 기존 회귀의 실패 처분은 [검증 판정서](verdict.md)에 있다.
