@@ -24,3 +24,26 @@
 | 실행 원본과 기준 파일 7개 `cmp` | 0 | `.build/diag-room/executed-source.log` |
 
 증거 위치는 지정된 운영 작업본의 `.build/diag-room/`다. 등록 조건의 재현은 수준 2다. AC-05에 따라 설정에서 원인을 확인한 시점에 구현을 멈췄다. AC-01·02 문구 구현, 최종 수락 시험 작성, 후보 비교와 `airport-check`는 미실행이다. 운영 작업본에는 추적 파일 변경이나 후보 커밋이 없다. 계획 담당이 진단 묶음 설정을 변경할지 결정받고, 문구 보완을 이어갈 범위를 지정해야 한다.
+
+### TASK-01 · 2판 안내 문구와 가짜 공항 검증
+
+**구현과 자체 시험 완료(증거 수준 2).** 기준 `9ba92feeff62ea2e906f3cef998c160545a66835`에서 시작해 운영 작업본 `hermes-hejo-jino-diag-room-20261203`의 `da8381aa2c8e63e360538b9146d22275edb0baea`에 두 파일만 커밋했다.
+
+- `diagnosis_requests.py`는 직원 홈의 `delivery.platform`이 hejo일 때 `request_channels(profile, 'hejo')`가 정한 한 곳을 안내한다. 제목은 기존 로컬 읽기 경로에서 얻을 수 없어 명부의 `team.name_of`를 써서 ‘직원 표시 이름의 기본 방’으로 표시한다. 목적지가 직원으로 직접 지정돼 있으면 그 직원의 표시 이름을 쓴다. 방 식별자를 안내에 넣지 않는다. 설명문에는 다른 방에서 진단 요청을 제안하지 말라는 안내를 넣었다. 방 밖이나 사장 원본 확인이 안 될 때는 동일한 표시 이름을 넣은 한국어 `ValueError`를 반환한다.
+- `contracts.log`에서 Slack 설명문 원문과 직원별 변환 함수가 기준과 일치함을 확인했다. `request_channels`, `handle`, `night_batch`와 `authorize_request`의 거부 조건, 등록 원본 `team-kit/__init__.py`도 대조했다.
+- 새 `test_diagnosis_hejo_room.py`는 AT-DR-01~05를 실행한다. AT-DR-05는 가짜 설정으로 두 플러그인의 실제 등록 함수를 실행했다. 고객 담당의 `team-kit` 묶음에 `diagnosis`를 더했을 때 `team_diagnosis_request`만 추가됐다. `diagnosis_*_read`는 0개였고 고객 담당의 다른 도구와 업무 담당의 등록 목록은 설정 전후 일치했다.
+
+증거는 운영 작업본 `.build/diag-room/`에 있다. 게이트웨이 파이썬으로 진단 관련 시험 파일 33개를 기준과 후보에서 비교했다.
+
+| 실행 | 종료 | 결과 | 로그 |
+|---|---:|---|---|
+| AT-DR-05 · 기준 등록 코드 | 0 | 설정 대조 1개 통과 | `at-dr-05-baseline.log` |
+| AT-DR-01~05 · 후보 | 0 | 9개 통과 | `acceptance.log`, `candidate-team-kit.log` |
+| `team-kit` · 기준과 새 수락 시험 | 1 | 962개 통과, 새 설명문·거부 문구 4개 기대 실패 | `baseline-team-kit.log` |
+| `team-kit` · 후보 | 0 | 966개 통과 | `candidate-team-kit.log` |
+| `team-delegation` · 기준 / 후보 | 1 / 1 | 각각 458개 통과. 설치 경로 전제 시험 1개 공통 실패 | `baseline-team-delegation.log`, `candidate-team-delegation.log` |
+| `team-delegation` · 설치 경로 전제 보완 | 0 | 459개 통과. 해당 시험 실행 중에만 진단 루트를 작업본 설치 구조로 지정 | `delegation-installed-layout.log` |
+| 기준 대비 실패 노드 비교 | 0 | 후보 신규 실패 0개 | `suite-comparison.log` |
+| `./airport-check --snapshot` / 커밋 훅 | 0 / 0 | 경계·문서·목록 검사 통과 | `airport-check.log`, `commit.log` |
+
+기존 시험 파일의 기대값은 모두 유지했다. 실제 설정과 실행 원본 배치, 재시작, 실제 도구 목록 확인은 TASK-02에 남아 있다.
