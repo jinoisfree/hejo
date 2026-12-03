@@ -162,6 +162,7 @@ import UniformTypeIdentifiers
     private let replyButton=ComposerButton(title:"답글",point:ComposerModeTrack.point), newButton=ComposerButton(title:"새 글",point:ComposerModeTrack.point), attachButton=ComposerButton(title:"첨부",symbol:"plus",point:20,circle:true)
     private let sendButton=ComposerButton(title:"보내기",symbol:"arrow.up",point:21,circle:true), modeBackground=ComposerModeTrack(), inputBackground=NSView()
     private let draftHint=PassiveLabel(labelWithString:"")
+    private let recipientLabel=PassiveLabel(labelWithString:"")
     private let formatting=DraftFormatController(), drop=AttachmentDropView(frame:.zero)
     private let clipboard: ClipboardAttachments
     private var rooms:[Room]=[], threads:[ConversationThread]=[]
@@ -274,7 +275,7 @@ import UniformTypeIdentifiers
         employeeScroll.onBlankDoubleClick={ [weak self] in self?.cycleSidebarWidth() }
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
-        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,noticeIcon] { addSubview(view) }
+        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,recipientLabel,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,noticeIcon] { addSubview(view) }
         let historyFailureLabel=NSTextField(labelWithString:"대화를 불러오지 못했어요")
         historyFailureLabel.font = .systemFont(ofSize:11)
         historyFailureLabel.textColor = .secondaryLabelColor
@@ -326,6 +327,10 @@ import UniformTypeIdentifiers
         editor.editor.delegate=self; editor.editor.formattingController=formatting; formatting.editor=editor.editor
         editor.editor.onSubmit={ [weak self] in self?.send() }; editor.editor.onPaste={ [weak self] in self?.paste(.general) ?? false }
         editor.onHeight={ [weak self] height in guard let self,abs(self.editorHeight-height)>0.5 else { return }; self.editorHeight=height; self.needsLayout=true }
+        recipientLabel.identifier = NSUserInterfaceItemIdentifier("composer-recipient")
+        recipientLabel.font = .systemFont(ofSize:14, weight:.medium)
+        recipientLabel.textColor = .controlAccentColor
+        recipientLabel.lineBreakMode = .byTruncatingTail
         draftHint.font = .systemFont(ofSize:14); draftHint.textColor = .secondaryLabelColor
         drop.canAttach={ [weak self] in self?.controller.model.selected != nil }
         drop.onPaste={ [weak self] board in self?.paste(board) ?? false }; drop.onTarget={ [weak self] _ in self?.drop.needsDisplay=true }
@@ -1069,7 +1074,12 @@ import UniformTypeIdentifiers
                 sidebarRows.append(.init(kind:.hitHeading,id:"hits-heading",name:state.busy ? "검색 중…":state.failed ? "검색 실패 · 눌러서 다시 시도":state.hits.isEmpty ? "찾는 글이 없어요":"글 \(state.hits.count)건"))
                 sidebarRows += state.hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
-            composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
+            if model.isHome, let channel = model.homeChannel {
+                let active = Set(model.employees.map(\.id))
+                composerMembers = channel.members.filter(active.contains)
+            } else {
+                composerMembers = model.isHome ? model.home.members.map(\.id) : selected.flatMap { model.room(for:$0.employee)?.members } ?? []
+            }
             if !model.isHome && composerMembers.count<2 {composerMembers=[]}
             composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
             composerFaces.homeStyle=model.isHome
@@ -1185,7 +1195,11 @@ import UniformTypeIdentifiers
         let line=top+38+failureHeight+attachmentsHeight
         attachButton.frame=CGRect(x:x+10,y:line+inputHeight-38,width:38,height:38)
         inputBackground.frame=CGRect(x:x+56,y:line,width:max(1,right-118),height:inputHeight); inputBackground.layer?.cornerRadius=inputHeight/2
-        editor.frame=CGRect(x:x+70,y:line+11,width:max(1,right-146),height:max(17,inputHeight-22))
+        let inputWidth = max(1, right-146)
+        let markerWidth = recipientLabel.isHidden ? 0 : min(recipientLabel.intrinsicContentSize.width, inputWidth * 0.45)
+        recipientLabel.frame = CGRect(x:x+70, y:line+11, width:markerWidth, height:20)
+        let offset = markerWidth > 0 ? markerWidth + 5 : 0
+        editor.frame=CGRect(x:x+70+offset,y:line+11,width:max(1,inputWidth-offset),height:max(17,inputHeight-22))
         draftHint.frame=CGRect(x:x+70,y:line+11,width:max(1,right-146),height:20)
         sendButton.frame=CGRect(x:w-52,y:line+inputHeight-42,width:42,height:42)
         history.isHidden=searchOpen;searchResults.isHidden = !searchOpen
@@ -1422,7 +1436,20 @@ import UniformTypeIdentifiers
         branchHint.isHidden=branch==nil || branch?.key != sendTarget
         if let branch,!branchHint.isHidden {branchHint.configure("↳ "+branch.title+" 갈래에 쓰기  ✕",shape:.text) { [weak self] in self?.controller.clearBranch() }}
         draftHint.stringValue=composerPrompt
-        draftHint.isHidden = !editor.editor.string.isEmpty
+        var marker = ""
+        if model.isHome, !replyMode, let picked = draft.picks.first,
+           let person = model.homeRecipients.members.first(where: { $0.id == picked }) {
+            let called = model.home.mentioned(draft.text)
+            if model.homeChannel == nil ? !called.contains(picked) : called.isEmpty {
+                marker = "@" + person.name
+            }
+        }
+        if recipientLabel.stringValue != marker {
+            recipientLabel.stringValue = marker
+            needsLayout = true
+        }
+        recipientLabel.isHidden = marker.isEmpty
+        draftHint.isHidden = !editor.editor.string.isEmpty || !marker.isEmpty
         editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
         let writable = model.selected.map { model.groups[$0.employee]?.isEmptyArchive != true } ?? false
         sendButton.isEnabled=writable && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)

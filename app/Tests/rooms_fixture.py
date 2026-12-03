@@ -124,7 +124,7 @@ async def main():
                 assert len([r for r in gate.journal.records if r['type'] == 'message']) == 6
                 print('ROOM_MEMBERSHIP_GATE_APP_PASS')
                 return
-            expected=[('beta','ordinary'),('alpha','@first single'),('alpha','@first @second both'),('beta','@first @second both'),('beta','@outside ignored'),('alpha','@직원 A face'),('beta','@직원 B explicit'),('beta','default'),('alpha','@직원 A alias'),('beta','@직원 C outside'),('alpha','@직원 A @직원 B both'),('beta','@직원 A @직원 B both'),('alpha','@직원 A')]
+            expected=[('beta','ordinary'),('alpha','@first single'),('alpha','@first @second both'),('beta','@first @second both'),('beta','@outside ignored'),('alpha','@직원 A face'),('beta','@직원 B explicit'),('beta','default'),('alpha','@직원 A alias'),('beta','@직원 C outside'),('alpha','@직원 A @직원 B both'),('beta','@직원 A @직원 B both')]
             expected.append(('beta','보존할 방'))
             assert seen==expected,(seen,expected)
             assert room_saves[:7] == [

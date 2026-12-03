@@ -176,7 +176,9 @@ import AppKit
     try await post("@first alias",answers:1,home:true)
     try await post("@outside outside",answers:1,home:true,picked:"alpha")
     try await post("@직원 A @직원 B both",answers:2,home:true)
-    try await post("",answers:1,home:true,picked:"alpha")
+    view.chooseHome();view.createThread();controller.pickHome("alpha")
+    controller.setText("");await controller.sendCurrent(homeNew:true)
+    try check(controller.draft.picks == ["alpha"] && model.messages.count == expected, "empty channel post keeps target and creates no message")
     let original=try homeRequire(model.groups[room],"room before archive");model.pin(room,slot:1)
     await controller.roomCommand("room_archive",room:original,archived:true);try await waitFor{model.groups[room]?.archived==true}
     try check(!model.pinned.contains(room) && model.messages.count==expected,"AT70 network archive preserves")

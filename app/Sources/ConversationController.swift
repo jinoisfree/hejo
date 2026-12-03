@@ -400,7 +400,7 @@ struct ConversationFailedSend: Identifiable {
     }
     func folded() {if let key=composeKey ?? model.selected {drafts[key]?.picks=[]};notifyChange()}
     private var reconnectPending = Set<String>()
-    private struct PendingSend {var key:ConversationKey;var draft:ConversationDraft;var bubble=false;var workspace:String;var shown:String;var newPost:Bool;var at:Date;var revision:Int;var place:ConversationKey}
+    private struct PendingSend {var key:ConversationKey;var draft:ConversationDraft;var bubble=false;var workspace:String;var shown:String;var newPost:Bool;var at:Date;var revision:Int;var place:ConversationKey;var originalText:String?}
     func timeline(_ key:ConversationKey)->[ConversationMessage] {
         let echoes=pending.sorted{$0.value.at<$1.value.at}.filter{$0.value.key==key && $0.value.workspace==replicaAddress}.map{id,item in
             var message=ConversationMessage(id:"pending:"+id,key:key,role:"owner",text:item.draft.text,files:item.draft.attachments.map{MessageFile(fileID:$0.absoluteString,name:$0.lastPathComponent,mime:"application/octet-stream",size:0)},buttons:[],replyState:nil,seq:Int.max,latestSeq:Int.max,timestamp:ISO8601DateFormatter().string(from:item.at),clientMessageID:id)
@@ -427,7 +427,11 @@ struct ConversationFailedSend: Identifiable {
             let current=drafts[entry.key]?.text ?? ""
             drafts[entry.key,default:ConversationDraft()].text=[entry.draft.text,current].filter{!$0.isEmpty}.joined(separator:"\n")
             bubbleProblems[entry.key]=reason
-        } else {saveFailure(entry.key,draft:entry.draft,reason:reason,workspace:entry.workspace,shown:entry.shown,newPost:entry.newPost,place:entry.place)}
+        } else {
+            var draft = entry.draft
+            if let original = entry.originalText { draft.text = original }
+            saveFailure(entry.key,draft:draft,reason:reason,workspace:entry.workspace,shown:entry.shown,newPost:entry.newPost,place:entry.place)
+        }
     }
     /// Text-only use of the same send/pending/confirmation path. Main-composer attachments stay in their draft.
     @discardableResult func sendBubbleReply(_ key:ConversationKey) async ->Bool {
@@ -929,11 +933,18 @@ struct ConversationFailedSend: Identifiable {
         let home=key.employee==HomeRoom.id || homeNew
         let channel=home ? model.homeChannel:nil,picked=draft.picks.first
         var outgoing=draft,target=key
-        if channel != nil {outgoing.text=model.home.channelPost(draft.text,picked:picked)}
-        guard !outgoing.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !outgoing.attachments.isEmpty else{return}
+        guard !draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty else{return}
         if home {
             let employee:String
-            if let channel {employee=channel.id}
+            if let channel {
+                if let picked, !model.homeRecipients.members.contains(where: { $0.id == picked }) {
+                    notice="선택한 에이전트가 방에 없어요. 다시 선택해 주세요."
+                    notifyChange()
+                    return
+                }
+                outgoing.text=model.home.channelPost(draft.text,picked:picked)
+                employee=channel.id
+            }
             else {switch model.home.destination(text:outgoing.text,picked:picked) {
                 case .refused(let reason):notice=reason;notifyChange();return
                 case .employee(let id):employee=id
@@ -948,15 +959,15 @@ struct ConversationFailedSend: Identifiable {
         guard canSend else {
             let reason=transferMessage(GateFailure.notConnected)
             transferFailure=IslandFailure(message:reason,firstWords:IslandModel.firstLine(outgoing.text),retryKey:target,isSend:true)
-            saveFailure(target,draft:outgoing,reason:reason,newPost:newPost,place:source);drafts[source]=ConversationDraft();notifyChange();return
+            saveFailure(target,draft:draft,reason:reason,newPost:newPost,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         guard outgoing.text.utf8.count<=65_536 else {
             let reason="너무 큼 · 글은 64 KiB까지 보낼 수 있어요."
             transferFailure=IslandFailure(message:reason,firstWords:IslandModel.firstLine(outgoing.text),isSend:true)
-            saveFailure(target,draft:outgoing,reason:reason,newPost:newPost,place:source);drafts[source]=ConversationDraft();notifyChange();return
+            saveFailure(target,draft:draft,reason:reason,newPost:newPost,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source,newPost:newPost)
+        _=await transmit(target,draft:outgoing,place:source,newPost:newPost,originalText:draft.text)
     }
     /// Existing-thread intent is independent of resident bodies. This bounded query
     /// authenticates the destination without adding its body to the display cache.
@@ -973,7 +984,7 @@ struct ConversationFailedSend: Identifiable {
         guard summary.conversationKey==key,summary.revision>(model.history.deletedThreads[key] ?? 0) else {throw HistoryFailure.changed}
         model.history.summaries[key]=summary
     }
-    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,newPost:Bool=false) async ->Bool {
+    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,newPost:Bool=false,originalText:String?=nil) async ->Bool {
         guard model.groups[key.employee]?.isEmptyArchive != true else { return false }
 #if HEJO_LEGACY_REFERENCE || HEJO_HISTORY_BASELINE || HEJO_THREE_TAP_DIAGNOSTIC
         let newPost = client.store.historyMode ? newPost : model.timeline(key).isEmpty
@@ -981,7 +992,7 @@ struct ConversationFailedSend: Identifiable {
         let id = UUID().uuidString.lowercased()
         let address = client.store.settings.address, epoch = client.connectionEpoch
         if newPost {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
-        let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:model.selectionIdentity,newPost:newPost,at:clock(),revision:composeRevision,place:place ?? key)
+        let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:model.selectionIdentity,newPost:newPost,at:clock(),revision:composeRevision,place:place ?? key,originalText:originalText)
         pending[id]=attempt;notice="";notifyChange()
         if !draft.attachments.isEmpty {activeUploads[key]=id;uploads[key]=IslandUpload(completed:0,total:draft.attachments.count) }
         defer {if activeUploads[key]==id,address==replicaAddress {uploads[key]=nil;activeUploads[key]=nil}}

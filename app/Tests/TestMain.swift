@@ -208,6 +208,8 @@ final class MemoryCredentials: GateCredentialStore {
                     try await connectionsTests(outputDirectory:URL(fileURLWithPath:args[2]))
                 } else if args.contains("--lock-child") {
                     let lock = try InstanceLock(directory: URL(fileURLWithPath: args[2])); withExtendedLifetime(lock) { }
+                } else if args.count > 4 && args[1] == "--composer-faces" {
+                    try await composerFacesNetwork(args)
                 } else if args.count > 4 && args[1] == "--rooms-network" {
                     try await roomsNetwork(args)
                 } else if args.count == 5 && args[1] == "--room-shelf-legacy" {

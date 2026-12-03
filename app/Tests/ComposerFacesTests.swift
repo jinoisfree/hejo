@@ -1,0 +1,128 @@
+import AppKit
+
+@MainActor func composerFacesNetwork(_ args: [String]) async throws {
+    let store = try LocalStore(directory: URL(fileURLWithPath: args[2]))
+    let client = GateClient(store: store, credentials: MemoryCredentials())
+    let controller = try testConversation(client: client)
+    let view = ConversationView(controller: controller)
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 660),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    defer { window.orderOut(nil); client.stop() }
+    try client.pair(address: args[3], code: args[4], device: "fixture")
+    try await waitFor { controller.canSend }
+    let people = controller.model.employees
+    try check(people.count == 6, "six fixture employees")
+    let ids = people.map(\.id)
+    await controller.roomCommand("room_save", title: "시험 방", members: ids, lead: "beta")
+    try await waitFor { controller.model.groups.count == 1 }
+    let room = controller.model.groups.values.first!.id
+    let faces = try homeRequire(homeDescendants(view, ComposerFaces.self).first, "composer face row")
+    func click(_ name: String) async throws {
+        view.layoutSubtreeIfNeeded()
+        let button = try homeRequire(faces.buttons.first { $0.name == name }, "visible button " + name)
+        let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+        try check(view.hitTest(view.superview!.convert(point, from: nil)) === button, "actual button hit at center")
+        func mouse(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        NSApp.postEvent(mouse(.leftMouseDown), atStart: false)
+        NSApp.postEvent(mouse(.leftMouseUp), atStart: false)
+        await pause(0.12)
+        view.refresh()
+    }
+    func photos(_ mode: String) async throws {
+        try await waitFor { faces.buttons.count == 6 && faces.buttons.allSatisfy { $0.imageView.avatar.image != nil } }
+        for button in faces.buttons {
+            let reference = try homeRequire(NSImage(contentsOf: store.directory.appendingPathComponent(button.name + ".png")), "reference")
+            func pixel(_ image: NSImage) throws -> NSColor {
+                let rep = try homeRequire(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)), "bitmap")
+                return try homeRequire(rep.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB), "pixel")
+            }
+            let actual = try pixel(button.imageView.avatar.image!).redComponent
+            let expected = try pixel(reference).redComponent
+            try check(abs(actual - expected) < 0.01, "wrong picture for " + button.name + " actual=\(actual) expected=\(expected)")
+        }
+        print("six matching pictures", mode)
+    }
+    view.chooseEmployee(room)
+    try await photos("group")
+    try await click("직원 B")
+    try check(controller.draft.text.contains("@직원 B"), "group click inserts mention")
+    view.chooseHome(); view.createThread()
+    try await photos("home")
+    controller.model.configureHome { $0.channel = room }
+    view.chooseHome(); view.createThread()
+    try await photos("pinned")
+    let roster = try JSONSerialization.jsonObject(with: JSONEncoder().encode(people)) as! [[String: Any]]
+    func applyRoster(_ rows: [[String: Any]]) {
+        controller.receive(["type": "roster", "employees": rows])
+        view.refresh()
+    }
+    applyRoster(roster.filter { $0["id"] as? String == "alpha" })
+    print("pinned visible buttons with one active:", faces.buttons.count)
+    let onlyActive = faces.buttons.count == 1
+    applyRoster(roster)
+    try await photos("late roster")
+    var withoutPhoto = roster
+    let beta = try homeRequire(withoutPhoto.firstIndex { $0["id"] as? String == "beta" }, "fixture employee")
+    withoutPhoto[beta]["avatar"] = NSNull()
+    applyRoster(withoutPhoto)
+    try await click("직원 B")
+    try check(faces.buttons.first { $0.name == "직원 B" }?.imageView.avatar.image == nil &&
+              controller.draft.picks == ["beta"], "employee without photo can be selected")
+    try await click("직원 B")
+    applyRoster(roster)
+    let epoch = client.connectionEpoch
+    client.resume()
+    try await waitFor { client.connectionEpoch != epoch && controller.canSend }
+    try await photos("reconnected pinned")
+    controller.model.configureHome { $0.channel = nil }
+    view.chooseHome(); view.createThread()
+    try await photos("reconnected home")
+    try await click("직원 B")
+    let marker = { homeDescendants(view, NSTextField.self).first { $0.identifier?.rawValue == "composer-recipient" && !$0.isHidden }?.stringValue }
+    print("click selected:", controller.draft.picks == ["beta"], "inline marker:", marker() ?? "absent")
+    try check(onlyActive && marker() == "@직원 B" && window.firstResponder === view.editor.editor, "active rows and inline recipient after mouse click")
+    let keepFile = store.directory.appendingPathComponent("fixture.txt")
+    try Data("fixture".utf8).write(to: keepFile)
+    controller.setText("직접 쓴 @B 본문")
+    controller.addAttachments([keepFile])
+    try await click("직원 A")
+    try check(marker() == "@직원 A" && controller.draft.picks == ["alpha"], "replace only the automatic mention")
+    try await click("직원 A")
+    try check(controller.draft.picks.isEmpty && marker() == nil && window.firstResponder === view.editor.editor &&
+              controller.draft.text == "직접 쓴 @B 본문" && controller.draft.attachments == [keepFile],
+              "release preserves manual text, file and focus")
+    controller.removeAttachment(keepFile)
+    controller.setText("")
+    for pinned in [false, true] {
+        controller.model.configureHome { $0.channel = pinned ? room : nil }
+        view.chooseHome(); view.createThread()
+        for text in pinned ? ["질문", "@직원 A 질문", "@직원 B 질문", "@B 질문"] : ["질문", "face @B"] {
+            view.createThread(); try await click("직원 A")
+            controller.setText(text); view.refresh()
+            if pinned && text.hasPrefix("@") { try check(marker() == nil && faces.ring, "manual mention keeps picked ring") }
+            let count = controller.model.messages.count
+            view.send()
+            try await waitFor { controller.model.messages.count == count + 2 }
+        }
+        view.createThread(); try await click("직원 A")
+        let count = controller.model.messages.count
+        await controller.sendCurrent(homeNew: true)
+        try check(controller.draft.picks == ["alpha"] && controller.model.messages.count == count, "empty Return preserves pick")
+        controller.setText("재선택")
+        applyRoster(roster.filter { $0["id"] as? String != "alpha" })
+        await controller.sendCurrent(homeNew: true)
+        try check(controller.draft.text == "재선택" && controller.draft.picks == ["alpha"], "lost recipient preserves draft")
+        try await click("직원 B")
+        view.send()
+        try await waitFor { controller.model.messages.count == count + 2 }
+        applyRoster(roster)
+        view.createThread(); try await click("직원 A")
+        controller.addAttachments([keepFile]); view.send()
+        try await waitFor { controller.model.messages.count == count + 4 }
+    }
+}
