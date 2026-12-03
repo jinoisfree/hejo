@@ -43,6 +43,25 @@
 | `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0 | 전체 스크립트 마지막 버튼 검사도 별도 통과했다. `buttons-final.log`. |
 | `python3 scripts/scan_private.py` | 0 | 작업 문서·수락 시험·제품 코드를 Git에 추가한 뒤 임시 홈과 가짜 명부로 검사했다. `scan-final.log`. |
 
-## 인계 시점의 원격 상태
+## 공개 main 통합과 재검증
 
-`git ls-remote github refs/heads/main`의 원격 끝은 `a475f51b35f90821b703751c1befff5629cddf09`였다. 로컬 추적 참조는 기준 커밋을 가리켰고 이 작업본에는 새 원격 커밋 객체가 없었다. 두 판의 통합과 통합 후 검증은 미수행이다. 검토자는 먼저 원격 변경 처리 방향을 확인해야 한다.
+사용자의 통합 지시에 따라 공개 main `a475f51b35f90821b703751c1befff5629cddf09`와 작업 보고 커밋 `37b30eb93e3de86b543867e2f8208245051a5e07`을 병합했다. 통합 제품 커밋은 `4526c69bf6005355847059c429195b48a6e3b6c4`다. 양쪽에서 같은 파일을 고친 경우는 없었다. 들어온 제품 변경은 기록 조회에서 종료된 질문에 기본 승인 버튼을 합성하지 않는 조건이다.
+
+아래 로그는 `.build/thread-view/integrated/` 기준이다. 통합 전후 `app/`의 Git 변경이 없어 같은 소스로 컴파일된 AppKit 하네스를 사용했다. 실제 문은 통합본을 임시 홈과 가짜 명부로 실행했다.
+
+| 명령 | 종료 | 관측과 로그 |
+|---|---:|---|
+| `bash app/scripts/build.sh` | 0 | 앱 빌드·서명 검증. `build.log` |
+| `THREAD_VIEW_CASE=<경우> python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 일반 11개와 작은 창 4개 모두 통과. 목록 끝과의 간격 80pt·1336pt에서 각각 60프레임을 측정했고 두 경우 모두 기준 답글의 최대 y 편차가 0pt였다. `<경우>.log`, `<경우>/frames.jsonl`, `<경우>/layout.jsonl` |
+| `python -m pytest -q app/Tests/HistoryChatEntryFixture.py` | 0 | 기존 방 진입과 재시작. `chat-entry.log` |
+| `python -m pytest -q tests/acceptance/test_dm_sent_buttons.py gate/tests/test_{guide_buttons,result_done,defer_contract}.py` | 0 | 원격에서 통합한 버튼 동작과 기존 버튼 회귀 42건, 하위 검사 5건 통과. `dm.log` |
+| `python -m pytest -q app/Tests/HistoryAutoloadFixture.py -k jump` | 0 | 기존 이동 회귀 36건 통과. `jump.log` |
+| `bash scripts/test.sh` | 1 | gate·수락 검사 1,259건과 하위 검사 67건 통과. AT-HD-46에서 기대한 Discord 상태 프레임이 없어 1건 실패하고 스크립트가 중단됐다. `full.log`, `full.exit` |
+| `python -m pytest -q tests/acceptance/test_discord.py::test_at_hd_46_follow_once_per_post_and_retry_after_failure` | 1 | 같은 상태 프레임 단언이 통합본의 단독 실행에서도 실패했다. 기존 기준판에서 파일 단위로 재현한 결과는 위 표에 있다. `discord.log` |
+| `python -m gate.tests.gateway_delivery` | 0 | 중단된 전체 스크립트의 다음 단계인 격리 게이트웨이 전달 검사 통과. `delivery.log` |
+| `bash -c "$(sed -n '1,8p;19,$p' app/scripts/test.sh)" app/scripts/test.sh` | 1, 1 | 통합 전후 동일한 소스의 앱 시험 바이너리로 서명 확인과 회귀를 실행했다. 첫 실행은 AT-CS-02 확인 창의 키 입력에서 멈췄다(`app.log`). 이동 회귀가 끝난 뒤 단독 실행에서 해당 창과 결과 버튼 검사를 통과했다. AT-WJ-02의 일반·과거 구간 8경우 모두 종점 오차가 0pt였다. 이후 휠 입력 대상 창의 포커스 검사에서 멈췄다(`app-serial.log`). |
+| `python app/Tests/result_done_fixture.py app/.build/app-tests buttons` | 0 | 전체 스크립트 마지막 버튼 회귀 통과. `buttons.log` |
+| `bash -c "$(sed -n '1,8p;64,$p' app/scripts/test.sh)" app/scripts/test.sh` | 0 | 입력·스크롤 검사부터 마지막 단계까지 단독 재실행했다. AT-WJ-05의 휠·클릭·키 입력은 각각 30pt 이동 뒤 추가 편차가 0pt였다. 버튼 호버 11건, 기록 질문·의견 3건, 서랍 카드와 공개 문 연결 해제가 통과했다. `app-tail.log`, `app-tail.exit` |
+| `python3 scripts/scan_private.py` | 0 | 통합 코드와 갱신된 보고서를 임시 홈·가짜 명부로 검사했다. `scan.log`, `scan.exit` |
+
+남은 실패는 전체 시험의 Discord AT-HD-46이다. 스레드 보기 TV-01~04는 모두 통과했다. AppKit 회귀는 앞선 중단 지점도 재실행으로 통과했다. 통합 제품 이후의 커밋은 이 재검증 보고서만 갱신한다.
