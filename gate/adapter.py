@@ -21,6 +21,7 @@ from .journal import Journal, HejoJournalError
 from . import owner, roster, reply_rules
 from . import registrations as adapter_registry
 from .registrations import delivery_scope as _delivery_scope
+from .registrations import project_delivery as _project_delivery
 from . import buttons as native_buttons
 from .hermes_modules import load as load_hermes_module
 from .files import FileStore, UnknownFile, RETENTION_SECONDS
@@ -133,7 +134,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return SendResult(success=False, error="hejo_primary_unavailable")
         if method in {"owner_message", "employee_message", "latest_employee_message"}:
             return await getattr(target, method)(self._owner_profile, chat_id, *args)
-        delivery = adapter_registry.project_delivery.get()
+        delivery = _project_delivery.get()
         if delivery and delivery["target"] == self._owner_profile and chat_id == delivery["chat"]:
             if method in {"send", "send_typing", "stop_typing"}:
                 return await getattr(target, method)(chat_id, *args, metadata={
@@ -455,7 +456,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             return SendResult(success=False, error="room_not_found")
         if not metadata.get("hejo_buttons"):
             content = native_buttons.plain_labels(content)
-        delivery = adapter_registry.project_delivery.get()
+        delivery = _project_delivery.get()
         if delivery and chat_id == delivery["chat"] and not chat_id.startswith("room:") and not metadata.get("_project_prefixed"):
             speaker = next((e["name"] for e in self.employees() if e["id"] == delivery["target"]), delivery["target"])
             content = f"{speaker} · 인계 답변\n\n{content}"
@@ -696,7 +697,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         actual_chat = "room:" + room if room else message.get("employee")
         if not profile or chat_id != actual_chat:
             return None
-        delivery = adapter_registry.project_delivery.get()
+        delivery = _project_delivery.get()
         carried = (delivery is not None and (profile, chat_id, thread_id, msg_id) ==
                    (delivery["target"], delivery["chat"], delivery["thread"], delivery["message"]))
         if room:
@@ -858,13 +859,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         event = MessageEvent(text=original["text"], source=transport, user_id="owner", message_id=msg,
             allow_gateway_control=False, raw_message={"text": original["text"]},
             metadata={"project_continuation": True, "project_delivery": delivery_id})
-        token = adapter_registry.project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
+        token = _project_delivery.set(dict(target=target, chat=chat, thread=thread, message=msg))
         scope = _delivery_scope.set((target, chat, thread, msg))
         try:
             await self._dispatch_owner_event(adapter, event, require_idle=True)
         finally:
             _delivery_scope.reset(scope)
-            adapter_registry.project_delivery.reset(token)
+            _project_delivery.reset(token)
 
     def _question_lock(self, identifier):
         return self._question_locks.setdefault(identifier, asyncio.Lock())
