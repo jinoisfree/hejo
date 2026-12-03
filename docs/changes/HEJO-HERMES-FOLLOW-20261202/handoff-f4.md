@@ -12,6 +12,8 @@
 - 승인 상태: 사용자 "할 일을 진행하자"(2026-12-03)는 계획 작성 지시다. **이 인계서의 운영 작업(설치, 보조 프로필 hejo 블록 갱신, 게이트웨이 재시작 1회, 실패 시 롤백 1회)은 계획 검증 뒤 사용자 화면 계획 승인으로 허가된다.**
 - 운영 모드: 연합개발(교차 모델). 위험도: **고위험**(권한 경로, 운영 설정, 게이트웨이 재시작). 증거 수준: F4a = 3, F4b = 3(서버 실제 실행) + 사장 관측 4.
 
+- **F4b 운영 허가: 2026-12-03 사용자 채팅 "진행해"**(F4a 6회차 판정 `944aea1` 뒤). 허가 범위는 설치, 보조 프로필 hejo 블록 갱신, 게이트웨이 재시작 1회, 실패 시 롤백 1회다. 후보는 `453057ef925eaf4bf393c4a80590ee01c326324b`다.
+
 ## 1. 공식 문서
 
 [현재 명세 hermes-follow.md](../../spec/current/hermes-follow.md) · [spec.md](spec.md) REQ-HHF-08 · [verdict.md](verdict.md) 4회차 · 절차 원본 [397bab66 handoff-w5 "절차"](../397bab66-cec6-48ee-8481-1c624fe3a19e/handoff-w5.md) · 직전 적용 예 [CLICK-PROOF handoff TASK-02](../HEJO-CLICK-PROOF-20261202/handoff.md) · 수락 시험 [AT-HHF-30~34](../../../tests/acceptance/HEJO-HERMES-FOLLOW.md)
