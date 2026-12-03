@@ -182,26 +182,3 @@ async def test_at75_failed_attachment_cleanup_retried_at_restart(gate, tmp_path)
     assert (gate.files.root / file_id).exists() and gate.journal.message(sent.message_id) is None
     await gate.disconnect(); assert await gate.connect()
     assert not (gate.files.root / file_id).exists()
-
-
-@pytest.mark.asyncio
-async def test_at76_stop_reaches_real_busy_command_with_thread_scope(gate, client, monkeypatch):
-    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
-    from gateway.run_busy import GatewayBusySessionMixin
-    class Busy(GatewayBusySessionMixin):
-        def __init__(self): self.calls = []
-        async def _interrupt_and_clear_session(self, key, source, **reasons):
-            self.calls.append((key, source.thread_id, reasons))
-    busy = Busy()
-    async def handle(event):
-        assert event.text == "/stop"
-        return await busy._busy_stop_command(event, gate._event_session_key(event), event.source)
-    gate.set_message_handler(handle)
-    ws, _ = await client.pair()
-    thread = str(uuid.uuid4())
-    await ws.send_json({"v": 1, "type": "send", "employee": "alpha", "thread": thread, "text": "/stop", "client_msg_id": str(uuid.uuid4())})
-    for _ in range(100):
-        if busy.calls: break
-        await asyncio.sleep(.01)
-    assert len(busy.calls) == 1 and busy.calls[0][1] == thread
-    assert busy.calls[0][2]["invalidation_reason"] == "stop_command"

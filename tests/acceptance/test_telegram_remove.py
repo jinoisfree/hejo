@@ -109,6 +109,8 @@ async def test_at_htr_03_gate_ignores_legacy_data(airport, registered, monkeypat
     before = snapshot(vault, shared)
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
     adapter = HejoAdapter(PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0}))
+    from gate.tests.support import use_fixture_ingress
+    use_fixture_ingress(adapter)
     employees = adapter.employees
     names = {"default": "Main", "alpha": "Alpha", "beta": "Beta"}
     monkeypatch.setattr(adapter, "employees", lambda: [{**e, "name": names[e["id"]]} for e in employees()])

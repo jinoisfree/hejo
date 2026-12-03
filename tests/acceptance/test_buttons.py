@@ -29,7 +29,8 @@ def context():
 @pytest.fixture
 def turns(gate, monkeypatch):
     sink = AsyncMock()
-    monkeypatch.setattr(gate, "handle_message", sink)
+    for employee in gate.employees():
+        monkeypatch.setattr(gate._recipient_adapter(employee["id"]), "handle_message", sink)
     instant = [datetime(2026, 1, 1, tzinfo=timezone.utc)]
     monkeypatch.setattr(gate, "_reply_clock", lambda: instant[0])
     return SimpleNamespace(sink=sink, conn=SimpleNamespace(send=AsyncMock(), features=set()), instant=instant)

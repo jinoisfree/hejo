@@ -64,6 +64,8 @@ async def http():
 @asynccontextmanager
 async def connected_gate():
     adapter = HejoAdapter(PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0}))
+    from gate.tests.support import use_fixture_ingress
+    use_fixture_ingress(adapter)
     assert await adapter.connect()
     try:
         yield adapter

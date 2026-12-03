@@ -11,12 +11,15 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import types
 import uuid
 from functools import wraps
 
+import pytest
 
-async def child(sandbox):
+
+async def child(sandbox, grouping):
     from gate.tests.gateway_delivery import isolate, setup
     isolate(sandbox)
     root = Path(os.environ["HERMES_HOME"])
@@ -25,12 +28,14 @@ async def child(sandbox):
     for home in (root, secondary):
         path = home / "config.yaml"
         config = yaml.safe_load(path.read_text())
-        config["display"] = {"tool_progress": "all", "tool_progress_grouping": "accumulate",
+        config["display"] = {"tool_progress": "all", "tool_progress_grouping": grouping,
                              "platforms": {"hejo": {"cleanup_progress": True}}}
         path.write_text(yaml.safe_dump(config))
 
     sent, edited, flushed = threading.Event(), threading.Event(), threading.Event()
     model_calls = []
+    send_condition = threading.Condition()
+    sends = 0
 
     class FakeAgent:
         def __init__(self, **kwargs):
@@ -41,10 +46,17 @@ async def child(sandbox):
             model_calls.append(threading.get_ident())
             self.tool_progress_callback("tool.started", "terminal", "fixture first", {})
             assert sent.wait(10), "real progress send did not complete"
-            self.tool_progress_callback("tool.started", "terminal", "fixture second", {})
-            self.tool_progress_callback("tool.started", "terminal", "fixture third", {})
-            assert edited.wait(10), "real progress edit did not complete"
-            assert flushed.wait(10), "real progress edit did not reach the journal"
+            if grouping == "separate":
+                # Both Hermes versions throttle the progress output for 1.5 s after the first send.
+                time.sleep(1.7)
+            self.tool_progress_callback("tool.started", "read_file", "fixture second", {})
+            if grouping == "accumulate":
+                self.tool_progress_callback("tool.started", "terminal", "fixture third", {})
+                assert edited.wait(10), "real progress edit did not complete"
+                assert flushed.wait(10), "real progress edit did not reach the journal"
+            else:
+                with send_condition:
+                    assert send_condition.wait_for(lambda: sends >= 2, timeout=10)
             if "fixture failure" in message:
                 return {"final_response": "", "messages": [], "api_calls": 1,
                         "failed": True, "error": "fixture model failure"}
@@ -56,8 +68,6 @@ async def child(sandbox):
     from gateway import run
     run._resolve_runtime_agent_kwargs = lambda **kwargs: {"api_key": "fixture"}
     from gate.adapter import HejoAdapter
-    from gateway.platforms.base import BasePlatformAdapter
-    from gateway.run_turn import GatewayTurnMixin
 
     trace = []
 
@@ -68,17 +78,19 @@ async def child(sandbox):
     original_send = HejoAdapter.send
     original_edit = HejoAdapter.edit_message
     original_register = HejoAdapter.register_post_delivery_callback
-    original_pop = HejoAdapter.pop_post_delivery_callback
-    original_fire = BasePlatformAdapter._fire_post_delivery_callback
-    original_schedule = GatewayTurnMixin._run_agent_schedule_bubble_cleanup
     original_delete = HejoAdapter.delete_message
     original_record = HejoAdapter._record
 
     @wraps(original_send)
     async def observe_send(self, *args, **kwargs):
+        nonlocal sends
         result = await original_send(self, *args, **kwargs)
         record("send", self, msg_id=result.message_id, success=result.success)
-        sent.set()
+        if not self.forwarder and result.success:
+            with send_condition:
+                sends += 1
+                send_condition.notify_all()
+            sent.set()
         return result
 
     @wraps(original_edit)
@@ -103,33 +115,19 @@ async def child(sandbox):
         return result
 
     def observe_register(self, key, callback, *, generation=None):
-        record("register", self, key=key, generation=generation,
-               active_keys=list(self._active_sessions))
-        return original_register(self, key, callback, generation=generation)
-
-    def observe_pop(self, key, *, generation=None):
-        result = original_pop(self, key, generation=generation)
-        record("pop", self, key=key, generation=generation, found=callable(result))
+        if generation is not None:
+            assert self.pop_post_delivery_callback(key, generation=generation + 1) is None
+        result = original_register(self, key, callback, generation=generation)
+        if generation is not None:
+            assert self.pop_post_delivery_callback(key, generation=generation + 1) is None
+        record("register", self, key=key, generation=generation)
         return result
-
-    async def observe_fire(self, key, event):
-        record("fire", self, key=key, generation=getattr(event, "_hermes_run_generation", None))
-        return await original_fire(self, key, event)
-
-    def observe_schedule(self, response, adapter, ctx):
-        record("schedule", adapter, key=ctx.session_key, generation=ctx.run_generation,
-               cleanup=ctx._cleanup_progress, ids=list(ctx._cleanup_msg_ids),
-               failed=response.get("failed", False) if isinstance(response, dict) else None)
-        return original_schedule(self, response, adapter, ctx)
 
     HejoAdapter.send = observe_send
     HejoAdapter.edit_message = observe_edit
     HejoAdapter.register_post_delivery_callback = observe_register
-    HejoAdapter.pop_post_delivery_callback = observe_pop
     HejoAdapter.delete_message = observe_delete
     HejoAdapter._record = observe_record
-    BasePlatformAdapter._fire_post_delivery_callback = observe_fire
-    GatewayTurnMixin._run_agent_schedule_bubble_cleanup = observe_schedule
     ready = asyncio.Event()
     original_wait = run.GatewayRunner.wait_for_shutdown
 
@@ -159,7 +157,11 @@ async def child(sandbox):
             assert (await ws.receive_json(timeout=5))["type"] == "sync_done"
             for profile, failed in (("default", False), ("beta", False),
                                     ("default", True), ("beta", True)):
-                sent.clear(); edited.clear(); flushed.clear()
+                sent.clear()
+                edited.clear()
+                flushed.clear()
+                with send_condition:
+                    sends = 0
                 thread = str(uuid.uuid4())
                 start = primary.journal.head
                 trace_start = len(trace)
@@ -167,32 +169,39 @@ async def child(sandbox):
                                     "employee": profile, "thread": thread,
                                     "client_msg_id": str(uuid.uuid4()),
                                     "text": "fixture failure" if failed else "fixture request"})
+                owning = runner.adapters if profile == "default" else runner._profile_adapters[profile]
+                worker = owning[Platform("hejo")]
                 async with asyncio.timeout(30):
                     while True:
                         rows = [r for r in primary.journal.records if r["seq"] > start]
-                        scheduled = [t for t in trace[trace_start:] if t["kind"] == "schedule"]
-                        if scheduled and not primary._active_sessions:
+                        messages = [r for r in rows if r["type"] == "message" and r.get("role") == "employee"]
+                        progress_count = 1 if grouping == "accumulate" else 2
+                        if len(messages) >= progress_count + 1 and not worker._active_sessions:
                             break
                         await asyncio.sleep(0.02)
-                # Cleanup is scheduled onto the loop after post-delivery returns.
-                for _ in range(100):
-                    if failed or any(r["type"] == "delete" for r in rows):
-                        break
-                    await asyncio.sleep(0.02)
+                # Cleanup runs after the final delivery callback.
+                progress = messages[:progress_count]
+                finals = messages[progress_count:]
+                assert all(row["employee"] == profile and row["thread"] == thread for row in messages)
+                if not failed:
+                    async with asyncio.timeout(5):
+                        while any(primary.journal.message(r["msg_id"]) for r in progress):
+                            await asyncio.sleep(0.02)
                     rows = [r for r in primary.journal.records if r["seq"] > start]
-                assert len(scheduled) == 1 and scheduled[0]["failed"] is failed
-                ids = scheduled[0]["ids"]
-                progress = [r for r in rows if r["type"] == "message" and r["msg_id"] in ids]
-                finals = [r for r in rows if r["type"] == "message" and r.get("role") == "employee"
-                          and r["msg_id"] not in ids]
-                assert len(progress) == 1
-                edits = [r for r in rows if r["type"] == "edit" and r["msg_id"] == progress[0]["msg_id"]]
-                assert len(edits) >= 2 and edits[-1]["final"] is True
+                if grouping == "accumulate":
+                    edits = [r for r in rows if r["type"] == "edit" and r["msg_id"] == progress[0]["msg_id"]]
+                    assert len(edits) >= 2 and edits[-1]["final"] is True
                 assert len(finals) == 1 and primary.journal.message(finals[0]["msg_id"]) is not None
                 if not failed:
                     assert finals[0]["text"] == "fixture final answer"
                 deleted = [r for r in rows if r["type"] == "delete"]
                 assert all(r["seq"] > finals[0]["seq"] for r in deleted)
+                assert {r["msg_id"] for r in deleted} == (
+                    set() if failed else {r["msg_id"] for r in progress})
+                for entry in trace[trace_start:]:
+                    if entry["kind"] == "register":
+                        assert worker.pop_post_delivery_callback(
+                            entry["key"], generation=entry["generation"]) is None
                 cleaned = all(primary.journal.message(r["msg_id"]) is None for r in progress)
                 record("case", profile=profile, failed=failed, cleaned=cleaned,
                        rows=[{k: r[k] for k in ("seq", "type", "msg_id", "final") if k in r} for r in rows])
@@ -211,8 +220,9 @@ async def child(sandbox):
         await asyncio.wait_for(task, 40)
 
 
-def test_real_gateway_progress():
-    with tempfile.TemporaryDirectory(prefix="hejo-progress-", dir="/tmp") as directory:
+@pytest.mark.parametrize("grouping", ("accumulate", "separate"))
+def test_real_gateway_progress(grouping):
+    with tempfile.TemporaryDirectory(prefix="hp.", dir=os.environ.get("TMPDIR", "/tmp")) as directory:
         sandbox = Path(directory).resolve()
         home, root = sandbox / "home", sandbox / "airport"
         home.mkdir(); root.mkdir()
@@ -221,7 +231,7 @@ def test_real_gateway_progress():
                "HERMES_GATEWAY_LOCK_DIR": str(sandbox / "locks"),
                "HERMES_DISABLE_LAZY_INSTALLS": "1", "PYTHONDONTWRITEBYTECODE": "1",
                "PYTHONPATH": os.pathsep.join(sys.path), "NO_COLOR": "1"}
-        result = subprocess.run([sys.executable, "-m", "gate.tests.test_gateway_progress", "--child"],
+        result = subprocess.run([sys.executable, "-m", "gate.tests.test_gateway_progress", grouping],
                                 cwd=sandbox, env=env, capture_output=True, text=True, timeout=180)
         print(result.stdout)
         print(result.stderr)
@@ -229,4 +239,4 @@ def test_real_gateway_progress():
 
 
 if __name__ == "__main__":
-    asyncio.run(child(Path(os.environ["HERMES_HOME"]).parent))
+    asyncio.run(child(Path(os.environ["HERMES_HOME"]).parent, sys.argv[1]))
