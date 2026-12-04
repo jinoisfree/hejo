@@ -40,3 +40,32 @@
 
 - 누적 거리로 읽기·쓰기 한도를 판정하는 두 경로, 429 이후 동일 PATCH 본문과 단일 반영, 표 삽입 증명 두 경로의 행 대조 및 미확정 ID 제거를 검토한다. AT-NL-15e의 양성 대조와 칸 하나만 달라진 음성 대조는 같은 fixture를 쓴다.
 - 실제 노션·실행 원본 교체·게이트웨이 재시작·운영 사용자 관측은 미실행이다. TASK-02와 AT-NL-30~32는 별도 단계에 남았다. 이 작업의 운영 main 수정, `~/.hermes` 설정 변경, 원격 쓰기는 없었다. 범위 밖에서 추가로 확인된 기술 부채는 없다.
+
+## TASK-02 · 서버 적용 및 AT-NL-30
+
+**적용 성공, 증거 수준 3.** 후보 `af74d961c03d5863e0ea47de9e5bfdfbbe10500a`의 세 실행 원본을 2026-12-04 11:05 KST에 적용했다. 사전 대조와 정지 직전 모두 게이트웨이가 실행 중이며 처리 중 작업은 0건이었다. launchd에서 한 차례 정지·시작했고 서비스 PID는 `25082 → 65725`, 런타임 PID는 `25087 → 65731`로 바뀌었다. 파일 소유자·그룹과 모드 `0644`를 보존했다.
+
+원복용 백업은 `<HOME>/Library/Application Support/hejo-backups/notion-limit-af74d961/`에 두고 모드 `0700`을 확인했다. 아래 경로는 실행 원본의 `plugin-store/team-kit/lib/` 및 백업 디렉터리 기준이다.
+
+| 파일 | 기준 및 백업 SHA-256 | 후보 및 적용 후 SHA-256 |
+|---|---|---|
+| `hermes_packs/notion/api.py` | `c997161a357d957202273b641b9631502ccd4e3888ea315f2d7e46c1d10afa18` | `2deea667c61b721b7f1c815992a7a13a5b6a09b4e92b1de7da931c59054c82ba` |
+| `hermes_facility/app_scope.py` | `761a0a1785f51f47c49087ed5244515ac54433eefd200c2b7b436457beb62c51` | `efcc9005255b9147d604af77231d7d47945a9c2dcb0e6a75cd5d60ae485a8d5b` |
+| `hermes_packs/files_docs/files.py` | `601a0036487c21a9ab556fcc8711a1355da5688e0ff060355aecd5ce6b9b7c62` | `22199d56010bbada3e0c9fd1f935e6fcfd5bcbc9f8c51a6d746b0678f5a33c1d` |
+
+AT-NL-30에서 hejo·Slack 각각 6개 프로필과 iMessage(`photon`)·Discord의 재연결을 확인했다. 비활성 Telegram은 재연결 관찰 대상에서 제외했다. 재시작 직전 로그 위치를 기준으로 루트와 프로필 로그를 600초 동안 관찰했고 새 오류는 0줄이었다. 마지막 검사에서 세 실행 원본이 후보 SHA-256과 다시 일치했다.
+
+로그는 후보 worktree의 `.build/notion-limit/server/`에 있다.
+
+| 명령 | 종료 코드 | 로그 |
+|---|---:|---|
+| `bash .build/notion-limit/server/run.sh --preflight` | 0 | `preflight.log` |
+| `bash .build/notion-limit/server/run.sh` | 0 | `apply.log` |
+| `<HOME>/.hermes/bin/hermes-plugin-store --check` | 0 | `plugin-store-check.log` |
+| `launchctl bootout gui/<uid>/ai.hermes.gateway` | 0 | `gateway-stop.log` |
+| `launchctl bootstrap gui/<uid> <HOME>/Library/LaunchAgents/ai.hermes.gateway.plist` | 0 | `gateway-start.log` |
+| `deploy.py`의 AT-NL-30 관찰 | 0 | `at-nl-30.log` |
+
+초기 조회 기록 `preflight-initial-parse.log`의 종료 1은 launchd 하위 항목의 상태를 서비스 상태로 읽은 파서 오류였다. 운영 변경 전에 해당 조회를 수정하고 정상 서비스·런타임 상태를 재확인했다.
+
+롤백은 미실행이다. 운영 `./sync`, main 커밋, 푸시, 실제 hejo·Slack 메시지 작성은 미실행이다. 사장 관측 AT-NL-31·32와 추가 검토가 남았다.
