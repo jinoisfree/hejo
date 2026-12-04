@@ -1,6 +1,6 @@
 # HEJO-NOTION-LIMIT-20261204 노션 한도 늘리기와 오류 고침
 
-- 상태: 초안 1판 · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
+- 상태: 초안 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
 - 기준: hejo `99e61e2`(문서만), 운영 저장소 main `84f2476f9b0e988a115b1be6680c741672f95760`
 - 실제 대상(직원·방·스레드·쪽 id): 운영 저장소 `docs/changes/HEJO-NOTION-LIMIT-20261204/ops-targets.md`
 - 운영 모드: 연합개발(교차 모델)
@@ -41,25 +41,25 @@
 
 **REQ-NL-01 큰 노션 쪽도 한 번의 호출로 읽고 붙이고 확인한다.**
 - AC-01(범위 확인 재사용, 정상): 한 노션 호출(한도 사전 하나) 안에서 허용 범위로 확인된 대상은 다시 조상 GET을 하지 않는다. 확인된 부모의 `blocks/<부모>/children` 응답에 든 하위 블록은 부모가 확인됐으므로 확인된 것으로 친다(보관·휴지통 상태인 하위는 제외). 가짜 트리(허용 쪽 S → 표 D → 쪽 P, P에 최상위 블록 60개 중 25개가 하위 2개씩, 그 하위 중 5개가 다시 하위 2개)에서 `page` 읽기가 성공하고, HTTP 수가 `children 읽기 수 + 서로 다른 조상 수 + 3` 이하다.
-- AC-02(경계 유지, 실패): 메모는 한 호출 밖으로 새지 않는다. (가) 다른 호출(새 한도)에서는 같은 대상을 다시 확인한다. (나) 허용 쪽 밖 트리의 블록은 메모가 있어도 `APP_OUT_OF_SCOPE`. (다) 확인된 부모의 children 응답에 든 블록이라도 보관·휴지통이면 메모하지 않는다. (라) 한도 사전이 없는 호출(미들웨어 밖)은 지금과 같이 요청마다 확인한다. (마) 허용 쪽 선택이 없는 프로필(`require_selected`가 None)은 지금과 같다.
+- AC-02(경계 유지, 실패): 메모는 한 호출 밖으로 새지 않고, 기존 깊이 제한(읽기 20단계·쓰기 10단계, `member`의 `range(20 if 읽기 else 10)`)을 잃지 않는다. (바) 메모에는 대상마다 허용 쪽까지의 단계 수를 함께 둔다. 새 확인이 k단계 올라가 메모된 대상(단계 d)을 만나면 k+d로 판정하고, 그 값이 이번 요청 방법의 한도 이상이면 메모가 없을 때와 같이 거부한다(`APP_SCOPE_UNVERIFIED`). (사) 확인된 부모(단계 d)의 children 하위는 단계 d+1로 메모한다. (아) 읽기로 메모된 대상이라도 쓰기 요청은 쓰기 한도로 다시 판정한다. (가) 다른 호출(새 한도)에서는 같은 대상을 다시 확인한다. (나) 허용 쪽 밖 트리의 블록은 메모가 있어도 `APP_OUT_OF_SCOPE`. (다) 확인된 부모의 children 응답에 든 블록이라도 보관·휴지통이면 메모하지 않는다. (라) 한도 사전이 없는 호출(미들웨어 밖)은 지금과 같이 요청마다 확인한다. (마) 허용 쪽 선택이 없는 프로필(`require_selected`가 None)은 지금과 같다.
 - AC-03(한도 수치): 한 호출의 한도는 HTTP 300회·180초다. 301번째 요청과 180초 뒤 요청은 지금처럼 `NOTION_BUDGET_EXCEEDED`이고 진단 줄(`reason=http http=300` / `reason=deadline`)을 남긴다. 128개·중복 열쇠 규칙은 그대로다.
 - AC-04(append 뒤 확인): AC-01 트리의 쪽 P에 블록 37개를 append하면 성공하고 결과 `verification.error`가 없으며 `blocks_match`가 true다.
 
 **REQ-NL-02 노션 HTTP 오류를 가릴 수 있게 하고, 속도 제한은 기다렸다 다시 한다.**
 - AC-05(로그 줄): 노션이 HTTP 오류를 돌려주면 게이트웨이 로그에 `notion_http_error code=<번호> method=<GET|POST|PATCH|DELETE> route=<경로 첫 마디> mark=<한도 mark 또는 ->` 한 줄을 남긴다. 경로의 id·본문·토큰은 적지 않는다. 로그 실패는 결과를 바꾸지 않는다.
-- AC-06(429 재시도): 429면 `Retry-After`(초) 만큼 기다렸다 같은 요청을 다시 보낸다. 헤더가 없거나 읽을 수 없으면 1초. 기다림이 남은 한도 시간을 넘으면 기다리지 않고 바로 실패한다. 다시 보내기는 요청당 최대 3번이고 각각 HTTP 수에 들어간다. [가정] 노션은 429 요청을 처리하지 않는다(노션 API 문서 "Request limits"). 쓰기도 같은 규칙으로 다시 보낸다.
+- AC-06(429 재시도): 429면 `Retry-After`(초) 만큼 기다렸다 같은 요청을 다시 보낸다. 헤더가 없거나 읽을 수 없으면 1초. 기다림이 남은 한도 시간을 넘으면 기다리지 않고 바로 실패한다. 다시 보내기는 요청당 최대 3번이고 각각 HTTP 수에 들어간다. [가정] 노션은 429 요청을 처리하지 않는다(노션 API 문서 "Request limits"). 쓰기(POST·PATCH·DELETE)도 같은 규칙으로 **같은 본문**을 다시 보낸다. 429가 아닌 오류(4xx·5xx·시간 초과)는 읽기·쓰기 모두 다시 보내지 않는다(지금의 `unknown`·`UnknownChange` 판정 그대로).
 - AC-07(오류 이름): 다시 보내기를 다 써도 429면 `NOTION_RATE_LIMITED`(새 안전 오류, `SAFE_ERRORS`에 추가)로 끝난다. 그 밖의 HTTP 오류는 지금처럼 `NOTION_HTTP_ERROR`다. 직원이 받는 도구 설명(`notion` 스키마 설명 또는 오류 안내 한 곳)에 두 오류와 `NOTION_BUDGET_EXCEEDED`의 뜻(노션 측 속도 제한 / 이 호출 한도 300회·180초)을 한 줄로 적는다.
 
 **REQ-NL-03 기본 붙이기로 노션 표를 넣고, 쪽 읽기에서 표 내용을 본다.**
 - AC-08(표 붙이기): `append`(단독·batch 안)의 `paragraphs` 항목 `{type:"table", rows:[[칸 글, …], …], header?: bool(기본 true)}`를 노션 `table` 블록(`table_width`=열 수, `has_column_header`=header, `has_row_header`=false, 하위 `table_row`의 `cells`)으로 넣는다. 최상위에만 둔다. 모든 행의 칸 수가 같고 1 이상이며, 칸 글은 문자열이다(2000자 넘으면 거부). 표 행 하나는 블록 하나로 세어 기존 "전체 100개" 한도에 들어간다.
 - AC-09(거부): 행 길이가 다르거나, 빈 `rows`, 하위(`children`) 안의 표, 모르는 열쇠는 노션 호출 전에 거부하고 쓰기 0회다.
-- AC-10(확인·되돌리기): 표를 넣은 append의 결과 `verification`이 표와 행을 센 블록 수로 맞는지 보고한다(`blocks_match`). 되돌리기 규칙(`rollback_available` 등)은 같은 append의 다른 블록과 같다. 다른 블록 종류의 결과는 지금과 같다.
+- AC-10(확인·되돌리기): 블록 수 셈은 지금 append와 같이 **최상위 블록 기준**이다(표 1개 = 1, 행은 세지 않음. `appended`·`verification.blocks`·`block_count`). PATCH 응답에는 표 블록 하나가 오고, 되돌리기 대상(`block_ids`)은 표 블록 id 하나다(표를 휴지통에 넣으면 행도 함께 사라진다). 표가 있으면 확인 단계에서 표마다 `blocks/<표>/children`을 따로 읽어 행 수와 칸 글을 입력과 대조한다. 행이 빠지거나 더 있거나 칸 글이 다르면 `blocks_match`는 false다. 이 읽기가 실패하면 `verification.error`에 남기고 `blocks_match`는 true로 두지 않는다. `append_content_matches`(삽입 증명)는 표를 종류·`table_width`·`has_column_header`·`has_children`으로 대조한다. 되돌리기 가능 여부 규칙(`rollback_available` 등)은 같은 append의 다른 블록과 같다. 다른 블록 종류의 결과는 지금과 같다.
 - AC-11(쪽 읽기): `page` 읽기 결과에서 표 블록은 `type:"table"`과 행별 칸 글(`rows`)을 보여 준다(300블록 읽기 한도 안에서). 다른 블록의 출력 모양은 같다.
 - AC-12(안내): `notion` 스키마의 `paragraphs` 설명에 표 형식 한 줄을 더한다. 블록 API의 common_id 요구와 마크다운 API 범위 제한은 바꾸지 않는다.
 
 **REQ-NL-04 hejo 첨부는 한글 저장 형태와 관계없이 읽힌다.**
-- AC-13(정상): 기록장·디스크 이름이 NFD이고 직원이 NFC로 적은 경로(그 반대도)로 `doc_read`·`read_file`·`vision_analyze`를 부르면 허용된다. 열리는 파일은 디스크의 그 파일이다. 비교는 `path_form.normal` 한 규칙을 쓴다.
-- AC-14(경계 유지): 다른 직원에게 붙은 첨부, 기록장에 없는 파일, `shared/hejo/files/<id>/<이름>` 밖 경로, `.`으로 시작하는 id는 지금처럼 거부한다.
+- AC-13(정상): 기록장·디스크 이름이 NFD이고 직원이 NFC로 적은 경로(그 반대도)로 `doc_read`·`read_file`·`vision_analyze`(이미지 첨부)를 부르면 허용된다. 세 도구 모두 실제 허용 검사 경로(`_path_problem`)를 지나서 확인한다. 열리는 파일은 디스크의 그 파일이다. 비교는 `path_form.normal` 한 규칙을 쓴다.
+- AC-14(경계 유지): 세 도구 모두에서 다른 직원에게 붙은 첨부, 기록장에 없는 파일, `shared/hejo/files/<id>/<이름>` 밖 경로, `.`으로 시작하는 id는 지금처럼 거부한다.
 
 **NFR-NL-01** 고친 뒤 기존 notion·app_scope·files 관련 시험의 실패 노드가 기준보다 늘지 않는다(기대값 변경 금지. AC-03 수치를 직접 단정하는 기존 시험이 있으면 그 단정만 새 수치로 고치고 impl-report에 목록을 적는다).
 
@@ -69,7 +69,8 @@
 노션 도구 호출 → `register_budget`가 한도 사전(300회·180초)을 만든다 → 각 요청이 `app_scope.notion_request`를 지난다 → 대상이 한도 사전의 **확인 메모**에 있으면 조상 GET 없이 보낸다. 없으면 지금처럼 조상을 올라가 확인하고 결과를 메모에 넣는다 → 확인된 부모의 children 응답이면 하위 id들을 메모에 넣는다 → `_request`가 보내고, 429면 기다렸다 다시, 그 밖의 HTTP 오류는 로그 줄 뒤 오류.
 
 - 메모의 자리: 한도 사전(`read_budget`가 만드는 dict)에 둔다. 한도와 수명이 같고(한 호출), ContextVar로 호출마다 분리된다. 별도 전역 캐시를 만들지 않는다.
-- 메모 열쇠: (종류, 정규화 id). 종류는 `pages`·`blocks`·`databases`·`data_sources`. children 응답의 하위는 `blocks`로 넣고, `child_page`·`child_database`면 `pages`·`databases`로도 넣는다.
+- 메모 열쇠: (종류, 정규화 id) → 허용 쪽까지 단계 수. 종류는 `pages`·`blocks`·`databases`·`data_sources`. 허용 쪽 자신은 0. 조상을 올라가 확인하면 지나온 대상마다 단계 수를 적는다. children 응답의 하위는 부모 단계 + 1로 `blocks`에 넣고, `child_page`·`child_database`면 `pages`·`databases`로도 넣는다. 판정은 늘 "단계 수 < 이번 요청 방법의 한도(읽기 20·쓰기 10)"다(AC-02 바~아).
+- 표 확인: append 확인 단계에서 표마다 행 읽기 1회(행 ≤ 100이라 한 쪽). 이 GET도 한도에 든다.
 
 ### 3.2 대안
 - **A(채택) 한 호출 안 확인 메모.** 원인 자리(확인 캐시의 수명)를 고친다. 경계 판단 규칙은 그대로다.

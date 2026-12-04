@@ -1,0 +1,12 @@
+# HEJO-NOTION-LIMIT-20261204 계획 검증 기록
+
+## 1회차 (2026-12-04)
+- 대상 planHash `21759a48f5ebe48ac5089a8133ec63c006ba9612d5eda1fe42f9c3d99b239830`(spec·handoff·수락 시험 1판, 커밋 `8befd52`)
+- 판정: BLOCKED(차단 4건). 처리: 4건 모두 수용, 2판으로 고침.
+
+| 지적 | 판단 | 근거(계획 담당 확인) | 고친 곳 |
+|---|---|---|---|
+| NL-R1-01 메모가 조상 깊이 제한(읽기 20·쓰기 10)을 잃음 | 수용 | `app_scope.py` `member`가 `range(20 if read_request else 10)`로 단계 수를 제한한다[확인]. (종류, id)만 메모하면 읽기로 확인한 깊은 대상이 쓰기 한도를 우회하고, children 승계가 끝없이 이어진다 | spec AC-02 (바)(사)(아), 3.1 메모 열쇠에 단계 수. 수락 시험 AT-NL-06b·06c·06d. handoff TASK-01 (2) |
+| NL-R1-02 AT-NL-15가 PATCH 응답과 행 조회를 구분하지 않음 | 수용 | `verification`은 `block_count = len(paragraphs)`(최상위)로 `block_ids`를 하나씩 GET해 대조하고(`api.py` 1603~1613, 1925), 되돌리기 `block_ids`는 PATCH 응답 id다(1830~1845)[확인]. 1판의 "appended = 4(표 1 + 행 3)"는 이 셈과 어긋났고, 행 누락을 잡는 대조가 없었다. `append_content_matches`는 `TEXT_BLOCKS` 밖 종류를 false로 돌려 삽입 증명도 실패한다[확인] | spec AC-10(최상위 셈 유지, 표마다 행 GET 대조, 되돌리기 = 표 id 하나, 삽입 증명에 표). 수락 시험 AT-NL-15 고침, 15b(누락·초과·칸 불일치·읽기 실패), 15c(삽입 증명) |
+| NL-R1-03 AC-13의 `vision_analyze`가 시험에 없음 | 수용 | `files.py` `_path_problem`의 `VIEW_TOOL` 갈래도 `hejo_attachment`를 쓴다[확인] | spec AC-13·14(세 도구 모두 `_path_problem` 경유). 수락 시험 AT-NL-20b(이미지 NFC/NFD 양방향), AT-NL-21(세 도구 × 다른 직원 NFC·NFD), AT-NL-32(사진 포함) |
+| NL-R1-04 429 재시도 시험이 쓰기를 지정하지 않음 | 수용 | AT-NL-09~11이 GET만으로 통과할 수 있었다. 쓰기 재전송은 같은 본문·한도 2회 차감·실제 변경 1회를 관측해야 하고, 429가 아닌 쓰기 오류의 재전송 0회도 지금 동작(`unknown`·`UnknownChange`) 보존으로 확인해야 한다 | spec AC-06(같은 본문, 429 아닌 오류 재전송 0). 수락 시험 AT-NL-09b(PATCH 429→200), 09c(500·409·시간 초과 재전송 0), AT-NL-10(GET·PATCH 각각) |
