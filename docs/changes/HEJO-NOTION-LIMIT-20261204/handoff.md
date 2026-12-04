@@ -1,11 +1,11 @@
-[설계 인계: HEJO-NOTION-LIMIT-20261204 / 노션 한도 늘리기와 오류 고침] · 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-NOTION-LIMIT-20261204 / 노션 한도 늘리기와 오류 고침] · 3판(계획 검증 1·2회차 반영, [plan-review.md](plan-review.md))
 
 ## 칸·원본·쓰기 주체·수명
 [spec.md 0절](spec.md#0-칸원본쓰기-주체수명)을 따른다. 새 칸·새 파일·새 설정 없음. 고칠 원본은 team-kit `notion/api.py`, `hermes_facility/app_scope.py`, `files_docs/files.py` 세 파일이다.
 
 0. **기준**
    - 운영 저장소 main `84f2476f9b0e988a115b1be6680c741672f95760`. 2026-12-04 확인: 서버 실행 원본(`~/.hermes/plugin-store/team-kit/lib/…`)의 세 파일과 `notion/operations.py`가 이 커밋의 같은 파일과 바이트 같다.
-   - spec 2판 · 2026-12-04 · 승인: 사장 범위·수치 결정(spec 0.1), 화면 계획 승인 대기. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
+   - spec 3판 · 2026-12-04 · 승인: 사장 범위·수치 결정(spec 0.1), 화면 계획 승인 대기. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
 1. **공식 문서:** [spec.md](spec.md), [tasks.md](tasks.md), 수락 시험 [tests/acceptance/HEJO-NOTION-LIMIT.md](../../../tests/acceptance/HEJO-NOTION-LIMIT.md), [docs/ARCHITECTURE.md](../../ARCHITECTURE.md). 실제 대상: 운영 저장소 `docs/changes/HEJO-NOTION-LIMIT-20261204/ops-targets.md`. 앞선 작업: [HEJO-CLICK-PROOF](../HEJO-CLICK-PROOF-20261202/spec.md) REQ-CP-05·06(진단 줄·append 세기 생략).
 2. **요구와 수락 기준:** REQ-NL-01(범위 확인 재사용·한도 300회·180초, AC-01~04), REQ-NL-02(HTTP 오류 로그·429 재시도, AC-05~07), REQ-NL-03(표 붙이기·쪽 읽기 표 표시, AC-08~12), REQ-NL-04(첨부 NFC/NFD, AC-13·14).
 3. **유지할 계약:** 허용 범위 판정 규칙(조상 따라 올라가기, 보관·휴지통 거부, `APP_OUT_OF_SCOPE`/`APP_SCOPE_UNVERIFIED` 문구), `work_block_scope`의 common_id 요구, 마크다운 API 범위 검사, `NOTION_BUDGET_EXCEEDED` 문구와 진단 줄 형식(HEJO-CLICK-PROOF AC-13·14), 128개·중복 열쇠 규칙, append 세기 생략(REQ-CP-06), 기존 블록 종류의 PATCH 본문·결과 모양, 되돌리기 규칙, `hejo_attachment`의 거부 조건, 첨부 거부 문구.
@@ -13,7 +13,7 @@
 5. **기존 경로 판정:** spec 3.3. 요청별 `cache`는 한도 사전이 없을 때만 남는다(이중 경로 아님: 한도 사전이 있으면 메모가 권위, 없으면 지금 방식).
 6. **위험도:** 고위험(허용 범위 판정과 첨부 접근 판정을 바꿈, 운영 게이트웨이 재시작). 증거 수준: TASK-01 = 2, TASK-02 = 3, 사장 관측 = 4. 롤백: spec 3.4.
 7. **변경 성격:** 의미 변경(버그 수정 + 한도 수치 변경 + 블록 종류 추가). 비교: 기준·후보에서 같은 시험을 돌려 AT-NL 표의 "기준에서 실패" 항목만 실패→통과가 되고 나머지 실패 노드는 같거나 줄어야 한다.
-8. **수락 시험:** AT-NL-01~22와 가지 번호(06b~d, 09b·c, 15b·c, 20b)(자동, 코드 미작성 → 구현 담당이 작성), AT-NL-30(서버), AT-NL-31·32(사장). 기대값 출처는 spec AC와 노션 API의 `table`/`table_row` 블록 형식. 기대값·합격 기준을 바꾸지 않는다. 기대값이 틀렸다고 보면 멈추고 보고한다.
+8. **수락 시험:** AT-NL-01~22와 가지 번호(06b~d, 09b·c, 15b~e, 20b)(자동, 코드 미작성 → 구현 담당이 작성), AT-NL-30(서버), AT-NL-31·32(사장). 기대값 출처는 spec AC와 노션 API의 `table`/`table_row` 블록 형식. 기대값·합격 기준을 바꾸지 않는다. 기대값이 틀렸다고 보면 멈추고 보고한다.
 9. **작업 범위**
 
    **TASK-01 (운영 저장소 team-kit 후보)**
@@ -21,7 +21,7 @@
    - (1) 기준 커밋에서 AT-NL-01·02·07·09·09b·12·15·20·20b를 먼저 돌려 실패를 `cause.log`에 기록한다.
    - (2) spec 3.1~3.3대로 세 파일만 고친다.
      - `app_scope.notion_request`: 한도 사전(`api._BUDGET.get()`)이 있으면 그 안의 확인 메모를 쓰고 채운다. 확인된 부모의 `blocks/<id>/children` 응답 하위를 메모에 넣는다(보관·휴지통 제외). 메모 값은 허용 쪽까지의 단계 수이고, 판정은 언제나 단계 수 < 이번 요청 방법의 한도(읽기 20·쓰기 10)다(spec AC-02 바~아). 한도 사전이 없으면 지금과 같다.
-     - `notion/api.py`: 한도 300회·180초, `_request`의 HTTPError에서 로그 줄·429 재시도(`Retry-After`, 남은 시간 안, 최대 3번, 각 재시도도 HTTP 수에 듦)·`NOTION_RATE_LIMITED`(`SAFE_ERRORS` 추가). sleep은 시험에서 바꿀 수 있게 한다. `_paragraphs`·`_body`·`append_content_matches`에 `table` 종류. 확인(`verification`)은 최상위 블록 셈을 유지하고, 표마다 행을 따로 읽어 행 수·칸 글을 대조한다(spec AC-10). 되돌리기 `block_ids`는 표 id 하나. 429 재시도는 쓰기도 같은 본문으로 하며 429가 아닌 오류는 재시도하지 않는다. 스키마 설명 갱신.
+     - `notion/api.py`: 한도 300회·180초, `_request`의 HTTPError에서 로그 줄·429 재시도(`Retry-After`, 남은 시간 안, 최대 3번, 각 재시도도 HTTP 수에 듦)·`NOTION_RATE_LIMITED`(`SAFE_ERRORS` 추가). sleep은 시험에서 바꿀 수 있게 한다. `_paragraphs`·`_body`·`append_content_matches`에 `table` 종류. 확인(`verification`)은 최상위 블록 셈을 유지하고, 표마다 행을 따로 읽어 행 수·칸 글을 대조한다(spec AC-10). 되돌리기 `block_ids`는 표 id 하나. 삽입 증명 경로에서 표 후보는 행 수·순서·칸 글까지 맞을 때만 인정하고, 아니면 불완전 갈래로 간다(spec AC-10). 429 재시도는 쓰기도 같은 본문으로 하며 429가 아닌 오류는 재시도하지 않는다. 스키마 설명 갱신.
      - `files_docs/files.py` `hejo_attachment`: 경로 비교를 `path_form` 규칙으로. 돌려줄 경로는 디스크(기록장) 쪽 이름.
    - (3) AT-NL-01~21(가지 번호 포함)을 `team-kit/tests/test_notion_limit.py`·`test_hejo_attachment_unicode.py`로 작성해 통과시킨다.
    - (4) AT-NL-22: 관련 기존 시험 전부를 기준·후보에서 돌려 실패 노드 비교(`suite-comparison.log`). 기존 시험의 100·60 수치 단정이 있으면 그 단정만 300·180으로 고치고 목록을 impl-report에 적는다. 그 밖의 기존 기대값은 바꾸지 않는다.

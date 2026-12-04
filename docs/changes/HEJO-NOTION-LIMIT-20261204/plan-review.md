@@ -10,3 +10,11 @@
 | NL-R1-02 AT-NL-15가 PATCH 응답과 행 조회를 구분하지 않음 | 수용 | `verification`은 `block_count = len(paragraphs)`(최상위)로 `block_ids`를 하나씩 GET해 대조하고(`api.py` 1603~1613, 1925), 되돌리기 `block_ids`는 PATCH 응답 id다(1830~1845)[확인]. 1판의 "appended = 4(표 1 + 행 3)"는 이 셈과 어긋났고, 행 누락을 잡는 대조가 없었다. `append_content_matches`는 `TEXT_BLOCKS` 밖 종류를 false로 돌려 삽입 증명도 실패한다[확인] | spec AC-10(최상위 셈 유지, 표마다 행 GET 대조, 되돌리기 = 표 id 하나, 삽입 증명에 표). 수락 시험 AT-NL-15 고침, 15b(누락·초과·칸 불일치·읽기 실패), 15c(삽입 증명) |
 | NL-R1-03 AC-13의 `vision_analyze`가 시험에 없음 | 수용 | `files.py` `_path_problem`의 `VIEW_TOOL` 갈래도 `hejo_attachment`를 쓴다[확인] | spec AC-13·14(세 도구 모두 `_path_problem` 경유). 수락 시험 AT-NL-20b(이미지 NFC/NFD 양방향), AT-NL-21(세 도구 × 다른 직원 NFC·NFD), AT-NL-32(사진 포함) |
 | NL-R1-04 429 재시도 시험이 쓰기를 지정하지 않음 | 수용 | AT-NL-09~11이 GET만으로 통과할 수 있었다. 쓰기 재전송은 같은 본문·한도 2회 차감·실제 변경 1회를 관측해야 하고, 429가 아닌 쓰기 오류의 재전송 0회도 지금 동작(`unknown`·`UnknownChange`) 보존으로 확인해야 한다 | spec AC-06(같은 본문, 429 아닌 오류 재전송 0). 수락 시험 AT-NL-09b(PATCH 429→200), 09c(500·409·시간 초과 재전송 0), AT-NL-10(GET·PATCH 각각) |
+
+## 2회차 (2026-12-04)
+- 대상 planHash `3009f08740015dfe999707b0f246ed6802d6cc15172106d3d0cb364a956628f5`(2판, 커밋 `55404dd`)
+- 판정: BLOCKED(차단 1건). 처리: 수용, 3판으로 고침.
+
+| 지적 | 판단 | 근거(계획 담당 확인) | 고친 곳 |
+|---|---|---|---|
+| NL-R2-01 삽입 증명이 표 외형만으로 id를 확정함 | 수용 | `execute_change`의 append는 PATCH 응답 id 수가 입력과 다르면 `appended_children_proof`·`response_prefix_proof`의 결과로 `inverse['block_ids']`를 확정한다(`api.py` 1838~1851)[확인]. 증명이 실패하면 `incomplete`·`ok` false·`status` `unknown`으로 간다(1852~1854)[확인]. 2판의 외형 대조로는 같은 자리의 다른 내용 표를 내 블록으로 잘못 확정할 수 있다 | spec AC-10(두 증명 경로에서 표 후보는 행 수·순서·칸 글까지 맞을 때만 인정, 아니면 기존 불완전 갈래). 수락 시험 AT-NL-15c 고침(행까지 맞는 성공), 15d(칸 글·순서·행 수 다름·행 읽기 500 → 미확정·되돌리기 0회), 15e(`response_prefix` 경로). handoff TASK-01 (2) |

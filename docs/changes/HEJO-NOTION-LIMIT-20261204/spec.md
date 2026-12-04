@@ -1,6 +1,6 @@
 # HEJO-NOTION-LIMIT-20261204 노션 한도 늘리기와 오류 고침
 
-- 상태: 초안 2판(계획 검증 1회차 반영, [plan-review.md](plan-review.md)) · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
+- 상태: 초안 3판(계획 검증 1·2회차 반영, [plan-review.md](plan-review.md)) · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
 - 기준: hejo `99e61e2`(문서만), 운영 저장소 main `84f2476f9b0e988a115b1be6680c741672f95760`
 - 실제 대상(직원·방·스레드·쪽 id): 운영 저장소 `docs/changes/HEJO-NOTION-LIMIT-20261204/ops-targets.md`
 - 운영 모드: 연합개발(교차 모델)
@@ -53,7 +53,7 @@
 **REQ-NL-03 기본 붙이기로 노션 표를 넣고, 쪽 읽기에서 표 내용을 본다.**
 - AC-08(표 붙이기): `append`(단독·batch 안)의 `paragraphs` 항목 `{type:"table", rows:[[칸 글, …], …], header?: bool(기본 true)}`를 노션 `table` 블록(`table_width`=열 수, `has_column_header`=header, `has_row_header`=false, 하위 `table_row`의 `cells`)으로 넣는다. 최상위에만 둔다. 모든 행의 칸 수가 같고 1 이상이며, 칸 글은 문자열이다(2000자 넘으면 거부). 표 행 하나는 블록 하나로 세어 기존 "전체 100개" 한도에 들어간다.
 - AC-09(거부): 행 길이가 다르거나, 빈 `rows`, 하위(`children`) 안의 표, 모르는 열쇠는 노션 호출 전에 거부하고 쓰기 0회다.
-- AC-10(확인·되돌리기): 블록 수 셈은 지금 append와 같이 **최상위 블록 기준**이다(표 1개 = 1, 행은 세지 않음. `appended`·`verification.blocks`·`block_count`). PATCH 응답에는 표 블록 하나가 오고, 되돌리기 대상(`block_ids`)은 표 블록 id 하나다(표를 휴지통에 넣으면 행도 함께 사라진다). 표가 있으면 확인 단계에서 표마다 `blocks/<표>/children`을 따로 읽어 행 수와 칸 글을 입력과 대조한다. 행이 빠지거나 더 있거나 칸 글이 다르면 `blocks_match`는 false다. 이 읽기가 실패하면 `verification.error`에 남기고 `blocks_match`는 true로 두지 않는다. `append_content_matches`(삽입 증명)는 표를 종류·`table_width`·`has_column_header`·`has_children`으로 대조한다. 되돌리기 가능 여부 규칙(`rollback_available` 등)은 같은 append의 다른 블록과 같다. 다른 블록 종류의 결과는 지금과 같다.
+- AC-10(확인·되돌리기): 블록 수 셈은 지금 append와 같이 **최상위 블록 기준**이다(표 1개 = 1, 행은 세지 않음. `appended`·`verification.blocks`·`block_count`). PATCH 응답에는 표 블록 하나가 오고, 되돌리기 대상(`block_ids`)은 표 블록 id 하나다(표를 휴지통에 넣으면 행도 함께 사라진다). 표가 있으면 확인 단계에서 표마다 `blocks/<표>/children`을 따로 읽어 행 수와 칸 글을 입력과 대조한다. 행이 빠지거나 더 있거나 칸 글이 다르면 `blocks_match`는 false다. 이 읽기가 실패하면 `verification.error`에 남기고 `blocks_match`는 true로 두지 않는다. PATCH 응답 id가 불완전해 삽입 증명(`children_diff`·`response_prefix`)으로 id를 정할 때는, 표 후보의 외형(종류·`table_width`·`has_column_header`·`has_children`)이 맞고 **그 후보의 행을 읽어 행 수·순서·칸 글이 입력과 모두 같을 때만** 맞는 블록으로 인정한다. 행이 다르거나 행 읽기가 실패하면 증명 실패이고, 지금의 불완전 갈래(`ok` false, `status` `unknown`, 되돌리기 기록 `incomplete`)로 간다. 그 표 id로 `block_ids`를 확정하거나 자동 되돌리기를 하지 않는다. 되돌리기 가능 여부 규칙(`rollback_available` 등)은 같은 append의 다른 블록과 같다. 다른 블록 종류의 결과는 지금과 같다.
 - AC-11(쪽 읽기): `page` 읽기 결과에서 표 블록은 `type:"table"`과 행별 칸 글(`rows`)을 보여 준다(300블록 읽기 한도 안에서). 다른 블록의 출력 모양은 같다.
 - AC-12(안내): `notion` 스키마의 `paragraphs` 설명에 표 형식 한 줄을 더한다. 블록 API의 common_id 요구와 마크다운 API 범위 제한은 바꾸지 않는다.
 

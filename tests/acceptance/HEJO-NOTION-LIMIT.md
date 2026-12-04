@@ -30,7 +30,9 @@
 | AT-NL-14 | AC-09 | (a) 행 길이 2·3 섞임 (b) `rows:[]` (c) 목록 블록 `children` 안의 표 (d) `{type:"table", rows:[…], text:"x"}` (e) 칸 글 2001자 (f) 표 1개(행 60) + 문단 41개(전체 102) | 모두 노션 호출 전 거부, 쓰기 HTTP 0회 | (a)~(e) 거부 이유가 'unknown block type'으로 다름. 기준에서는 실패로 친다 |
 | AT-NL-15 | AC-10 | AT-NL-12 입력. 가짜 노션: PATCH 응답 `results` = 표 블록 1개(`has_children` true), 이후 GET `blocks/<표>/children` = 행 3개(입력과 같은 칸 글) | 결과 `appended` = 1, `verification.blocks` = 1, `blocks_match` true, 되돌리기 기록의 `block_ids` = [표 id] 하나, 표 행 GET 1번, `rollback_available`이 같은 호출에 문단 1개만 넣었을 때와 같음 | 실패 |
 | AT-NL-15b | AC-10 | 같은 입력. 표 행 GET이 (a) 행 2개(하나 빠짐) (b) 행 4개 (c) 칸 글 하나가 다름 (d) 500 | (a)(b)(c) `blocks_match` false. (d) `verification.error` 있음, `blocks_match`가 true 아님. 넷 모두 쓰기 결과(`ok`)는 PATCH 기준 그대로 | 실패 |
-| AT-NL-15c | AC-10 | 같은 입력에서 PATCH 응답 id 수가 입력과 달라 삽입 증명(`children_diff`)으로 가는 경우: 직전·직후 직접 하위 목록에 새 표 1개 | 삽입 증명이 표를 맞는 블록으로 인정(`verification.method` = `children_diff`, `block_ids` = [표 id]) | 실패 |
+| AT-NL-15c | AC-10 | 같은 입력에서 PATCH 응답 `results`가 비어(id 0개) 삽입 증명(`children_diff`)으로 가는 경우: 직전·직후 직접 하위 목록에 새 표 1개, 그 표의 행 GET = 입력과 같은 행 3개 | 증명 성공, `verification.method` = `children_diff`, `block_ids` = [표 id], 되돌리기 기록에 `incomplete` 없음 | 실패 |
+| AT-NL-15d | AC-10 | 15c와 같되 새 표의 외형(2열·헤더 있음)은 같고 행 GET이 (a) 칸 글 하나 다름 (b) 행 순서 바뀜 (c) 행 2개 (d) 500 | 넷 모두 증명 실패: 결과 `ok` false·`status` `unknown`, 되돌리기 기록 `incomplete` true, `block_ids`에 그 표 id 없음, 그 id로 되돌리기(휴지통) 요청 0회 | 실패 |
+| AT-NL-15e | AC-10 | `response_prefix` 경로(PATCH 응답 id가 입력보다 많고 직전 목록 없음)에서 15d (a)와 같은 다른 내용 표 | 증명 실패, 15d와 같은 결과 | 실패 |
 | AT-NL-16 | AC-11 | P 본문에 `table`(has_children) + `table_row` 2개 | `page` 결과에 `{type:"table", rows:[[…],[…]]}` 형태로 칸 글이 보임. 다른 블록 출력 모양은 기준과 같음 | 실패(칸 글 없음) |
 | AT-NL-17 | AC-12·07 | `notion` 스키마 | `paragraphs` 설명에 `table` 형식이 있고, 오류 안내에 `NOTION_RATE_LIMITED`·`NOTION_BUDGET_EXCEEDED`(300회·180초)의 뜻이 있다 | 실패 |
 | AT-NL-20 | AC-13 | 임시 홈에 `shared/hejo/files/<id>/` + NFD 이름 파일, 기록장 `_meta.files`에 같은 NFD 경로·직원 A. 직원 A 홈에서 `doc_read`·`read_file` 허용 검사에 NFC 경로 / NFD 경로 / (반대로 NFC 저장·NFD 요청) | 모두 허용, 돌려준 경로가 디스크의 그 파일(`is_file`, 같은 inode) | NFC 요청 실패 |
