@@ -1,6 +1,6 @@
 # HEJO-NOTION-LIMIT-20261204 노션 한도 늘리기와 오류 고침
 
-- 상태: 초안 3판(계획 검증 1·2회차 반영, [plan-review.md](plan-review.md)) · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
+- 상태: 초안 4판(사장 관측 1회차 반영 REQ-NL-05 추가. 계획 검증 1·2회차 반영, [plan-review.md](plan-review.md)) · 2026-12-04 · 승인: 사장 범위·수치 결정(아래 0.1) 완료, 화면 계획 승인 대기
 - 기준: hejo `99e61e2`(문서만), 운영 저장소 main `84f2476f9b0e988a115b1be6680c741672f95760`
 - 실제 대상(직원·방·스레드·쪽 id): 운영 저장소 `docs/changes/HEJO-NOTION-LIMIT-20261204/ops-targets.md`
 - 운영 모드: 연합개발(교차 모델)
@@ -11,6 +11,7 @@
 |---|---|---|---|---|
 | 노션 호출 한도·HTTP 오류 처리·표 블록 붙이기·쪽 읽기의 표 표시 | 기본 선반(키트) | 그 공항 조립 층 team-kit `lib/hermes_packs/notion/api.py` | team-kit 개발 | team-kit 갱신 때 교체 |
 | 노션 허용 범위(조상) 확인 | 기본 선반(키트) | team-kit `lib/hermes_facility/app_scope.py` `notion_request` | team-kit 개발 | team-kit 갱신 때 교체 |
+| 업무 담당 노션 가이드북(표 넣는 길 안내) | 기본 선반(키트) | 그 공항 조립 층 `roles/work/skills/notion/SKILL.md`(조립 결과 = 직원 `skills/hippo/hippo-notion/SKILL.md`, `owner/skill-assembly.yaml`이 대응) | team-kit 개발(원본 수정 → 조립기 `hermes-skill-assemble --write`) | team-kit 갱신 때 교체 |
 | hejo 첨부 읽기 허용 대조 | 기본 선반(키트) | team-kit `lib/hermes_packs/files_docs/files.py` `hejo_attachment` | team-kit 개발 | team-kit 갱신 때 교체 |
 | 첨부 파일·기록장 `_meta.files` | 공용 창고 | `<HOME>/shared/hejo/files`, `shared/hejo/journal` | 시설 런타임(문) | 영구. **읽기만, 이 작업은 바꾸지 않음** |
 | 노션 허용 쪽 선택·쓰기 범위 값 | 사장 금고·직원 설정 | 금고 `apps.*`, 직원 `config.yaml` `notion.*` | 사장(설정 화면) | **바꾸지 않음** |
@@ -62,6 +63,12 @@
 - AC-14(경계 유지): 세 도구 모두에서 다른 직원에게 붙은 첨부, 기록장에 없는 파일, `shared/hejo/files/<id>/<이름>` 밖 경로, `.`으로 시작하는 id는 지금처럼 거부한다.
 
 **NFR-NL-01** 고친 뒤 기존 notion·app_scope·files 관련 시험의 실패 노드가 기준보다 늘지 않는다(기대값 변경 금지. AC-03 수치를 직접 단정하는 기존 시험이 있으면 그 단정만 새 수치로 고치고 impl-report에 목록을 적는다).
+
+**REQ-NL-05 업무 담당이 표를 넣을 때 막힌 길이 아니라 append로 간다(사장 관측 1회차, 2026-12-04 11:24).**
+배경 [확인]: 서버 적용 뒤 사장이 "다시 표로 바꿔줘"를 요청했다. 쪽 읽기는 한도 오류 없이 끝났다(REQ-NL-01 관측). 그러나 직원은 `api` `patch-block-children`(→ `WORK_SCOPE_CONTEXT_REQUIRED`)과 `api` `create-database`(→ "확장 API 쓰기는 전체 연결 범위…")를 시도했다. 그리고 "기본 추가 기능에는 표 형식이 없다"고 보고했다. 원인은 둘이다. (가) 업무 담당 가이드북 `roles/work/skills/notion/SKILL.md` "전체 문서 API" 절은 본문 블록을 `patch-block-children`으로 다루라고 안내한다. 그런데 업무 담당에게 이 길은 common_id 없는 쪽에서 막혀 있다. (나) `notion`은 지연 도구라 직원이 스키마 설명(표 형식)을 따로 열어 보지 않으면 모른다. 그리고 막힌 길의 오류 문구는 대신 쓸 길을 알려 주지 않는다.
+- AC-15(가이드북): 업무 담당 가이드북에 다음 규칙을 한 곳에 적는다. common_id 없는 쪽에 본문(문단·목록·표)을 더할 때는 `notion(action="append", page_id, paragraphs)`를 쓴다. 표는 `{type:"table", rows:[[…]], header?}`다. 행 포함 호출당 100블록이 한도이고 넘으면 나눈다. 표 넣기에 `patch-block-children`·`create-database`·마크다운 API를 쓰지 않는다. 기존 목록 본문을 표로 바꿀 때는 표를 먼저 append하고 옛 블록 정리는 삭제 승인으로 한다. 기존 "본문은 … patch-block-children" 문장은 이 규칙과 어긋나지 않게 고친다(common_id가 있는 공용 업무에서만 블록 API). 조립 뒤 직원 쪽 `hippo-notion/SKILL.md`에 같은 문장이 있다.
+- AC-16(막힌 길 안내): 업무 담당 호출에서 `WORK_SCOPE_CONTEXT_REQUIRED`와 "확장 API 쓰기는 전체 연결 범위를 허용한 프로필에서만 실행합니다." 오류 문구 뒤에 한 문장을 붙인다. 내용은 "본문·표 추가는 action=append(paragraphs, 표는 type:table)로 한다."이다. 오류 앞부분(기존 문구)은 그대로 두어 기존 판정·시험과 맞춘다. 거부 자체(쓰기 0회)는 바뀌지 않는다.
+- AC-17(사장 관측): 사장이 같은 스레드에서 다시 표를 요청하면 직원이 `append`의 `table`로 표를 넣는다. 그 시간대 로그에 `notion_budget_exceeded` 0이다(= AT-NL-31).
 
 ## 3. 설계
 

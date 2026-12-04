@@ -1,11 +1,11 @@
-[설계 인계: HEJO-NOTION-LIMIT-20261204 / 노션 한도 늘리기와 오류 고침] · 3판(계획 검증 1·2회차 반영, [plan-review.md](plan-review.md))
+[설계 인계: HEJO-NOTION-LIMIT-20261204 / 노션 한도 늘리기와 오류 고침] · 4판(사장 관측 1회차로 TASK-03·04 추가. 계획 검증 1·2회차 반영, [plan-review.md](plan-review.md))
 
 ## 칸·원본·쓰기 주체·수명
 [spec.md 0절](spec.md#0-칸원본쓰기-주체수명)을 따른다. 새 칸·새 파일·새 설정 없음. 고칠 원본은 team-kit `notion/api.py`, `hermes_facility/app_scope.py`, `files_docs/files.py` 세 파일이다.
 
 0. **기준**
    - 운영 저장소 main `84f2476f9b0e988a115b1be6680c741672f95760`. 2026-12-04 확인: 서버 실행 원본(`~/.hermes/plugin-store/team-kit/lib/…`)의 세 파일과 `notion/operations.py`가 이 커밋의 같은 파일과 바이트 같다.
-   - spec 3판 · 2026-12-04 · 승인: 사장 범위·수치 결정(spec 0.1), 화면 계획 승인 대기. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
+   - spec 4판 · 2026-12-04 · 승인: 사장 범위·수치 결정(spec 0.1), 화면 계획 승인 대기. 화면 승인은 TASK-02의 게이트웨이 재시작 1회와 롤백 1회에 대한 **운영 작업 허가**다 · 운영 모드: 연합개발(교차 모델)
 1. **공식 문서:** [spec.md](spec.md), [tasks.md](tasks.md), 수락 시험 [tests/acceptance/HEJO-NOTION-LIMIT.md](../../../tests/acceptance/HEJO-NOTION-LIMIT.md), [docs/ARCHITECTURE.md](../../ARCHITECTURE.md). 실제 대상: 운영 저장소 `docs/changes/HEJO-NOTION-LIMIT-20261204/ops-targets.md`. 앞선 작업: [HEJO-CLICK-PROOF](../HEJO-CLICK-PROOF-20261202/spec.md) REQ-CP-05·06(진단 줄·append 세기 생략).
 2. **요구와 수락 기준:** REQ-NL-01(범위 확인 재사용·한도 300회·180초, AC-01~04), REQ-NL-02(HTTP 오류 로그·429 재시도, AC-05~07), REQ-NL-03(표 붙이기·쪽 읽기 표 표시, AC-08~12), REQ-NL-04(첨부 NFC/NFD, AC-13·14).
 3. **유지할 계약:** 허용 범위 판정 규칙(조상 따라 올라가기, 보관·휴지통 거부, `APP_OUT_OF_SCOPE`/`APP_SCOPE_UNVERIFIED` 문구), `work_block_scope`의 common_id 요구, 마크다운 API 범위 검사, `NOTION_BUDGET_EXCEEDED` 문구와 진단 줄 형식(HEJO-CLICK-PROOF AC-13·14), 128개·중복 열쇠 규칙, append 세기 생략(REQ-CP-06), 기존 블록 종류의 PATCH 본문·결과 모양, 되돌리기 규칙, `hejo_attachment`의 거부 조건, 첨부 거부 문구.
@@ -35,6 +35,21 @@
    - 실패 시: 백업 복원 → `--check` → 재시작.
    - 운영 `./sync`·main 커밋·푸시는 하지 않는다(계획 담당이 판정 뒤 정리).
    - 사장에게 보낼 실제 hejo·Slack 메시지를 만들지 않는다. AT-NL-31·32는 사장이 한다.
+
+   **TASK-03 (가이드북·오류 안내 후보, 운영 저장소, TASK-01 브랜치 위에 이어서)**
+   - 같은 worktree·브랜치(`hermes-hejo-jino-notion-limit-20261204`, 현재 `af74d961`)에서 이어서 커밋한다. 증거는 `.build/notion-limit/task03/`이다.
+   - 고칠 곳은 셋이다. (가) `hermes/roles/work/skills/notion/SKILL.md` "전체 문서 API" 절(spec AC-15). (나) `team-kit/lib/hermes_packs/notion/api.py` `work_block_scope`의 오류 문구 뒤 안내(AC-16). (다) `team-kit/lib/hermes_packs/notion/operations.py` 확장 API 쓰기 거부 문구 뒤 안내(AC-16). 그 밖의 파일은 바꾸지 않는다.
+   - 가이드북은 조립기의 `--write` 대상이다. `owner/skill-assembly.yaml`의 sha256 갱신이 조립기 몫이면 서버 단계(TASK-04)에서 한다. 저장소에는 원본만 커밋한다.
+   - AT-NL-23·24를 `test_notion_limit.py`에 더한다. 24는 원본 파일 문장 검사로 해도 된다. 기준(`af74d961`)에서 실패를 `task03/cause.log`에 적는다. 기존 notion 시험이 두 오류 문구를 정확히 비교하면 앞부분 일치로 통과해야 한다. 기대값은 바꾸지 않는다. 안 되면 멈추고 보고한다.
+   - 관련 시험 전체를 `af74d961`과 후보에서 비교한다. 새 실패가 0이어야 한다.
+   - 커밋은 `git commit --only`로 한다.
+
+   **TASK-04 (서버 적용, 계획 담당이 TASK-03을 검증한 뒤에만)**
+   - 사전 대조: 실행 원본 `api.py` sha256 = `af74d961`의 같은 파일, `operations.py`·`~/.hermes/roles/work/skills/notion/SKILL.md` = `84f2476f`의 같은 파일, `hermes-skill-assemble --check --profile tiny-hippo` 차이 0, 게이트웨이 running, 처리 중 작업 0. 다르면 멈춘다.
+   - 백업: `~/Library/Application Support/hejo-backups/notion-limit-<후보 짧은 해시>/`(0700)에 위 두 파일, 원본 가이드북, 직원 쪽 조립 가이드북(`profiles/tiny-hippo/skills/hippo/hippo-notion/SKILL.md`), `owner/skill-assembly.yaml`을 둔다.
+   - 교체 → `hermes-skill-assemble --write --profile tiny-hippo`(거부하면 멈춘다) → `--check` 차이 0 → `hermes-plugin-store --check` 0 → 게이트웨이 정지·시작 1회 → AT-NL-33.
+   - 실패 시: 백업 복원 → 두 `--check` → 재시작.
+   - 운영 `./sync`·main 커밋·푸시·실제 메시지는 하지 않는다.
 
    - 병렬 갈래: 없음(파일 겹침: `notion/api.py`를 한도·HTTP 오류·표 세 부분이 함께 고침. 갈래 3개 미만으로 나뉨)
 10. **가정·미확정:** [가정] `NOTION_HTTP_ERROR`가 429였다(spec 1.2). 틀려도 AC-05 로그 줄로 다음 발생 때 가린다. [가정] 노션은 429 요청을 처리하지 않는다(AC-06, 노션 API 문서). 착수 차단 없음.

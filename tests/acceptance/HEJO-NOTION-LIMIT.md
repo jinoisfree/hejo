@@ -40,10 +40,14 @@
 | AT-NL-21 | AC-14 | 같은 문서·이미지 첨부를 `doc_read`·`read_file`·`vision_analyze` 각각으로: 직원 B 홈에서(NFC·NFD 둘 다) / 기록장에 없는 파일 / `files` 밖 / `.`으로 시작하는 id | 모두 거부(도구별 기존 문구) | 통과 |
 | AT-NL-22 | NFR-NL-01 | notion·app_scope·files 관련 기존 시험 전부(`tests/test_notion*.py`, `test_app_scope*.py`, `test_files.py`, `test_tiers_files_bridge.py`, `test_project_attachments.py`) | 기준 대비 실패 노드가 같거나 줄어듦. 수치 단정 변경은 목록으로 보고 | — |
 
+| AT-NL-23 | AC-16 | 업무 담당 홈에서 (a) `api` `patch-block-children`(common_id 없음) (b) `api` `update-page-markdown` / `create-database`(쓰기 범위가 정해진 프로필) | 오류가 각각 기존 문구로 시작하고 `action=append`와 `type:table` 안내 문장을 포함함. 노션 쓰기 HTTP 0회 | 안내 문장 없음(실패) |
+| AT-NL-24 | AC-15 | 임시 조립 홈에서 `hermes-skill-assemble --write`(또는 서버에서 `--check` 차이 0) 뒤 업무 담당 노션 가이드북 | `type:"table"`·`action="append"`·"patch-block-children·create-database·마크다운 API를 표 넣기에 쓰지 않는다" 취지 문장이 있다. 본문 블록 API 안내는 common_id 있는 공용 업무로 한정돼 있다 | 없음(실패) |
+
 ## 수동·실환경 시험
 
 | 시험 ID | AC | 방법 | 합격 기준 | 증거 수준 |
 |---|---|---|---|---|
 | AT-NL-30 | 전체 | 서버 적용(handoff TASK-02) | 실행 원본 세 파일 sha256 = 후보, `hermes-plugin-store --check` 0, 재시작 1회 뒤 플랫폼 모두 연결, 재시작 뒤 10분 새 오류 줄 0 | 3 |
 | AT-NL-31 | AC-01·04·08 | 사장이 신고 스레드에서 "표로 바꿔줘"를 다시 요청 | 직원이 쪽을 읽고 표를 넣음. 그 시간대 로그에 `notion_budget_exceeded` 0, 직원 보고에 표 넣기 성공 | 4 |
+| AT-NL-33 | AC-15·16 | 서버 적용(handoff TASK-04) | 실행 원본 `api.py`·`operations.py` sha256 = 후보, 원본 가이드북 = 후보, `hermes-skill-assemble --check --profile tiny-hippo` 차이 0, `hermes-plugin-store --check` 0, 재시작 1회 뒤 연결·새 오류 0 | 3 |
 | AT-NL-32 | AC-13 | 사장이 아무 방에서 한글 이름 엑셀과 한글 이름 사진을 올려 읽기·보기 요청 | 직원의 `doc_read`·`vision_analyze`가 첨부 거부 없이 성공 | 4 |
