@@ -36,6 +36,7 @@ from . import room_request_proposal as room_proposals
 
 log = logging.getLogger(__name__)
 _reply_task = ContextVar("hejo_reply_task", default=None)
+_owner_event_recipient = ContextVar("hejo_owner_event_recipient", default=None)
 REPLY_STATES = {"asked", "answered", "closed"}
 
 
@@ -125,7 +126,19 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             raise ProfileUnserved()
         if require_idle and adapter._event_session_key(event) in adapter._active_sessions:
             raise ValueError("recipient_busy")
-        await adapter.handle_message(event)
+        # Enter through the primary's plugin wrapper while keeping the recipient's turn.
+        token = _owner_event_recipient.set((event, adapter))
+        try:
+            await self.handle_message(event)
+        finally:
+            _owner_event_recipient.reset(token)
+
+    async def handle_message(self, event):
+        delivery = _owner_event_recipient.get()
+        if delivery is not None and delivery[0] is event and delivery[1] is not self:
+            await delivery[1].handle_message(event)
+        else:
+            await super().handle_message(event)
 
     async def _forward(self, method, *args, metadata=None, chat_id=None, **kwargs):
         target = adapter_registry.connected()
