@@ -314,6 +314,10 @@ struct ConversationFailedSend: Identifiable {
     private(set) var drafts: [ConversationKey: ConversationDraft] = [:]
     /// The current composer's auto/new/thread place; bubbles use their real thread directly.
     var composeKey:ConversationKey?
+    private static let projectChiefID = "default"
+    static let projectChiefUnavailable = "비서실장 기본 프로필이 없어요."
+    let projectRequestDraftKey = ConversationKey(employee: ConversationController.projectChiefID, thread: UUID().uuidString.lowercased())
+    var projectChiefAvailable: Bool { model.employees.contains { $0.id == Self.projectChiefID } }
     private var newPostPlaces=Set<ConversationKey>()
     func registerNewPlace(_ key:ConversationKey){newPostPlaces.insert(key)}
     private var draftAddress:String
@@ -685,16 +689,19 @@ struct ConversationFailedSend: Identifiable {
         guard failure.workspace==replicaAddress else{return}
         if failure.shown != model.selectionIdentity {onShowFailure?(failure);return}
         if !failure.newPost && model.timeline(failure.key).isEmpty {notice="그 스레드를 아직 불러오지 못했어요. 잠시 뒤 다시 눌러 주세요.";return}
-        if !model.timeline(failure.key).isEmpty || model.rooms.contains(where:{$0.id==failure.key.employee}) {
+        let chiefRequest = failure.place == projectRequestDraftKey
+        if chiefRequest || !model.timeline(failure.key).isEmpty || model.rooms.contains(where:{$0.id==failure.key.employee}) {
             let inHome=failure.shown==HomeRoom.id
             let key=failure.newPost ? failure.place ?? failure.key:failure.key
-            moveDraft(from:composeKey,to:key,carry:model.selected==failure.key)
+            if !chiefRequest { moveDraft(from:composeKey,to:key,carry:model.selected==failure.key) }
             let current=drafts[key] ?? ConversationDraft()
             var files=failure.draft.attachments
             for file in current.attachments where !files.contains(file) {files.append(file)}
             guard files.count<=10 else {notice="첨부가 10개를 넘어 되살리지 못했어요. 지금 첨부를 줄인 뒤 다시 눌러 주세요.";return}
             drafts[key]=ConversationDraft(text:[failure.draft.text,current.text].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"),attachments:files,picks:current.picks.isEmpty ? failure.draft.picks:current.picks)
-            failures.removeAll{$0.id==id};model.select(key,notify:false,inHome:inHome)
+            failures.removeAll{$0.id==id}
+            if chiefRequest { composeKey = key }
+            else { model.select(key,notify:false,inHome:inHome) }
             onRestoreDraft?(key,failure.newPost,inHome)
             if onRestoreDraft==nil && !failure.newPost {onRevealThread?(key)}
             notice="";transferFailure=nil;notifyChange()
@@ -705,28 +712,39 @@ struct ConversationFailedSend: Identifiable {
         if drafts[key]?.isEmpty != false,let item=failures.first(where:{$0.key==key}) {
             restoreFailure(item.id)
             guard !failures.contains(where:{$0.id==item.id}) else{return}
+            if item.place == projectRequestDraftKey {
+                await sendCurrent(for: projectRequestDraftKey, shown: item.shown)
+                return
+            }
             if item.newPost {await sendCurrent();return}
         }
         await sendCurrent(for:key)
     }
-    func addAttachments(_ urls: [URL]) {
-        guard let key = composeKey ?? model.selected else { return }
+    func addAttachments(_ urls: [URL], for destination: ConversationKey? = nil) {
+        prepareDraftAddress()
+        guard let key = destination ?? composeKey ?? model.selected else { return }
         let existing = drafts[key]?.attachments ?? []
         let result = ClipboardAttachments.validate(urls.filter { !existing.contains($0) }, available: max(0,10-existing.count))
         drafts[key, default: ConversationDraft()].attachments += result.files
         if let message = result.notice { notice = message }; notifyChange()
     }
     func removeAttachment(_ url: URL) { if let key = composeKey ?? model.selected { drafts[key]?.attachments.removeAll { $0 == url }; notifyChange() } }
-    func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil) async {
+    func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil,shown:String?=nil) async {
         guard let key=destination ?? model.selected else{return}
         let source=draftFrom ?? (destination==nil ? composeKey:nil) ?? key
         let draft=drafts[source] ?? ConversationDraft()
-        let home=key.employee==HomeRoom.id || homeNew
+        let chiefRequest = source == projectRequestDraftKey
+        let home = !chiefRequest && (key.employee == HomeRoom.id || homeNew)
         let channel=home ? model.homeChannel:nil,picked=draft.picks.first
         var outgoing=draft,target=key
         if channel != nil {outgoing.text=model.home.channelPost(draft.text,picked:picked)}
         guard !outgoing.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !outgoing.attachments.isEmpty else{return}
-        if home {
+        if chiefRequest {
+            let room = shown ?? model.selectionIdentity
+            guard model.projectRoomAllowed(room), let project = model.groups[room], project.archived != true else { return }
+            guard projectChiefAvailable else { return }
+            target = ConversationKey(employee: Self.projectChiefID, thread: UUID().uuidString.lowercased())
+        } else if home {
             let employee:String
             if let channel {employee=channel.id}
             else {switch model.home.destination(text:outgoing.text,picked:picked) {
@@ -738,21 +756,21 @@ struct ConversationFailedSend: Identifiable {
         guard canSend else {
             let reason=transferMessage(GateFailure.notConnected)
             transferFailure=IslandFailure(message:reason,firstWords:IslandModel.firstLine(outgoing.text),retryKey:target,isSend:true)
-            saveFailure(target,draft:outgoing,reason:reason,place:source);drafts[source]=ConversationDraft();notifyChange();return
+            saveFailure(target,draft:outgoing,reason:reason,shown:shown,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         guard outgoing.text.utf8.count<=65_536 else {
             let reason="너무 큼 · 글은 64 KiB까지 보낼 수 있어요."
             transferFailure=IslandFailure(message:reason,firstWords:IslandModel.firstLine(outgoing.text),isSend:true)
-            saveFailure(target,draft:outgoing,reason:reason,place:source);drafts[source]=ConversationDraft();notifyChange();return
+            saveFailure(target,draft:outgoing,reason:reason,shown:shown,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source)
+        _=await transmit(target,draft:outgoing,place:source,shown:shown)
     }
-    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil) async ->Bool {
+    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
         let destination=sendFields(key,recipient:recipient ?? (bubble ? controlRecipient(key,working:true):nil))
-        if model.timeline(key).isEmpty {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
-        let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:model.selectionIdentity,newPost:model.timeline(key).isEmpty,at:clock(),revision:composeRevision,place:place ?? key)
+        if model.timeline(key).isEmpty, place != projectRequestDraftKey {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
+        let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:shown ?? model.selectionIdentity,newPost:model.timeline(key).isEmpty,at:clock(),revision:composeRevision,place:place ?? key)
         pending[id]=attempt;notice="";notifyChange()
         if !draft.attachments.isEmpty {activeUploads[key]=id;uploads[key]=IslandUpload(completed:0,total:draft.attachments.count) }
         defer {if activeUploads[key]==id,address==replicaAddress {uploads[key]=nil;activeUploads[key]=nil}}
@@ -765,6 +783,12 @@ struct ConversationFailedSend: Identifiable {
                 if activeUploads[key]==id {uploads[key]=IslandUpload(completed:uploaded.count,total:draft.attachments.count)}
             }
             guard address == client.store.settings.address, epoch == client.connectionEpoch, canSend else { throw GateFailure.notConnected }
+            if place == projectRequestDraftKey, !projectChiefAvailable {
+                pending[id] = nil
+                failPending(attempt, reason: Self.projectChiefUnavailable)
+                notifyChange()
+                return false
+            }
             try await client.send(["v":1, "type":"send", "id":id, "thread":key.thread,
                                    "text":draft.text.trimmingCharacters(in:.whitespacesAndNewlines), "client_msg_id":id, "files":uploaded.map(\.fileID)].merging(destination){$1})
             model.markThreadRead(key)

@@ -35,7 +35,7 @@ import AppKit
     try check(model.messages["answer-one"]?.key==key && model.messages["answer-one"]?.speaker=="alpha","AT71 conversation scope differs from speaker")
     try check(model.sidebar.zone(room)==model.sidebar.sections[0].id && model.sidebar.items.first{$0.id==room}?.members==["alpha","beta"],"AT70 new group in first section faces")
     try check(model.header(room).title=="시험 방" && model.header(room).description=="함께 확인","AT70 canonical room title description")
-    let view=ConversationView(controller:controller);view.frame=CGRect(x:0,y:0,width:850,height:620);view.chooseEmployee(room);view.refresh()
+    let view=ConversationView(controller:controller);view.frame=CGRect(x:0,y:0,width:850,height:620);view.chooseEmployee(room);view.roomThreadList.newThread.performClick(nil);view.refresh()
     try check(view.editor.editor.mentions==["직원 A","직원 B"],"AT71 autocomplete only room members")
     view.editor.editor.string="@직원";view.editor.editor.setSelectedRange(NSRange(location:3,length:0))
     var choice=0;let candidates=view.editor.editor.completions(forPartialWordRange:NSRange(location:0,length:3),indexOfSelectedItem:&choice)

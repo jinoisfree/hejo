@@ -66,7 +66,7 @@ import AppKit
     let selected = try homeRequire(model.selected?.employee, "successful room selection")
     try check(!model.isHome && !competingIDs.contains(selected) && model.groups[selected]?.title == "동일 프로젝트"
               && view.roomThreadList.rows.isEmpty, "only the saved request UUID selects the empty room")
-    view.createThread()
+    view.roomThreadList.newThread.performClick(nil)
     try check(controller.composeKey?.employee == selected && view.sendTarget?.employee == selected,
               "new thread targets the created room")
 

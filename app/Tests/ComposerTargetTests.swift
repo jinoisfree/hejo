@@ -49,11 +49,12 @@ import AppKit
     try await seedProjectLayout(model, room: group)
     seq+=1;controller.receive(["v":1,"type":"room","seq":seq,"room":["id":group,"title":"공동 방","members":["alpha","beta"],"lead":"alpha"]])
     ui.chooseEmployee(group);ui.refresh();ui.layoutSubtreeIfNeeded()
+    let modes=homeDescendants(ui,ComposerButton.self).filter{$0.mode}
+    try check(modes.first{$0.chosen}?.isEnabled==false && modes.first{$0.chosen}?.accessibilityLabel()?.hasSuffix(", 선택됨")==true,"AT88 selected mode cannot be pressed and reports selection")
+    ui.roomThreadList.newThread.performClick(nil);ui.layoutSubtreeIfNeeded()
     let mentions=homeDescendants(ui,ComposerFaces.self).first!;mentions.layoutSubtreeIfNeeded()
     try check(mentions.buttons.count==2 && mentions.buttons[0].toolTip=="@직원 A" && mentions.buttons[0].accessibilityLabel()=="직원 A 멘션","AT88 group mention labels and tooltips")
     try check(mentions.buttons[0].frame.size==CGSize(width:32,height:32) && mentions.buttons[1].frame.minX==34,"AT88 mention 24pt face with 4pt padding and 2pt spacing")
-    let modes=homeDescendants(ui,ComposerButton.self).filter{$0.mode}
-    try check(modes.first{$0.chosen}?.isEnabled==false && modes.first{$0.chosen}?.accessibilityLabel()?.hasSuffix(", 선택됨")==true,"AT88 selected mode cannot be pressed and reports selection")
     let picker=ui.attachmentPicker();try check(picker.message=="보낼 사진이나 파일을 고르세요." && picker.prompt=="첨부" && picker.level == .modalPanel && picker.allowsMultipleSelection && !picker.canChooseDirectories,"AT88 chooser configuration")
     var finishPicking:((NSApplication.ModalResponse)->Void)?
     ui.chooseFiles={_,done in finishPicking=done}

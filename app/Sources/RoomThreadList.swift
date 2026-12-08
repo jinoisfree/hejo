@@ -13,6 +13,7 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     let table = NSTableView()
     private let scroll = NSScrollView()
     private let title = NSTextField(labelWithString: "채팅 목록")
+    let newThread = FileChip(title: "")
     private var scope: String?
     private var updating = false
     private(set) var rows: [ConversationThread] = []
@@ -41,6 +42,8 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         table.backgroundColor = .clear
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.action = #selector(chooseClickedRow)
         table.setAccessibilityLabel("채팅 목록")
 
         scroll.documentView = table
@@ -48,6 +51,12 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         addSubview(title)
+        newThread.isBordered = false
+        newThread.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
+        newThread.imagePosition = .imageOnly
+        newThread.toolTip = "이 방에 새 글"
+        newThread.setAccessibilityLabel("이 방에 새 글")
+        addSubview(newThread)
         addSubview(search)
         addSubview(scroll)
     }
@@ -57,7 +66,9 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     override func layout() {
         super.layout()
         let inset = min(CGFloat(10), bounds.width / 8)
-        title.frame = CGRect(x: inset, y: 7, width: max(0, bounds.width - inset * 2), height: 17)
+        let buttonWidth: CGFloat = 20
+        title.frame = CGRect(x: inset, y: 7, width: max(0, bounds.width - inset * 2 - buttonWidth), height: 17)
+        newThread.frame = CGRect(x: max(inset, bounds.width - inset - buttonWidth), y: 3, width: buttonWidth, height: 22)
         search.frame = CGRect(x: inset, y: 28, width: max(0, bounds.width - inset * 2), height: 22)
         scroll.frame = CGRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
     }
@@ -136,6 +147,12 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !updating, rows.indices.contains(table.selectedRow) else { return }
         onChoose?(rows[table.selectedRow].key)
+    }
+
+    @objc private func chooseClickedRow() {
+        let row = table.clickedRow
+        guard !updating, row == table.selectedRow, rows.indices.contains(row) else { return }
+        onChoose?(rows[row].key)
     }
 
     func controlTextDidChange(_ notification: Notification) {

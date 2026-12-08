@@ -94,7 +94,8 @@ import UniformTypeIdentifiers
     func endReadingResize(){history.endReadingResize();isReadingResize=false;reportOpenHeight()}
     func tickWorkspaceMotion(){
         let now=motionTime();bannerFraction=bannerMotion.value(now);chipFraction=chipMotion.value(now)
-        replyButton.selection=modeMotion.value(now);newButton.selection=1-(replyButton.selection ?? 1)
+        replyButton.selection=modeMotion.value(now)
+        newButton.selection = groupID != nil && !replyMode && !projectRequestMode ? 0 : 1 - (replyButton.selection ?? 1)
         replyButton.needsDisplay=true;newButton.needsDisplay=true;needsLayout=true
         if ![bannerMotion,chipMotion,modeMotion].contains(where:{$0.pending(now)}) {workspaceTimer?.invalidate();workspaceTimer=nil}
     }
@@ -132,6 +133,8 @@ import UniformTypeIdentifiers
     private var openThread:ConversationKey?, newKeys:[String:ConversationKey]=[:], expandedMessages=Set<String>()
     private(set) var sidebarWidth=ConversationSidebar.width
     private(set) var replyMode=true
+    private var projectRequestMode = false
+    private let projectRequestTitle = "비서실장 요청"
     private(set) var pickingFiles=false
     var chooseFiles:(NSOpenPanel,@escaping(NSApplication.ModalResponse)->Void)->Void = {panel,then in panel.begin(completionHandler:then)}
     private var shownSidebarWidth=ConversationSidebar.width, searchOpen=false, editorHeight:CGFloat=17
@@ -182,9 +185,11 @@ import UniformTypeIdentifiers
         searchResults.onChoose={ [weak self] _,line in self?.revealSearch(line) }
         roomThreadList.onSearch = { [weak self] in self?.refresh() }
         roomThreadList.onChoose = { [weak self] key in
-            guard let self, key.employee == self.groupID else { return }
+            guard let self, key.employee == self.groupID,
+                  !self.replyMode || self.controller.composeKey != key else { return }
             self.chooseThread(key)
         }
+        roomThreadList.newThread.invoke = { [weak self] in self?.createThread() }
         sidebarSearch.onClear={ [weak self] in self?.employeeSearch.stringValue="";self?.refresh() }
         sidebarBlank.toggle={ [weak self] in self?.cycleSidebarWidth() }
         for stack in [noticeBar,failureBar] {stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=6}
@@ -197,7 +202,11 @@ import UniformTypeIdentifiers
         attachments.orientation = .horizontal; attachments.spacing=6
         attachmentScroll.documentView=attachments; attachmentScroll.drawsBackground=false; attachmentScroll.hasHorizontalScroller=true; attachmentScroll.autohidesScrollers=true
         replyButton.mode=true;newButton.mode=true
-        replyButton.invoke={ [weak self] in self?.writeReply() }; newButton.invoke={ [weak self] in self?.createThread() }
+        replyButton.invoke={ [weak self] in self?.writeReply() }; newButton.invoke={ [weak self] in
+            guard let self else { return }
+            if self.groupID == nil { self.createThread() }
+            else { self.chooseProjectRequest() }
+        }
         attachButton.invoke={ [weak self] in self?.attach() }; sendButton.invoke={ [weak self] in self?.send() }; sendButton.chosen=true
         inputBackground.wantsLayer=true; inputBackground.layer?.borderWidth=1
         editor.editor.delegate=self; editor.editor.formattingController=formatting; formatting.editor=editor.editor
@@ -231,7 +240,14 @@ import UniformTypeIdentifiers
             Task { @MainActor in self?.tickIsland() }
         }
         controller.onRestoreDraft={ [weak self] key,newPost,inHome in
-            guard let self else{return};self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
+            guard let self else{return}
+            if key == self.controller.projectRequestDraftKey {
+                self.finishMarkedDraft()
+                self.useProjectRequest()
+                return
+            }
+            self.projectRequestMode = false
+            self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
             if newPost {self.newKeys[self.placeNamespace]=key;self.controller.registerNewPlace(key)};self.controller.composeKey=key
             if !newPost {self.history.scrollTo(key.thread)}
         }
@@ -268,7 +284,9 @@ import UniformTypeIdentifiers
     }
     private func reveal(_ key:ConversationKey,inHome:Bool=false) {
         guard controller.model.allowsChatNavigation(key) else { return }
+        finishMarkedDraft()
         rememberPlace()
+        projectRequestMode = false
         let place=inHome ? HomeRoom.id:key.employee
         if identity != place { identity=place;windowed.reset() }
         writingPlace=controller.client.store.settings.address+"\u{1}"+place+(inHome ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
@@ -429,10 +447,16 @@ import UniformTypeIdentifiers
         else {lastPlaces[placeNamespace]=nil}
     }
     private func entry(_ employee:String,home:Bool) {
+        finishMarkedDraft()
         rememberPlace();controller.cancelFollowup();openThread=nil;searchHighlight=nil;searchHighlightThread=nil;enteredPlace=""
+        projectRequestMode = false
         let namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
         writingPlace=namespace;identity=employee;windowed.reset()
-        if let saved=restorablePlace(namespace, employee:employee, home:home) {
+        if !home, controller.model.groups[employee] != nil {
+            selectAutomatic(employee, home: false)
+            return
+        }
+        if let saved=restorablePlace(namespace) {
             automatic=autoKeys[namespace]==saved
             if automatic {controller.composeKey=saved;selectAutomatic(employee,home:home)}
             else if controller.model.timeline(saved).isEmpty,newKeys[namespace] != saved {
@@ -443,10 +467,8 @@ import UniformTypeIdentifiers
         }
         automatic=true;controller.composeKey=autoKey(namespace,employee:employee);selectAutomatic(employee,home:home)
     }
-    private func restorablePlace(_ place: String, employee: String, home: Bool) -> ConversationKey? {
+    private func restorablePlace(_ place: String) -> ConversationKey? {
         guard let saved = lastPlaces[place], !controller.draft(for: saved).isEmpty else { return nil }
-        if !home, controller.model.groups[employee] != nil,
-           saved != autoKeys[place], saved != newKeys[place] { return nil }
         return saved
     }
     private func autoKey(_ place:String,employee:String)->ConversationKey {
@@ -466,7 +488,15 @@ import UniformTypeIdentifiers
     }
     private func selectAutomatic(_ employee:String,home:Bool) {
         let model=controller.model,namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
-        let latest=home || model.groups[employee] != nil ? nil:newest(employee)
+        if !home, model.groups[employee] != nil {
+            let key = autoKey(namespace, employee: employee)
+            controller.registerNewPlace(key)
+            model.select(key, notify: false, markRead: false)
+            useProjectRequest()
+            return
+        }
+        projectRequestMode = false
+        let latest=home ? nil:newest(employee)
         let target=latest.flatMap{model.timeline($0).first?.role=="employee" ? $0:nil}
         replyMode=target != nil
         let key=target ?? autoKey(namespace,employee:employee)
@@ -485,8 +515,12 @@ import UniformTypeIdentifiers
     }
     func chooseThread(_ key:ConversationKey) {
         guard controller.model.allowsChatNavigation(key, allowDraft: true) else { return }
+        finishMarkedDraft()
         controller.cancelFollowup()
-        controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;replyMode=true; openThread=groupID == nil && openThread == key ? nil : key
+        if groupID != nil { controller.composeKey = key }
+        else { controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key) }
+        projectRequestMode = false
+        automatic=false;replyMode=true; openThread=groupID == nil && openThread == key ? nil : key
         if openThread != key,searchHighlightThread==key {searchHighlight=nil;searchHighlightThread=nil}
         controller.model.select(key,inHome:controller.model.isHome);controller.model.markAlertSeen(key)
         if openThread==key {history.scrollTo(key.thread,bottom:true)}
@@ -612,7 +646,9 @@ import UniformTypeIdentifiers
         for failure in shownFailures {
             let row=NSStackView();row.spacing=6;row.toolTip=failure.reason
             let warning=NSImageView();warning.image=NSImage(systemSymbolName:"exclamationmark.circle.fill",accessibilityDescription:nil);warning.contentTintColor = .systemRed;row.addArrangedSubview(warning)
-            let place=failure.newPost ? (model.isHome ? "새 대화":"새 글"):model.timeline(failure.key).first.map{"답글 · "+String(MessageFormat.plain($0.text).prefix(16))} ?? "답글"
+            let place = failure.place == controller.projectRequestDraftKey ? projectRequestTitle
+                : failure.newPost ? (model.isHome ? "새 대화":"새 글")
+                : model.timeline(failure.key).first.map{"답글 · "+String(MessageFormat.plain($0.text).prefix(16))} ?? "답글"
             let words=failure.draft.text.trimmingCharacters(in:.whitespacesAndNewlines)
             let what=words.isEmpty ? "파일 \(failure.draft.attachments.count)개":String(words.prefix(40))+(failure.draft.attachments.isEmpty ? "":" · 파일 \(failure.draft.attachments.count)개")
             let title=NSTextField(labelWithString:"보내지 못함 · "+place+" · "+what);title.font = .systemFont(ofSize:11);title.lineBreakMode = .byTruncatingTail;row.addArrangedSubview(title)
@@ -646,8 +682,28 @@ import UniformTypeIdentifiers
         if total == nil && reportedOpenHeight == nil { return }
         reportedOpenHeight = total; onOpenThreadHeight?(total)
     }
+    private func useProjectRequest() {
+        projectRequestMode = true
+        automatic = false
+        replyMode = false
+        controller.composeKey = controller.projectRequestDraftKey
+    }
+    private func chooseProjectRequest() {
+        guard groupID != nil else { return }
+        finishMarkedDraft()
+        controller.cancelFollowup()
+        useProjectRequest()
+        refresh()
+    }
+    private var projectReplyTarget: ConversationKey? {
+        guard let room = groupID, let key = openThread ?? controller.model.selected, key.employee == room,
+              controller.model.allowsChatNavigation(key), !controller.model.timeline(key).isEmpty else { return nil }
+        return key
+    }
     func createThread() {
         guard controller.model.selected != nil else{return}
+        finishMarkedDraft()
+        projectRequestMode = false
         controller.cancelFollowup();automatic=false;replyMode=false
         let place=placeNamespace,employee=controller.model.isHome ? HomeRoom.id:controller.model.selectionIdentity
         let key:ConversationKey
@@ -658,21 +714,38 @@ import UniformTypeIdentifiers
         controller.registerNewPlace(key);controller.composeKey=key;controller.model.select(key,inHome:controller.model.isHome)
     }
     func writeReply() {
+        if groupID != nil {
+            if let key = projectReplyTarget { chooseThread(key) }
+            return
+        }
         guard let key=(replyMode ? controller.model.selected:nil) ?? newest(controller.model.selectionIdentity) else{return}
         controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;controller.cancelFollowup();replyMode=true;openThread=key
         controller.model.select(key,inHome:controller.model.isHome);history.scrollTo(key.thread)
     }
-    func foldAll() {searchHighlight=nil;searchHighlightThread=nil;expandedMessages.removeAll();longReplyBases.removeAll();longReplyWindowBase=nil;openThread=nil;createThread()}
+    func foldAll() {
+        searchHighlight=nil;searchHighlightThread=nil;expandedMessages.removeAll()
+        longReplyBases.removeAll();longReplyWindowBase=nil;openThread=nil
+        if let groupID {
+            entry(groupID, home: false)
+            refresh()
+        } else {
+            createThread()
+        }
+    }
     func folded() {_=closeSearchIfOpen();foldAll();controller.folded()}
     var interruptible:ConversationKey? {
         guard let openThread,controller.model.typing[openThread] != nil else{return nil};return openThread
     }
     var sendTarget:ConversationKey? {
+        if groupID != nil, projectRequestMode {
+            return controller.projectChiefAvailable ? controller.projectRequestDraftKey : nil
+        }
         let key = replyMode ? controller.model.selected : interruptible ?? controller.model.selected
         return key.flatMap { controller.model.allowsChatNavigation($0, allowDraft: true) ? $0 : nil }
     }
     var composerPrompt:String {
         let model=controller.model
+        if groupID != nil, projectRequestMode { return projectRequestTitle }
         if !replyMode,let writing=interruptible {
             let speaker=model.typingPeople[writing]?.keys.sorted().first ?? writing.employee
             return model.name(speaker)+"에게 끼어들기…"
@@ -721,17 +794,18 @@ import UniformTypeIdentifiers
                 else { entry(HomeRoom.id, home: true) }
             }
             if let openThread, !model.allowsChatNavigation(openThread, allowDraft: true) { self.openThread = nil }
-            if model.selected==nil {identity="";automatic=false;replyMode=false;controller.composeKey=nil;openThread=nil}
+            if model.selected==nil {identity="";automatic=false;replyMode=false;projectRequestMode=false;controller.composeKey=nil;openThread=nil}
             else {
             if identity != model.selectionIdentity || writingPlace != placeNamespace {
                 identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
-                if let saved=restorablePlace(placeNamespace, employee:identity, home:model.isHome),autoKeys[placeNamespace] != saved {
+                if groupID == nil, let saved=restorablePlace(placeNamespace),autoKeys[placeNamespace] != saved {
                     automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
                 } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
             } else if automatic {selectAutomatic(identity,home:model.isHome)}
             else if replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
                 automatic=true;openThread=nil;let destination=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity)
-                controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true);selectAutomatic(identity,home:model.isHome)
+                if groupID == nil { controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true) }
+                selectAutomatic(identity,home:model.isHome)
             }
             }
             ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
@@ -754,10 +828,10 @@ import UniformTypeIdentifiers
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
             composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
-            if !model.isHome && composerMembers.count<2 {composerMembers=[]}
+            if projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
             composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
             composerFaces.homeStyle=model.isHome
-            editor.editor.mentions=(model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
+            editor.editor.mentions=projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
             addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
             let rowHeight = sidebarUsesList ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
@@ -812,13 +886,20 @@ import UniformTypeIdentifiers
             chipMotion.target(draft.attachments.isEmpty ? 0:1,now:motionTime(),immediate:reduceMotion())
             editor.editor.isEditable=selected != nil
             attachButton.isEnabled=selected != nil
-            replyButton.isEnabled = model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
-            replyButton.isEnabled = replyButton.isEnabled && !replyMode;newButton.isEnabled=replyMode
-            replyButton.chosen=replyMode;newButton.chosen = !replyMode;newButton.title=model.isHome ? "새 대화":"새 글"
-            replyButton.setAccessibilityLabel("답글"+(replyMode ? ", 선택됨":""));newButton.setAccessibilityLabel(newButton.title+(!replyMode ? ", 선택됨":""))
+            let isProject = groupID != nil
+            let hasReply = isProject ? projectReplyTarget != nil
+                : model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
+            replyButton.isEnabled = hasReply && !replyMode
+            newButton.isEnabled = isProject ? !projectRequestMode : replyMode
+            replyButton.chosen = replyMode
+            newButton.chosen = isProject ? projectRequestMode : !replyMode
+            newButton.title = isProject ? projectRequestTitle : model.isHome ? "새 대화" : "새 글"
+            replyButton.setAccessibilityLabel("답글"+(replyMode ? ", 선택됨":""))
+            newButton.setAccessibilityLabel(newButton.title+(newButton.chosen ? ", 선택됨":""))
             for button in [replyButton,newButton,sendButton] { button.needsDisplay=true }
             modeMotion.target(replyMode ? 1:0,now:motionTime(),immediate:reduceMotion())
-            notice.stringValue=controller.notice
+            notice.stringValue = projectRequestMode && !controller.projectChiefAvailable
+                ? ConversationController.projectChiefUnavailable : controller.notice
             ThreeTapDiagnostics.endSpan("refresh_composer", phase); phase = ThreeTapDiagnostics.startSpan()
             refreshWorkspaceBars();scheduleSearch()
             ThreeTapDiagnostics.endSpan("refresh_workspace", phase); phase = ThreeTapDiagnostics.startSpan()
@@ -1156,7 +1237,7 @@ import UniformTypeIdentifiers
         roomThreadList.search.stringValue = source.roomThreadList.search.stringValue
         highlightedMessageID=source.highlightedMessageID;highlightUntil=source.highlightUntil;drawerSelectedID=source.drawerSelectedID
         windowed=source.windowed;identity=source.identity;enteredPlace=source.enteredPlace
-        automatic=source.automatic;replyMode=source.replyMode;autoKeys=source.autoKeys;newKeys=source.newKeys;lastPlaces=source.lastPlaces
+        automatic=source.automatic;replyMode=source.replyMode;projectRequestMode=source.projectRequestMode;autoKeys=source.autoKeys;newKeys=source.newKeys;lastPlaces=source.lastPlaces
         composerAddress=source.composerAddress;writingPlace=source.writingPlace;sidebarWidth=source.sidebarWidth
         drawerShownWidth=source.drawerShownWidth;longReplyBases=source.longReplyBases;longReplyWindowBase=source.longReplyWindowBase
         reduceMotion=source.reduceMotion;motionTime=source.motionTime
@@ -1181,7 +1262,7 @@ import UniformTypeIdentifiers
         draftHint.stringValue=composerPrompt
         draftHint.isHidden = !editor.editor.string.isEmpty
         editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
-        sendButton.isEnabled=model.selected != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
+        sendButton.isEnabled=model.selected != nil && sendTarget != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
         sendButton.needsDisplay=true
     }
     func textDidChange(_ notification:Notification) {
@@ -1191,10 +1272,29 @@ import UniformTypeIdentifiers
         if !editor.editor.hasMarkedText(),editor.editor.rangeForUserCompletion.location != NSNotFound {editor.editor.complete(nil)}
     }
     func textViewDidChangeSelection(_ notification:Notification) { formatting.refresh() }
+    private func finishMarkedDraft() {
+        guard editor.editor.hasMarkedText(), let writingKey else { return }
+        editor.editor.unmarkText()
+        controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:writingKey)
+    }
     func send() {
-        let key=sendTarget,source=controller.composeKey ?? displayedKey,homeNew=controller.model.isHome && !replyMode && interruptible==nil
-        if key != displayedKey {openThread=key}
-        Task {await controller.sendCurrent(for:key,homeNew:homeNew,draftFrom:source)}
+        let credential = controller.client.store.settings.credentialAccount
+        if let room = groupID, projectRequestMode {
+            let key = controller.projectRequestDraftKey
+            Task {
+                guard credential == controller.client.store.settings.credentialAccount else { return }
+                await controller.sendCurrent(for: key, shown: room)
+            }
+            return
+        }
+        guard let key = sendTarget else { return }
+        let source = controller.composeKey ?? displayedKey
+        let homeNew = controller.model.isHome && !replyMode && interruptible == nil
+        if key != displayedKey { openThread = key }
+        Task {
+            guard credential == controller.client.store.settings.credentialAccount else { return }
+            await controller.sendCurrent(for: key, homeNew: homeNew, draftFrom: source)
+        }
     }
     @objc private func loadOlder() { _=windowed.older(loadedCount:threads.count,hasEarlier:false); refresh() }
     func attachmentPicker()->NSOpenPanel {
@@ -1204,9 +1304,17 @@ import UniformTypeIdentifiers
         return panel
     }
     private func attach() {
+        let source = controller.composeKey ?? displayedKey
+        let credential = controller.client.store.settings.credentialAccount
         let picker=attachmentPicker();pickingFiles=true;NSApp.activate(ignoringOtherApps:true)
         OptionWindows.prepare(picker)
-        chooseFiles(picker) { [weak self] response in self?.pickingFiles=false;if response == .OK {self?.controller.addAttachments(picker.urls)} }
+        chooseFiles(picker) { [weak self] response in
+            guard let self else { return }
+            self.pickingFiles = false
+            if response == .OK, let source, credential == self.controller.client.store.settings.credentialAccount {
+                self.controller.addAttachments(picker.urls, for: source)
+            }
+        }
     }
     private func paste(_ board:NSPasteboard)->Bool {
         guard let result=clipboard.read(board,available:max(0,10-controller.draft.attachments.count)) else { return false }
@@ -1402,7 +1510,8 @@ import UniformTypeIdentifiers
                     button.isEnabled=pressable && (word=="의견" || (word=="확인" && message.buttons.isEmpty) || self?.controller.canSend==true)
                     button.invoke={ [weak self] in
                         guard let self,pressable,self.controller.model.assessment(message.key).buttons.contains(message.id) else{return}
-                        self.replyMode=true;self.openThread=message.key;self.controller.model.select(message.key)
+                        if self.groupID != nil { self.chooseThread(message.key) }
+                        else { self.replyMode=true;self.openThread=message.key;self.controller.model.select(message.key) }
                         if !message.buttons.isEmpty {Task {await self.controller.click(message.buttons[index],message:message)}}
                         else if word=="확인" {self.controller.model.confirm(message)}
                         else if word=="의견" {self.window?.makeFirstResponder(self.editor.editor)}
