@@ -393,6 +393,11 @@
           "type": "boolean",
           "description": "Advertised only to clients requesting correlated project draft replies in hello.features."
         },
+        "project_direct_profiles": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+          "uniqueItems": true
+        },
         "rooms": {
           "type": "array",
           "items": {
@@ -513,6 +518,11 @@
           "type": "string",
           "minLength": 1
         },
+        "project_direct_profiles": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
+          "uniqueItems": true
+        },
         "employees": {
           "type": "array",
           "items": {
@@ -606,6 +616,9 @@
           "type": "string",
           "minLength": 1
         },
+        "project_direct_dm": {
+          "const": true
+        },
         "targeted": {
           "type": "boolean"
         },
@@ -648,6 +661,11 @@
       ],
       "dependentRequired": {
         "answer_to": ["room", "thread"]
+      },
+      "if": { "required": ["project_direct_dm"] },
+      "then": {
+        "required": ["id", "thread"],
+        "not": { "anyOf": [{ "required": ["room"] }, { "required": ["targeted"] }] }
       },
       "additionalProperties": false
     },

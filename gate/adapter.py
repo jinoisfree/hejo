@@ -699,7 +699,20 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         room_id = frame.get("room")
         employee = frame["employee"]
         thread = frame.get("thread") or str(uuid.uuid4())
+        project_direct = frame.get("project_direct_dm") is True
         async with self.files.lock:
+            if project_direct:
+                saved = next((row for row in self.journal.records if row.get("role") == "owner"
+                              and row.get("client_msg_id") == frame["client_msg_id"]), None)
+                if saved is not None:
+                    if (saved.get("_meta", {}).get("project_direct_dm") is True
+                            and saved["employee"] == employee and saved["thread"] == thread
+                            and saved["text"] == frame["text"]
+                            and [file["file_id"] for file in saved.get("files", [])] == frame.get("files", [])):
+                        await conn.send(self.server.project(saved, conn))
+                        return True
+                    await self.server.error("project_direct_unavailable", frame.get("id"), conn)
+                    return
             if room_id in self.journal.deleted_rooms:
                 await self.server.error("room_deleted", frame.get("id"), conn)
                 return
@@ -711,6 +724,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 await self.server.error('room_member_required', frame.get('id'), conn)
                 return
             known = {e["id"] for e in self.employees()}
+            if project_direct and employee not in roster.project_direct_profiles(known):
+                await self.server.error("project_direct_unavailable", frame.get("id"), conn)
+                return
             if employee not in known:
                 await self.server.error("unknown_employee", frame.get("id"), conn)
                 return
@@ -755,6 +771,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             try:
                 registrations = self.files.registration(employee, "owner", attachments)
                 internal = {"files":registrations, **({"recipients":targets} if room else {})}
+                if project_direct:
+                    internal["project_direct_dm"] = True
                 msg_id = str(uuid.uuid4())
                 await self._record({"type":"message", "msg_id":msg_id, "employee":employee,
                     "thread":thread, "role":"owner", "text":frame["text"], "files":attachments,

@@ -102,8 +102,9 @@ import UniformTypeIdentifiers
     func endReadingResize(){history.endReadingResize();isReadingResize=false;reportOpenHeight()}
     func tickWorkspaceMotion(){
         let now=motionTime();bannerFraction=bannerMotion.value(now);chipFraction=chipMotion.value(now)
-        replyButton.selection=modeMotion.value(now)
-        newButton.selection = groupID != nil && !replyMode && !projectRequestMode ? 0 : 1 - (replyButton.selection ?? 1)
+        let previewing = projectDirectInput != nil || blockedProjectPreview
+        replyButton.selection = previewing ? 0 : modeMotion.value(now)
+        newButton.selection = previewing || groupID != nil && !replyMode && !projectRequestMode ? 0 : 1 - (replyButton.selection ?? 1)
         replyButton.needsDisplay=true;newButton.needsDisplay=true;needsLayout=true
         if ![bannerMotion,chipMotion,modeMotion].contains(where:{$0.pending(now)}) {workspaceTimer?.invalidate();workspaceTimer=nil}
     }
@@ -142,6 +143,12 @@ import UniformTypeIdentifiers
     private(set) var sidebarWidth=ConversationSidebar.width
     private(set) var replyMode=true
     private var projectRequestMode = false
+    private struct ProjectDirectInput {
+        let key: ConversationKey
+        let previous: ConversationKey?
+        let name: String
+    }
+    private var projectDirectInput: ProjectDirectInput?
     private let projectRequestTitle = "비서실장 요청"
     private(set) var pickingFiles=false
     var chooseFiles:(NSOpenPanel,@escaping(NSApplication.ModalResponse)->Void)->Void = {panel,then in panel.begin(completionHandler:then)}
@@ -170,6 +177,14 @@ import UniformTypeIdentifiers
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
         for view in [headerDrag,brandDrag,island,employeeScroll,projectStaff,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList] { addSubview(view) }
         projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
+        projectStaff.onPreview = { [weak self] employee in
+            guard let self, self.groupID != nil else { return }
+            self.finishMarkedDraft()
+            if let employee, self.controller.projectDirectAvailable(employee) {
+                self.useProjectDirect(self.controller.projectDirectDraftKey(for: employee))
+            } else { self.leaveProjectDirect(clearPreview: false) }
+            self.refresh()
+        }
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
         composerFaces.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
         composerFaceScroll.documentView=composerFaces;composerFaceScroll.drawsBackground=false
@@ -250,11 +265,18 @@ import UniformTypeIdentifiers
         }
         controller.onRestoreDraft={ [weak self] key,newPost,inHome in
             guard let self else{return}
+            if self.controller.isProjectDirectDraft(key) {
+                self.finishMarkedDraft()
+                self.projectStaff.restorePreview(key.employee)
+                self.useProjectDirect(key, previous: self.writingKey)
+                return
+            }
             if key == self.controller.projectRequestDraftKey {
                 self.finishMarkedDraft()
                 self.useProjectRequest()
                 return
             }
+            self.leaveProjectDirect()
             self.projectRequestMode = false
             self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
             if newPost {self.newKeys[self.placeNamespace]=key;self.controller.registerNewPlace(key)};self.controller.composeKey=key
@@ -457,6 +479,7 @@ import UniformTypeIdentifiers
     }
     private func entry(_ employee:String,home:Bool) {
         finishMarkedDraft()
+        leaveProjectDirect()
         rememberPlace();controller.cancelFollowup();openThread=nil;searchHighlight=nil;searchHighlightThread=nil;enteredPlace=""
         projectRequestMode = false
         let namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
@@ -525,6 +548,7 @@ import UniformTypeIdentifiers
     func chooseThread(_ key:ConversationKey) {
         guard controller.model.allowsChatNavigation(key, allowDraft: true) else { return }
         finishMarkedDraft()
+        leaveProjectDirect()
         controller.cancelFollowup()
         if groupID != nil { controller.composeKey = key }
         else { controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key) }
@@ -582,6 +606,12 @@ import UniformTypeIdentifiers
             guard event.keyCode == 53 else { return false }
             if let focus = window?.firstResponder as? NSView, focus.isDescendant(of: projectStaff),
                projectStaff.cancelPreview() { return true }
+            if projectDirectInput != nil {
+                finishMarkedDraft()
+                leaveProjectDirect()
+                refresh()
+                return true
+            }
             return roomThreadList.clearSearch() || controller.cancelProjectOpinion() || projectStaff.cancelPreview()
         }
         guard searchOpen else{return false}
@@ -696,7 +726,28 @@ import UniformTypeIdentifiers
         if total == nil && reportedOpenHeight == nil { return }
         reportedOpenHeight = total; onOpenThreadHeight?(total)
     }
+    private func useProjectDirect(_ key: ConversationKey, previous: ConversationKey? = nil) {
+        let prior = projectDirectInput?.previous ?? previous ?? controller.composeKey
+        projectDirectInput = .init(key: key, previous: prior == key ? nil : prior, name: controller.model.name(key.employee))
+        controller.composeKey = key
+        controller.cancelFollowup()
+    }
+    private func leaveProjectDirect(clearPreview: Bool = true) {
+        if let direct = projectDirectInput {
+            projectDirectInput = nil
+            controller.composeKey = direct.previous
+        }
+        if clearPreview { projectStaff.cancelPreview(notify: false) }
+    }
+    private func directRecipientName(_ direct: ProjectDirectInput) -> String {
+        controller.model.employees.first { $0.id == direct.key.employee }?.name ?? direct.name
+    }
+    private var blockedProjectPreview: Bool {
+        groupID != nil && projectDirectInput == nil && projectStaff.previewedEmployee != nil
+    }
     private func useProjectRequest() {
+        leaveProjectDirect()
+
         projectRequestMode = true
         automatic = false
         replyMode = false
@@ -717,6 +768,7 @@ import UniformTypeIdentifiers
     func createThread() {
         guard controller.model.selected != nil else{return}
         finishMarkedDraft()
+        leaveProjectDirect()
         projectRequestMode = false
         controller.cancelFollowup();automatic=false;replyMode=false
         let place=placeNamespace,employee=controller.model.isHome ? HomeRoom.id:controller.model.selectionIdentity
@@ -751,6 +803,9 @@ import UniformTypeIdentifiers
         guard let openThread,controller.model.typing[openThread] != nil else{return nil};return openThread
     }
     var sendTarget:ConversationKey? {
+        if groupID != nil, let direct = projectDirectInput {
+            return controller.projectDirectAvailable(direct.key.employee) ? direct.key : nil
+        }
         if groupID != nil, projectRequestMode {
             return controller.projectChiefAvailable ? controller.projectRequestDraftKey : nil
         }
@@ -759,6 +814,7 @@ import UniformTypeIdentifiers
     }
     var composerPrompt:String {
         let model=controller.model
+        if groupID != nil, let direct = projectDirectInput { return directRecipientName(direct) + "에게 직접 보내기" }
         if groupID != nil, projectRequestMode { return projectRequestTitle }
         if let id = controller.draft.answerTo, let request = model.messages[id] {
             return "의견 · " + model.name(request.speaker)
@@ -803,7 +859,7 @@ import UniformTypeIdentifiers
             }}
             if composerAddress != controller.client.store.settings.address || identity != model.selectionIdentity,let old=writingKey,!controller.savedDraft(old,address:composerAddress).isEmpty {lastPlaces[writingPlace]=old}
             controller.prepareDraftAddress()
-            if composerAddress != controller.client.store.settings.address {composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
+            if composerAddress != controller.client.store.settings.address {leaveProjectDirect();composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
             if let key = model.selected, !model.allowsChatNavigation(key, allowDraft: true) {
                 openThread = nil
                 if !model.isHome, model.projectRoomAllowed(key.employee) { entry(key.employee, home: false) }
@@ -811,15 +867,16 @@ import UniformTypeIdentifiers
                 else { entry(HomeRoom.id, home: true) }
             }
             if let openThread, !model.allowsChatNavigation(openThread, allowDraft: true) { self.openThread = nil }
-            if model.selected==nil {identity="";automatic=false;replyMode=false;projectRequestMode=false;controller.composeKey=nil;openThread=nil}
+            if model.selected==nil {leaveProjectDirect();identity="";automatic=false;replyMode=false;projectRequestMode=false;controller.composeKey=nil;openThread=nil}
             else {
             if identity != model.selectionIdentity || writingPlace != placeNamespace {
+                leaveProjectDirect()
                 identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
                 if groupID == nil, let saved=restorablePlace(placeNamespace),autoKeys[placeNamespace] != saved {
                     automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
                 } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
-            } else if automatic {selectAutomatic(identity,home:model.isHome)}
-            else if replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
+            } else if automatic && projectDirectInput == nil {selectAutomatic(identity,home:model.isHome)}
+            else if projectDirectInput == nil, replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
                 automatic=true;openThread=nil;let destination=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity)
                 if groupID == nil { controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true) }
                 selectAutomatic(identity,home:model.isHome)
@@ -852,10 +909,10 @@ import UniformTypeIdentifiers
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
             composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
-            if projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
+            if projectDirectInput != nil || projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
             composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
             composerFaces.homeStyle=model.isHome
-            editor.editor.mentions=projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
+            editor.editor.mentions=projectDirectInput != nil || projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
             addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
             let rowHeight = sidebarUsesList ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
@@ -914,16 +971,23 @@ import UniformTypeIdentifiers
             let isProject = groupID != nil
             let hasReply = isProject ? projectReplyTarget != nil
                 : model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
-            replyButton.isEnabled = hasReply && !replyMode
-            newButton.isEnabled = isProject ? !projectRequestMode : replyMode
-            replyButton.chosen = replyMode
-            newButton.chosen = isProject ? projectRequestMode : !replyMode
+            let previewing = projectDirectInput != nil || blockedProjectPreview
+            replyButton.isEnabled = hasReply && (!replyMode || previewing)
+            newButton.isEnabled = isProject ? !projectRequestMode || previewing : replyMode
+            replyButton.chosen = replyMode && !previewing
+            newButton.chosen = isProject ? projectRequestMode && !previewing : !replyMode
             newButton.title = isProject ? projectRequestTitle : model.isHome ? "새 대화" : "새 글"
-            replyButton.setAccessibilityLabel("답글"+(replyMode ? ", 선택됨":""))
+            replyButton.setAccessibilityLabel("답글"+(replyButton.chosen ? ", 선택됨":""))
             newButton.setAccessibilityLabel(newButton.title+(newButton.chosen ? ", 선택됨":""))
             for button in [replyButton,newButton,sendButton] { button.needsDisplay=true }
             modeMotion.target(replyMode ? 1:0,now:motionTime(),immediate:reduceMotion())
-            if projectRequestMode && !controller.projectChiefAvailable {
+            if let direct = projectDirectInput {
+                let name = directRecipientName(direct)
+                notice.stringValue = controller.projectDirectAvailable(direct.key.employee)
+                    ? "받는 직원 · " + name : name + " · " + ConversationController.projectDirectUnavailable
+            } else if blockedProjectPreview {
+                notice.stringValue = ConversationController.projectDirectUnavailable
+            } else if projectRequestMode && !controller.projectChiefAvailable {
                 notice.stringValue = ConversationController.projectChiefUnavailable
             } else if let id = draft.answerTo, controller.notice.isEmpty {
                 if controller.canSend && !controller.client.supportsProjectReply { notice.stringValue = ConversationController.projectReplyUpgrade }
@@ -1304,7 +1368,7 @@ import UniformTypeIdentifiers
             controller.client.supportsProjectReply && !controller.projectReplyInFlight(id)
                 && model.pendingProjectDraft(id) != nil
         } ?? true
-        sendButton.isEnabled=model.selected != nil && sendTarget != nil && controller.canSend && scopedReplyReady
+        sendButton.isEnabled=model.selected != nil && !blockedProjectPreview && sendTarget != nil && controller.canSend && scopedReplyReady
             && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
         sendButton.needsDisplay=true
     }
@@ -1321,7 +1385,16 @@ import UniformTypeIdentifiers
         controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:writingKey)
     }
     func send() {
+        guard !blockedProjectPreview else { return }
         let credential = controller.client.store.settings.credentialAccount
+        if let room = groupID, let direct = projectDirectInput {
+            guard sendTarget == direct.key else { return }
+            Task {
+                guard credential == controller.client.store.settings.credentialAccount else { return }
+                await controller.sendCurrent(for: direct.key, shown: room)
+            }
+            return
+        }
         if let room = groupID, projectRequestMode {
             let key = controller.projectRequestDraftKey
             Task {

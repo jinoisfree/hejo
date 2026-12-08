@@ -282,7 +282,7 @@ class GateServer:
             else:
                 self.pictures.delete(kind, identifier)
             if kind == "employee":
-                await asyncio.gather(*(c.send({"v": 1, "type": "roster", "ref": "picture", "employees": self.adapter.employees()}) for c in tuple(self.connections)))
+                await asyncio.gather(*(c.send({"v": 1, "type": "roster", "ref": "picture", **self.roster_fields(c)}) for c in tuple(self.connections)))
             return web.json_response({"ok": True, "picture": picture})
         except KeyError:
             raise web.HTTPNotFound() from None
@@ -323,6 +323,15 @@ class GateServer:
             except (OSError,ValueError,KeyError):
                 log.error("connection_undo_cleanup_failed")
             ticks += 1
+
+    def roster_fields(self, conn):
+        from .roster import project_direct_profiles
+
+        employees = self.adapter.employees()
+        result = {"employees": employees}
+        if "project_direct_dm" in conn.features:
+            result["project_direct_profiles"] = project_direct_profiles([e["id"] for e in employees])
+        return result
 
     async def error(self, code, ref=None, conn=None):
         frame = {"v": 1, "type": "error", "code": code, "ref": ref}
@@ -460,7 +469,7 @@ class GateServer:
                 return ws
             conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=set(hello.get("features", [])))
             welcome = {"v": 1, "type": "welcome", "device_id": device_id,
-                       "gate_version": "1.0.0", "employees": self.adapter.employees(),
+                       "gate_version": "1.0.0", **self.roster_fields(conn),
                        "head_seq": self.adapter.journal.head}
             if "rooms" in conn.features:
                 welcome["rooms"] = list(self.adapter.journal.rooms.values())
@@ -492,7 +501,7 @@ class GateServer:
                         await self.adapter.telegram.command(frame, conn)
                     elif frame["type"] == "roster":
                         await conn.send({"v": 1, "type": "roster", "ref": frame["id"],
-                                         "employees": self.adapter.employees()})
+                                         **self.roster_fields(conn)})
                     elif frame['type'] == 'deadlines':
                         waiter = asyncio.create_task(self.send_deadlines(conn, frame['id']))
                         conn.deadline_waiters.add(waiter)
@@ -523,7 +532,8 @@ class GateServer:
                         else:
                             await self.sync(conn, frame["since"], frame["id"])
                     elif frame["type"] == "send":
-                        if "answer_to" in frame and "project_reply_to" not in conn.features:
+                        if ("answer_to" in frame and "project_reply_to" not in conn.features
+                                or "project_direct_dm" in frame and "project_direct_dm" not in conn.features):
                             await self.error("invalid_frame", frame.get("id"), conn)
                         else:
                             await self.adapter.receive(frame, conn)

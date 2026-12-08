@@ -40,7 +40,7 @@ import AppKit
     await state.query()
     state.receive(["type": "error", "ref": outgoing.last!["id"]!, "code": "unexpected_frame"])
     try check(section.status.stringValue == "서버가 지원하지 않음" && !section.pair.isEnabled, "AT-HT-52 legacy gate")
-    try check(GateClient.features == ["rooms", "telegram", "room_create_id", "project_reply_to"], "AT-HT-51 advertised features")
+    try check(GateClient.features == ["rooms", "telegram", "room_create_id", "project_reply_to", "project_direct_dm"], "AT-HT-51 advertised features")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let client = GateClient(store: try LocalStore(directory: root), credentials: MemoryCredentials())
@@ -54,8 +54,13 @@ import AppKit
     try check(!client.supportsProjectReply, "project reply requires a JSON boolean")
     _ = try await client.receive(["v": 1, "type": "welcome", "project_reply_to": true])
     try check(client.supportsProjectReply, "current welcome enables project reply targeting")
+    _ = try await client.receive(["v": 1, "type": "welcome", "project_reply_to": true, "project_direct_profiles": [42]])
+    try check(!client.supportsProjectDirectDM, "malformed participation list does not enable direct DM")
+    _ = try await client.receive(["v": 1, "type": "welcome", "project_reply_to": true, "project_direct_profiles": ["beta"]])
+    try check(client.supportsProjectDirectDM && client.projectDirectProfiles == ["beta"], "welcome negotiates profile participation")
     client.stop()
-    try check(!client.supportsProjectReply && client.telegram.code == nil && client.telegram.support == .unknown,
+    try check(!client.supportsProjectReply && !client.supportsProjectDirectDM && client.projectDirectProfiles.isEmpty
+              && client.telegram.code == nil && client.telegram.support == .unknown,
               "AT-HT-50 stop clears negotiated state")
     print("AT-HT-50~52 PASS")
 }

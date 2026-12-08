@@ -1,7 +1,9 @@
 import Foundation
 import CoreFoundation
 
-enum GateFailure: Error { case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected }
+enum GateFailure: Error {
+    case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected, projectDirectUnavailable
+}
 enum ConnectionStatus: Equatable {
     case disconnected(Int), connecting, connected, wrongCode, revoked, tooLarge, storageError
     var text: String {
@@ -24,7 +26,32 @@ struct ReconnectDelay {
 @MainActor final class GateClient {
     private static let roomCreateIDFeature = "room_create_id"
     private static let projectReplyFeature = "project_reply_to"
-    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature]
+    private static let projectDirectFeature = "project_direct_dm"
+    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature]
+    private(set) var supportsProjectDirectDM = false
+    private(set) var projectDirectProfiles = Set<String>()
+    private var projectRosterWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
+
+    private func updateProjectDirectProfiles(_ frame: [String: Any]) {
+        projectDirectProfiles = Set((frame["project_direct_profiles"] as? [String]) ?? [])
+    }
+
+    func refreshProjectDirectProfiles() async -> Bool {
+        guard isConnected, supportsProjectDirectDM else { return false }
+        let id = UUID().uuidString.lowercased()
+        return await withCheckedContinuation { continuation in
+            projectRosterWaiters[id] = continuation
+            Task { [weak self] in
+                guard let self, self.projectRosterWaiters[id] != nil else { return }
+                do { try await self.send(["v": 1, "type": "roster", "id": id]) }
+                catch { self.projectRosterWaiters.removeValue(forKey: id)?.resume(returning: false) }
+            }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                self?.projectRosterWaiters.removeValue(forKey: id)?.resume(returning: false)
+            }
+        }
+    }
     lazy var telegram = TelegramState { [weak self] frame in
         guard let self else { throw GateFailure.notConnected }
         try await self.send(frame)
@@ -49,6 +76,11 @@ struct ReconnectDelay {
             if !welcomed {
                 supportsRoomCreateID = false
                 supportsProjectReply = false
+                supportsProjectDirectDM = false
+                projectDirectProfiles = []
+                let waiters = projectRosterWaiters
+                projectRosterWaiters.removeAll()
+                for continuation in waiters.values { continuation.resume(returning: false) }
                 if oldValue { onDisconnected?() }
             }
         }
@@ -188,6 +220,8 @@ struct ReconnectDelay {
             }
             supportsRoomCreateID = advertised(Self.roomCreateIDFeature)
             supportsProjectReply = advertised(Self.projectReplyFeature)
+            supportsProjectDirectDM = frame["project_direct_profiles"] is [String]
+            updateProjectDirectProfiles(frame)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":
@@ -205,6 +239,8 @@ struct ReconnectDelay {
             guard let through = frame["through"] as? Int, let more = frame["more"] as? Bool else { throw GateFailure.protocolError }
             syncing = false; replayComplete = !more && through <= store.settings.applied
             if more || through > store.settings.applied { syncing = true; try await sync() }
+        case "roster":
+            if supportsProjectDirectDM { updateProjectDirectProfiles(frame) }
         case "ping": try await send(["v": 1, "type": "pong"])
         case "error": if frame["code"] as? String == "too_large" { status = .tooLarge }
         default:
@@ -219,7 +255,11 @@ struct ReconnectDelay {
             telegram.reset()
             if socket != nil { Task { await telegram.query() } }
         } else if telegram.receive(frame) { return true }
-        onFrame?(frame); return true
+        onFrame?(frame)
+        if let ref = frame["ref"] as? String, type == "roster" || type == "error" {
+            projectRosterWaiters.removeValue(forKey: ref)?.resume(returning: type == "roster" && supportsProjectDirectDM)
+        }
+        return true
     }
     func authorizedRequest(components: [String], query: [URLQueryItem] = []) throws -> URLRequest {
         guard let token else { throw GateFailure.notConnected }

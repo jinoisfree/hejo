@@ -153,6 +153,8 @@ final class MemoryCredentials: GateCredentialStore {
                 } else if args.count == 6 && args[1] == "--project-actions" {
                     NSApp.appearance = NSAppearance(named: .aqua)
                     try await projectActionTests(args)
+                } else if args.count == 4 && args[1] == "--project-direct" {
+                    try await projectDirectTests(args)
                 } else if args.count == 5 && args[1] == "--project-staff" {
                     NSApp.appearance = NSAppearance(named: .aqua)
                     try await projectStaffTests(args)

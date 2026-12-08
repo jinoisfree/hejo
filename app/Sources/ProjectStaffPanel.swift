@@ -85,6 +85,8 @@ import AppKit
     private let gap: CGFloat = 1
 
     var onHeightChange: (() -> Void)?
+    var onPreview: ((String?) -> Void)?
+    var previewedEmployee: String? { selected }
     private var waiting: [Portrait] { roster.filter { $0.id != selected } }
     private var visible: ArraySlice<Portrait> {
         let people = waiting
@@ -149,22 +151,29 @@ import AppKit
         updateControls()
     }
 
-    @discardableResult func cancelPreview() -> Bool {
+    @discardableResult func cancelPreview(notify: Bool = true) -> Bool {
         guard let previous = selected else { return false }
         let restoreFocus = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
         selected = nil
         updateControls()
         layoutSubtreeIfNeeded()
         if restoreFocus { window?.makeFirstResponder(buttons[previous] ?? more) }
+        if notify { onPreview?(nil) }
         return true
     }
 
-    private func select(_ id: String) {
+    func restorePreview(_ id: String) {
+        guard roster.contains(where: { $0.id == id }) else { return }
         selected = id
         updateControls()
         scrollToTop()
+    }
+
+    private func select(_ id: String) {
+        restorePreview(id)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(cancel)
+        onPreview?(id)
     }
 
     private func toggleExpansion() {
