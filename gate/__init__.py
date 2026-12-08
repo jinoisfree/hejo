@@ -32,6 +32,9 @@ def register(ctx):
     if callable(getattr(ctx, "register_middleware", None)):
         from .project_turn import add_project_choices
         ctx.register_middleware("llm_request", add_project_choices)
+        if callable(getattr(ctx, "register_tool", None)):
+            from .project_report import register_report_tool
+            register_report_tool(ctx)
     ctx.register_platform(
         name="hejo", label="hejo", adapter_factory=create_adapter,
         check_fn=check_requirements, allowed_users_env="HEJO_ALLOWED_USERS",

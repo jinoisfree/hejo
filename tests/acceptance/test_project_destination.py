@@ -1,4 +1,4 @@
-"""Read-only project destinations from a member layout and its gate's recorded request."""
+"""Project destinations from a member layout and its gate's recorded request."""
 import asyncio
 import json
 import uuid
@@ -7,6 +7,7 @@ from aiohttp import web
 import pytest
 
 from gate.hub import HubLink, ProjectLayoutUnavailable
+from gate.project_turn import ProjectTurn
 from gate.tests.support import wait_for_turns
 from hub.state import PROJECT_CUTOVER, PROJECT_ROOM_PREFIX
 from test_hub import call, http, hub
@@ -45,6 +46,69 @@ async def patch_layout(http, hub, token, values, at=10):
     status, document = await call(http, hub, "PATCH", "/v1/me/state", {"items": items}, token=token)
     assert status == 200
     return document["rev"]
+
+
+async def test_report_rechecks_offer_layout_and_first_result(gate, client, runner, airport, hub, http, monkeypatch):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    policy = airport / "owner" / "policy.yaml"
+    policy.parent.mkdir(exist_ok=True)
+    policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+    token, gate_key = await member(http, hub, "fixture-report")
+    (airport / "hejo" / "hub.json").write_text(
+        json.dumps({"url": f"http://127.0.0.1:{hub.port}", "gate_key": gate_key}))
+    gate.hub = HubLink(airport)
+    first, second, thread = (identifier() for _ in range(3))
+    for room in (first, second):
+        await gate._record({"type": "room", "room": {
+            "id": room, "title": "fixture room", "members": ["alpha", "beta"], "lead": "beta",
+            "description": "", "picture": None, "archived": False,
+        }})
+    await patch_layout(http, hub, token, {
+        PROJECT_CUTOVER: json.dumps(cutover(first, 0)), PROJECT_ROOM_PREFIX + second: "1",
+    })
+    ws, _ = await client.open(token=token, features=["rooms", "room_create_id", "project_direct_dm"])
+    try:
+        ref = identifier()
+        await ws.send_json({"v": 1, "type": "send", "id": ref, "client_msg_id": ref,
+                           "employee": "beta", "thread": thread, "text": "fixture request",
+                           "files": [], "project_direct_dm": True})
+        original = (await client.until(ws, "message"))[-1]
+        await wait_for_turns(runner, 1)
+        source = runner.events[-1].source
+        turn = ProjectTurn(original["msg_id"], "beta", thread, "", offered={first: set()})
+
+        async def select(room, text="fixture report text"):
+            return await gate._submit_project_report(
+                turn, {"room_id": room, "thread_id": None, "text": text}, source=source)
+
+        head = gate.journal.head
+        assert await select(second) == {"error": "invalid_project_destination"}  # Valid, but not offered.
+        assert gate.journal.head == head
+        turn.offered[second] = set()
+
+        async def unavailable(**_):
+            raise ProjectLayoutUnavailable()
+
+        with monkeypatch.context() as patch:
+            patch.setattr(gate.hub, "project_layout", unavailable)
+            assert await select(first) == {"error": "project_layout_unavailable"}
+            assert gate.journal.head == head
+        results = await asyncio.gather(select(first), select(first, "fixture second body"))
+        committed = next(result for result in results if result["status"] == "reported")
+        assert next(result for result in results if result["status"] == "already_reported") == {
+            **committed, "status": "already_reported",
+        }
+        assert gate.journal.head == head + 1 and len(runner.events) == 1
+        report, = gate.journal.records[head:]
+        assert report["msg_id"] == committed["msg_id"]
+        assert report["_meta"] == {"project_report_for": original["msg_id"]}
+        assert "_meta" not in gate.journal.page(head)[0]
+        await patch_layout(http, hub, token, {"hide:" + first: "1"}, at=11)
+        assert await select(first) == {"error": "invalid_project_destination"}
+        assert await select(second) == {"error": "project_report_unavailable"}
+        assert gate.journal.head == head + 1 and len(runner.events) == 1
+    finally:
+        await ws.close()
 
 
 async def test_project_layout_projects_one_members_snapshot_and_rejects_foreign_selectors(hub, http, monkeypatch):

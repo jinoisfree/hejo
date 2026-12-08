@@ -2,7 +2,8 @@
 import asyncio
 from datetime import datetime, timezone
 from dataclasses import replace
-from contextvars import ContextVar
+from functools import partial
+from contextvars import ContextVar, copy_context
 import mimetypes
 import logging
 import json
@@ -17,7 +18,7 @@ from .hub import HubLink, ProjectLayoutUnavailable, valid_member_scope
 from .journal import Journal, HejoJournalError
 from . import roster
 from . import buttons as native_buttons
-from .files import FileStore, UnknownFile, RETENTION_SECONDS
+from .files import FileStore, ID, UnknownFile, RETENTION_SECONDS
 from .server import GateServer, LIMITS
 from .context import conversation_lines, thinking, with_context, split_text
 from .rooms import RoomCommands, recipients
@@ -30,6 +31,10 @@ _primary = None
 # default profile. No process-global current employee or second message store.
 _delivery_scope = ContextVar("hejo_delivery_scope", default=None)
 REPLY_STATES = {"asked", "answered", "closed"}
+
+
+def _project_report_result(row, status):
+    return {"status": status, "room_id": row["room"], "thread_id": row["thread"], "msg_id": row["msg_id"]}
 
 
 class ThreadDeleted(ValueError):
@@ -197,23 +202,27 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     async def _record(self, frame, internal=None):
         # Keep journal commit and publication in the same ordered lane.
         async with self._publish_lock:
-            key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
-                   if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
-            if key and key[0] in self.journal.deleted_rooms:
-                log.warning("room_deleted_drop")
-                raise RoomDeleted()
-            if frame["type"] != "delete" and key in self.journal.deleted_threads:
-                log.warning("thread_deleted_drop")
-                raise ThreadDeleted()
-            self._validate_frame(frame)
-            try:
-                saved = await self.journal.append(dict(frame, v=1), internal)
-            except HejoJournalError:
-                await self.server.error("journal_write_failed")
-                raise
-            await self.server.broadcast(saved)
+            saved = await self._record_locked(frame, internal)
         if self.telegram:
             self.telegram.recorded(saved)
+        return saved
+
+    async def _record_locked(self, frame, internal=None):
+        key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
+               if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
+        if key and key[0] in self.journal.deleted_rooms:
+            log.warning("room_deleted_drop")
+            raise RoomDeleted()
+        if frame["type"] != "delete" and key in self.journal.deleted_threads:
+            log.warning("thread_deleted_drop")
+            raise ThreadDeleted()
+        self._validate_frame(frame)
+        try:
+            saved = await self.journal.append(dict(frame, v=1), internal)
+        except HejoJournalError:
+            await self.server.error("journal_write_failed")
+            raise
+        await self.server.broadcast(saved)
         return saved
 
     def _validate_frame(self, frame):
@@ -328,10 +337,23 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return (metadata or {}).get("hermes_profile") or (
             (getattr(self, "_owner_profile", None) or "default") if chat_id.startswith("room:") else chat_id)
 
+    @property
+    def SUPPORTS_MESSAGE_EDITING(self):
+        turn = project_turn.get()
+        # Wait for the final result on report turns, so a streamed draft does not duplicate it in DM.
+        return not (turn and turn.active and turn.offered)
+
     async def send(self, chat_id, content, reply_to=None, metadata=None):
         if self.forwarder:
             return await self._forward("send", content, chat_id=chat_id, reply_to=reply_to, metadata=metadata)
         metadata = metadata or {}
+        turn = project_turn.get()
+        if (turn and turn.active and turn.offered and chat_id == turn.employee
+                and metadata.get("thread_id") == turn.thread and reply_to in (None, turn.request_id)):
+            if turn.reported:
+                return SendResult(success=True)
+            if metadata.get("expect_edits") or metadata.get("_interim_send"):
+                return SendResult(success=False, error="project_report_dm_preview_suppressed")
         room = chat_id[5:] if chat_id.startswith("room:") else None
         if room in self.journal.deleted_rooms:
             log.warning("room_deleted_drop")
@@ -549,8 +571,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return (self.is_connected and not self.journal.hidden(request)
                 and request["employee"] in roster.project_direct_profiles(entry["id"] for entry in self.employees()))
 
-    async def _project_destination_candidates(self, request_id, *, source=None):
-        """Read live candidates, with display titles for the bound inbound source."""
+    async def _project_destination_layout(self, request_id, source):
         if self.forwarder or not self.is_connected:
             raise ValueError("project_direct_unavailable")
         journal, hub = self.journal, self.hub
@@ -567,10 +588,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             raise ValueError("project_direct_unavailable")
 
         layout = await hub.project_layout(include_member_scope=True)
-        # Re-read local admission rules after awaiting the hub and take the journal view
-        # without yielding again. The result is scoped to this journal and hub link.
-        if (layout.get("member_scope") != member_scope or self.journal is not journal
-                or self.hub is not hub or not self._project_request_active(request)):
+        if layout.get("member_scope") != member_scope:
+            raise ValueError("project_direct_unavailable")
+        return journal, hub, request, layout
+
+    def _project_destination_threads(self, journal, hub, request, layout):
+        if self.journal is not journal or self.hub is not hub or not self._project_request_active(request):
             raise ValueError("project_direct_unavailable")
         employee, cutover = request["employee"], layout["cutover"]["seq"]
         threads = {
@@ -580,7 +603,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             and not room.get("archived") and employee in room["members"]
         }
         if not threads:
-            return {"rev": layout["rev"], "rooms": [] if source is not None else {}}
+            return threads
         starts = {}
         for row in journal.records:
             if row["type"] != "message" or row.get("room") not in threads:
@@ -589,9 +612,63 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             start = starts.setdefault((room, thread), row["seq"])
             if start > cutover and not journal.hidden(row):
                 threads[room].setdefault(thread, row)
+        return threads
+
+    async def _project_destination_candidates(self, request_id, *, source=None):
+        journal, hub, request, layout = await self._project_destination_layout(request_id, source)
+        threads = self._project_destination_threads(journal, hub, request, layout)
         if source is not None:
-            return {"rev": layout["rev"], "rooms": describe_destinations(journal, threads)}
+            return {"rev": layout["rev"], "rooms": describe_destinations(journal, threads), "text": request["text"]}
         return {"rev": layout["rev"], "rooms": {room: sorted(ids) for room, ids in threads.items()}}
+
+    async def _submit_project_report(self, turn, args, *, source):
+        if not isinstance(args, dict) or set(args) != {"room_id", "thread_id", "text"}:
+            return {"error": "invalid_project_destination"}
+        room, thread, text = args["room_id"], args["thread_id"], args["text"]
+        if (not isinstance(room, str) or not ID.fullmatch(room)
+                or (thread is not None and (not isinstance(thread, str) or not ID.fullmatch(thread)))):
+            return {"error": "invalid_project_destination"}
+        if not isinstance(text, str) or not text.strip():
+            return {"error": "invalid_project_report_text"}
+        try:
+            size = len(text.encode("utf-8"))
+        except UnicodeEncodeError:
+            return {"error": "invalid_project_report_text"}
+        if size > LIMITS["text_bytes"]:
+            return {"error": "too_large"}
+        if not turn.matches(source) or not turn.offers(room, thread):
+            return {"error": "invalid_project_destination"}
+        try:
+            scope = await self._project_destination_layout(turn.request_id, source)
+            async with self._publish_lock:
+                if not turn.active:
+                    return {"error": "project_direct_unavailable"}
+                rooms = self._project_destination_threads(*scope)
+                if room not in rooms or (thread is not None and thread not in rooms[room]):
+                    return {"error": "invalid_project_destination"}
+                prior = next((row for row in self.journal.records
+                              if row["type"] == "message" and row.get("_meta", {}).get("project_report_for") == turn.request_id), None)
+                if prior is not None:
+                    if (prior["thread"] not in rooms.get(prior["room"], {}) or self.journal.hidden(prior)):
+                        return {"error": "project_report_unavailable"}
+                    turn.reported = True
+                    return _project_report_result(prior, "already_reported")
+                row = await self._record_locked({
+                    "type": "message", "msg_id": str(uuid.uuid4()), "employee": turn.employee,
+                    "room": room, "thread": thread or str(uuid.uuid4()), "role": "employee",
+                    "text": text, "files": [], "buttons": [], "reply_state": None,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                }, {"project_report_for": turn.request_id})
+                turn.reported = True
+        except ProjectLayoutUnavailable:
+            return {"error": "project_layout_unavailable"}
+        except HejoJournalError:
+            return {"error": "journal_write_failed"}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if self.telegram:
+            self.telegram.recorded(row)
+        return _project_report_result(row, "reported")
 
     async def on_processing_start(self, event):
         project_turn.set(None)
@@ -599,21 +676,28 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if event.internal or not request_id or event.message_id != request_id:
             return
         primary = _primary if self.forwarder else self
-        rooms = []
+        rooms, request_text = [], ""
         try:
             if primary is None:
                 raise ProjectLayoutUnavailable()
-            rooms = (await primary._project_destination_candidates(request_id, source=event.source))["rooms"]
+            candidates = await primary._project_destination_candidates(request_id, source=event.source)
+            rooms, request_text = candidates["rooms"], candidates["text"]
             status = "ready" if rooms else "empty"
         except ProjectLayoutUnavailable:
             status = "layout_unavailable"
         except ValueError:
             status = "request_unavailable"
-        project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id,
-                                     turn_choices(status, rooms)))
+        choices, offered = turn_choices(status, rooms, request_text)
+        submit = partial(primary._submit_project_report, source=event.source) if offered else None
+        project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id, choices,
+                                     offered=offered, loop=asyncio.get_running_loop(),
+                                     gateway_context=copy_context(), submit=submit))
 
     async def on_processing_complete(self, event, outcome):
-        project_turn.set(None)
+        turn = project_turn.get()
+        if turn is not None and turn.request_id == event.message_id:
+            turn.active = False
+            project_turn.set(None)
         await super().on_processing_complete(event, outcome)
 
     async def owner_message(self, profile, chat_id, thread_id, msg_id):
