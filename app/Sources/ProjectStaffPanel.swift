@@ -71,6 +71,7 @@ import AppKit
     private var keyOrderChanged = true
     private let inset: CGFloat = 3
     private let tile: CGFloat = 20
+    private let portraitSize: CGFloat = 17
     private let gap: CGFloat = 1
 
     var onHeightChange: (() -> Void)?
@@ -130,7 +131,7 @@ import AppKit
         if changedScope { expanded = false; scrollToTop() }
         if chief != self.chief {
             self.chief = chief
-            chiefImage.image = chief?.image(size: 17)
+            chiefImage.image = chief?.image(size: portraitSize)
             describe(chiefImage, chief.map { "비서실장 · " + $0.name } ?? "")
         }
         updateControls()
@@ -187,15 +188,30 @@ import AppKit
                 buttons[portrait.id] = button
                 surface.addSubview(button)
             }
-            button.image = portrait.image(size: 17)
+            button.image = portrait.image(size: portraitSize)
             describe(button, portrait.name)
         }
         more.isHidden = !canExpand
         describe(more, expanded ? "대기 직원 접기" : "대기 직원 더보기")
-        more.image = NSImage(systemSymbolName: expanded ? "chevron.up" : "ellipsis", accessibilityDescription: nil)
+        more.image = overflowTile()
         keyOrderChanged = true
         needsLayout = true
         onHeightChange?()
+    }
+
+    private func overflowTile() -> NSImage {
+        let symbol = expanded ? "chevron.up" : "ellipsis"
+        return NSImage(size: CGSize(width: portraitSize, height: portraitSize), flipped: true) { rect in
+            let square = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 3, yRadius: 3)
+            SidebarTone.primary(0.10).setFill()
+            square.fill()
+            SidebarTone.primary(0.24).setStroke()
+            square.lineWidth = 1
+            square.stroke()
+            FileTile.symbol(symbol, point: 10, at: CGPoint(x: rect.midX, y: rect.midY),
+                            color: .secondaryLabelColor, weight: .semibold)
+            return true
+        }
     }
 
     private var queueButtons: [PreviewButton] {
@@ -212,28 +228,38 @@ import AppKit
         return window?.makeFirstResponder(order[next]) == true
     }
 
-    private func columns(_ width: CGFloat) -> Int {
-        max(1, Int((max(0, width - inset * 2) + gap) / (tile + gap)))
+    private func queueRows(width: CGFloat) -> [ArraySlice<PreviewButton>] {
+        let columns = max(1, Int((max(0, width - inset * 2) + gap) / (tile + gap)))
+        let controls = queueButtons
+        let baseCount = Self.limit + 1  // Seven portraits and the overflow control.
+        func rows(_ buttons: ArraySlice<PreviewButton>) -> [ArraySlice<PreviewButton>] {
+            stride(from: buttons.startIndex, to: buttons.endIndex, by: columns).map {
+                buttons[$0..<min($0 + columns, buttons.endIndex)]
+            }
+        }
+        return rows(controls.prefix(baseCount)) + rows(controls.dropFirst(baseCount))
     }
 
     private var headerHeight: CGFloat { (chief == nil ? 0 : 22) + (selected == nil ? 0 : 62) }
+    private func contentHeight(rowCount: Int) -> CGFloat {
+        guard rowCount > 0 || headerHeight > 0 else { return 0 }
+        return inset * 2 + headerHeight + CGFloat(rowCount) * (tile + gap)
+    }
+
     func fittingHeight(width: CGFloat) -> CGFloat {
-        let spots = visible.count + (canExpand ? 1 : 0)
-        guard spots > 0 || headerHeight > 0 else { return 0 }
-        let columns = columns(width)
-        let rows = (spots + columns - 1) / columns
-        return inset * 2 + headerHeight + CGFloat(rows) * (tile + gap)
+        contentHeight(rowCount: queueRows(width: width).count)
     }
 
     override func layout() {
         super.layout()
         let width = contentSize.width
-        let height = fittingHeight(width: width)
+        let rows = queueRows(width: width)
+        let height = contentHeight(rowCount: rows.count)
         if surface.frame.size != CGSize(width: width, height: height) {
             surface.setFrameSize(CGSize(width: width, height: height))
             keyOrderChanged = true
         }
-        chiefImage.frame = CGRect(x: inset + 1, y: inset + 1, width: 17, height: 17)
+        chiefImage.frame = CGRect(x: inset + 1, y: inset + 1, width: portraitSize, height: portraitSize)
         chiefLabel.frame = CGRect(x: inset + 22, y: inset + 3, width: max(0, width - 26), height: 15)
         let previewY = inset + (chief == nil ? 0 : 22)
         previewLabel.frame = CGRect(x: 0, y: previewY, width: width, height: 14)
@@ -241,11 +267,12 @@ import AppKit
         ownerImage.frame = CGRect(x: (width - 18) / 2, y: previewY + 16, width: 18, height: 18)
         staffImage.frame = CGRect(x: (width - 18) / 2, y: previewY + 38, width: 18, height: 18)
 
-        let columns = columns(width)
-        for (index, button) in queueButtons.enumerated() {
-            let x = inset + CGFloat(index % columns) * (tile + gap)
-            let y = inset + headerHeight + CGFloat(index / columns) * (tile + gap)
-            button.frame = CGRect(x: x, y: y, width: tile, height: tile)
+        for (row, buttons) in rows.enumerated() {
+            let y = inset + headerHeight + CGFloat(row) * (tile + gap)
+            for (column, button) in buttons.enumerated() {
+                let x = inset + CGFloat(column) * (tile + gap)
+                button.frame = CGRect(x: x, y: y, width: tile, height: tile)
+            }
         }
         if keyOrderChanged {
             keyOrderChanged = false

@@ -54,8 +54,8 @@ import AppKit
             return panel.contentView.bounds.contains(rect) && $0.isEnabled
         }
     }
-    func keyEvent(_ code: UInt16, _ characters: String) throws -> NSEvent {
-        try homeRequire(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    func keyEvent(_ code: UInt16, _ characters: String, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try homeRequire(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
                                          windowNumber: window.windowNumber, context: nil, characters: characters,
                                          charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code),
                         "native key event")
@@ -129,16 +129,62 @@ import AppKit
 
     _ = try await metric("8")
     try await waitFor { model.employees.count == 9 && controller.avatar("alpha").image != nil }
-    try check(queueNames() == names(1...7) && button("대기 직원 더보기") != nil, "eight waiting have seven portraits and an overflow control")
-    try capture("waiting-8.png")
-    let more = try homeRequire(button("대기 직원 더보기"), "overflow button")
-    try check(window.makeFirstResponder(more) && window.firstResponder === more, "overflow is keyboard focusable")
+    func checkOverflow(capturePrefix: String) throws -> NSButton {
+        let base = queue()
+        let more = try homeRequire(button("대기 직원 더보기"), "overflow button")
+        let first = try homeRequire(base.first, "first waiting portrait")
+        let firstImage = try homeRequire(first.image, "waiting portrait image")
+        let tile = try homeRequire(more.image, "drawn overflow tile")
+        let tileData = try homeRequire(tile.tiffRepresentation, "drawn overflow tile pixels")
+        let bitmap = try homeRequire(NSBitmapImageRep(data: tileData), "overflow square bitmap")
+        let edge = try homeRequire(bitmap.colorAt(x: bitmap.pixelsWide / 8, y: bitmap.pixelsHigh / 2), "tile edge")
+        let corner = try homeRequire(bitmap.colorAt(x: 0, y: 0), "tile corner")
+        try check(queueNames() == names(1...7) && more.frame.size == first.frame.size
+                  && tile.size == firstImage.size && tile.size.width == tile.size.height
+                  && edge.alphaComponent > corner.alphaComponent,
+                  "more is a drawn square aligned with the seven waiting portraits")
+        let baseFrames = base.map(\.frame), moreFrame = more.frame
+        let document = try homeRequire(panel.documentView, "staff panel document")
+        let collapsedHeight = panel.frame.height
+        try check(document.frame.height == collapsedHeight && controlsFit(), "collapsed document fits the panel")
+        try capture(capturePrefix + "waiting-8.png")
+
+        try check(window.makeFirstResponder(more) && window.firstResponder === more, "overflow is keyboard focusable")
+        try more.keyDown(with: keyEvent(49, " "))
+        let visible = queue()
+        let eighth = try homeRequire(visible.last, "expanded eighth employee")
+        let extraFrame = eighth.frame
+        let rowHeight = extraFrame.minY - moreFrame.minY
+        let expandedHeight = panel.frame.height
+        try check(queueNames() == names(1...8) && button("대기 직원 접기") === more
+                  && visible.prefix(7).map(\.frame) == baseFrames && more.frame == moreFrame,
+                  "expanded base slots and overflow stay in their original frames")
+        try check(extraFrame.minX == first.frame.minX && extraFrame.minY >= moreFrame.maxY
+                  && expandedHeight == collapsedHeight + rowHeight
+                  && document.frame.height == expandedHeight && controlsFit(),
+                  "the next row begins at the first column and contributes its full height")
+        try more.keyDown(with: keyEvent(48, "\t"))
+        try check(window.firstResponder === eighth, "Tab moves to the first portrait in the next row")
+        try capture(capturePrefix + "waiting-expanded.png")
+
+        try eighth.keyDown(with: keyEvent(48, "\t", modifiers: .shift))
+        try check(window.firstResponder === more, "Shift-Tab returns to the overflow control")
+        try more.keyDown(with: keyEvent(49, " "))
+        let refolded = queue()
+        try check(queueNames() == names(1...7) && button("대기 직원 더보기") === more
+                  && refolded.map(\.frame) == baseFrames && more.frame == moreFrame
+                  && document.frame.height == collapsedHeight && panel.frame.height == collapsedHeight,
+                  "refolding restores the base frames and panel height")
+        try capture(capturePrefix + "waiting-refolded.png")
+        try checkWorkspace()
+        print("AT-PD-04A OVERFLOW width=\(Int(view.bounds.width)) more=\(moreFrame) extra=\(extraFrame) panel=\(collapsedHeight)->\(expandedHeight)->\(panel.frame.height)")
+        return more
+    }
+
+    let more = try checkOverflow(capturePrefix: "")
     try more.keyDown(with: keyEvent(49, " "))
-    try check(queueNames() == names(1...8) && button("대기 직원 접기") === more, "Space expands all staff in roster order")
-    let eighth = try homeRequire(queue().last, "expanded eighth employee")
+    let eighth = try homeRequire(queue().last, "eighth employee for preview")
     try more.keyDown(with: keyEvent(48, "\t"))
-    try check(window.firstResponder === eighth, "tab order proceeds from overflow to its revealed employee")
-    try capture("waiting-expanded.png")
     try eighth.keyDown(with: keyEvent(36, "\r"))
     try check(figure("시험 직원 8").count == 1 && figure("사용자").count == 1, "Return previews the chosen employee and one user")
     let cancel = try homeRequire(button("미리보기 취소"), "cancel button")
@@ -148,7 +194,7 @@ import AppKit
     try checkWorkspace()
 
     window.setContentSize(NSSize(width: PetLayout.minimumChatSize.width, height: 430))
-    try check(queueNames() == names(1...7) && controlsFit(), "normal height at minimum width fits all collapsed controls")
+    _ = try checkOverflow(capturePrefix: "minimum-")
     let first = try homeRequire(queue().first, "first waiting portrait")
     let firstSlotX = first.frame.minX
     first.performClick(nil)
