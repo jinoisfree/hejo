@@ -1,4 +1,4 @@
-import yaml
+from hermes_yaml import YAMLError, safe_load
 from hermes_constants import get_hermes_home
 from .files import EMPLOYEE
 """Read serving profiles; optional team-kit owns display metadata."""
@@ -49,9 +49,9 @@ def employees(multiplex=True):
 def project_direct_profiles(employee_ids):
     """Read the owner's project DM allowlist at the point of use."""
     try:
-        doc = yaml.safe_load((get_hermes_home() / "owner" / "policy.yaml").read_text(encoding="utf-8"))
+        doc = safe_load((get_hermes_home() / "owner" / "policy.yaml").read_text(encoding="utf-8"))
         listed = doc["routing"]["project_direct_profiles"]
-    except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError):
+    except (OSError, ValueError, TypeError, KeyError, YAMLError):
         return []
     if not isinstance(listed, list) or not all(isinstance(value, str) and EMPLOYEE.fullmatch(value) for value in listed):
         return []
