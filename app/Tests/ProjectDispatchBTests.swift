@@ -20,12 +20,6 @@ private let pdbForbiddenScreens = ["가이드북·도구", "가이드북", "작�
     view.layoutSubtreeIfNeeded()
     let row = view.composerFacts
     row.layoutSubtreeIfNeeded()
-    if row.isHidden && label.contains("short") {
-        // V-2 is on hold (no layout keeps the facts and the 30pt body at the minimum window); recorded, not passed.
-        let need = row.height(forWidth: max(view.history.frame.width - 16, 1)) + 2
-        print("PDB_V2_SHORT_HIDDEN \(label) body=\(view.history.frame.height) factsNeed=\(need) composerWidth=\(view.history.frame.width) facts=\(row.readings)")
-        return
-    }
     try check(!row.isHidden, "03D \(label): facts line is shown")
     try check(view.history.frame.height >= ComposerFactsRow.bodyMinimum, "03D \(label): the body keeps its minimum \(view.history.frame)")
     try check(row.facts.permission == "미확인" && row.facts.context == "미확인" && row.facts.folder == "미확인",
@@ -44,7 +38,11 @@ private let pdbForbiddenScreens = ["가이드북·도구", "가이드북", "작�
     for item in ComposerFactsRow.items {
         let field = try homeRequire(row.labels[item.key], "label \(item.key)")
         let needed = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: field.frame.width, height: .greatestFiniteMagnitude)).height ?? 0
-        try check(field.frame.height + 0.5 >= needed && field.frame.width > 0, "03D \(label): '\(field.stringValue)' cut off \(field.frame) needs \(needed)")
+        try check(field.frame.height + 0.5 >= needed && field.frame.width > 0, "03D \(label): '\(field.stringValue.prefix(24))' cut off \(field.frame) needs \(needed)")
+        try check(field.maximumNumberOfLines == 1 && field.lineBreakMode == .byTruncatingMiddle && field.cell?.usesSingleLineMode == true,
+                  "03D \(label): \(item.key) is one line shortened in the middle")
+        let whole = item.name + ": " + row.value(item.key)
+        try check(field.toolTip == whole && field.accessibilityLabel() == whole, "03D \(label): \(item.key) help and accessibility name carry the whole value")
         try check(row.bounds.insetBy(dx: -0.5, dy: -0.5).contains(field.frame), "03D \(label): '\(field.stringValue)' leaves the line \(field.frame) \(row.bounds)")
         boxes.append((item.key, field.frame))
         if let icon = row.icons[item.key] { boxes.append((item.key + "-icon", icon.frame)) }
@@ -86,7 +84,7 @@ private func pdbShelfDocument() -> [String: Any] {
     }
 }
 
-@MainActor func projectDispatchBUnitTests() async throws {
+@MainActor func projectDispatchBUnitTests(resourceDirectory: URL? = nil) async throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("pdb-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -108,6 +106,32 @@ private func pdbShelfDocument() -> [String: Any] {
     try check(GateClient.readFeatures == ["shelf", "agent_management"] && !GateClient.features.contains("shelf"),
               "03D/03E read-only features requested next to the existing list")
     try check(controller.composerFacts(for: "alpha") == ComposerFacts(), "03D before any document everything is 미확인")
+    let longBrain = AgentBrain(provider: "fake", model: String(repeating: "W", count: 180), effort: String(repeating: "W", count: 32))
+    for compact in [true, false] {
+        for width: CGFloat in [171, 272, 450, 700] {
+            let heights = Set([nil, AgentBrain(provider: "fake", model: "fake-model-1", effort: "high"), longBrain].map { brain -> CGFloat in
+                let row = ComposerFactsRow(frame: .zero); row.compact = compact; row.facts = ComposerFacts(brain: brain)
+                return row.height(forWidth: width)
+            })
+            try check(heights.count == 1, "03D facts height at \(width) compact=\(compact) is the same for every value \(heights)")
+        }
+    }
+    let long = ComposerFactsRow(frame: NSRect(x: 0, y: 0, width: 171, height: 40)); long.compact = true
+    long.facts = ComposerFacts(brain: longBrain); long.layout()
+    try check(long.labels["model"]?.toolTip == "모델: " + longBrain.model && long.labels["effort"]?.accessibilityLabel() == "추론: " + longBrain.effort!
+              && (long.labels["model"]?.frame.width ?? 999) <= 171 && long.labels["model"]?.lineBreakMode == .byTruncatingMiddle,
+              "03D a 180-character model is shortened in the middle and kept whole in help and accessibility")
+    pdbMark("03D minimum window")
+    try check(PetLayout.minimumChatSize == CGSize(width: 360, height: 219), "03D new fixed minimum window 360×219")
+    try check(PetLayout.restoredHeight(190) == 219 && PetLayout.restoredHeight(300) == 300 && PetLayout.restoredHeight(100) == nil
+              && PetLayout.preferredSize(width: 360, height: 190) == CGSize(width: 360, height: 219), "03D smaller saved heights rise to the minimum")
+    if let resourceDirectory {
+        let saved = try LocalStore(directory: directory.appendingPathComponent("saved-size"))
+        try saved.update { $0.chatWidth = 360; $0.chatHeight = 190 }
+        let pet = PetController(store: saved, atlas: try SpriteAtlas(resourceDirectory: resourceDirectory))
+        try check(pet.preferredChatSize == CGSize(width: 360, height: 219), "03D a saved 360×190 chat window opens at 360×219 \(pet.preferredChatSize)")
+        pet.panel.orderOut(nil)
+    }
 
     pdbMark("03E unit")
     let shelf = controller.shelf
@@ -233,41 +257,64 @@ private func pdbShelfDocument() -> [String: Any] {
     if mode == "brains" { try await waitFor { controller.agentBrains != nil } } else { await pause(1) }
     let brains = mode == "brains"
     try check(brains ? controller.agentBrains?["alpha"]?.model == "fake-model-1" && controller.agentBrains?["beta"] == nil
+                       && controller.agentBrains?["gamma"]?.model.count == 180
                      : (controller.agentBrains ?? [:]).isEmpty, "03D brain document \(String(describing: controller.agentBrains))")
     var observed: [String] = []
+    let longModel = String(repeating: "W", count: 180), longEffort = String(repeating: "W", count: 32)
+    let known: [String: (String, String)] = ["alpha": ("fake-model-1", "high"), "default": ("fake-model-chief", "medium"),
+                                             "gamma": (longModel, longEffort)]
+    let file = URL(fileURLWithPath: args[2]).appendingPathComponent("pdb-attachment.txt")
+    try Data("가짜 첨부".utf8).write(to: file)
     for short in [true, false] {
         size(short)
         let tag = short ? "short" : "normal"
-        view.chooseEmployee("alpha"); view.refresh(); view.layoutSubtreeIfNeeded()
-        try pdbCheckComposerFacts(view, model: brains ? "fake-model-1" : "미확인", effort: brains ? "high" : "미확인", "DM alpha \(tag) \(mode)")
-        observed.append("dm-alpha-\(tag)=" + view.composerFacts.readings.joined(separator: "|"))
-        try capture("03d-dm-\(tag)-\(mode).png")
-        view.chooseEmployee("beta"); view.refresh(); view.layoutSubtreeIfNeeded()
-        try pdbCheckComposerFacts(view, model: "미확인", effort: "미확인", "DM beta (no brain) \(tag) \(mode)")
-        observed.append("dm-beta-\(tag)=" + view.composerFacts.readings.joined(separator: "|"))
-        view.chooseEmployee(room); view.refresh(); view.layoutSubtreeIfNeeded()
-        let target = view.composerBrainEmployee
-        let known: [String: (String, String)] = ["alpha": ("fake-model-1", "high"), "default": ("fake-model-chief", "medium")]
-        let expected = brains ? target.flatMap { known[$0] } : nil
-        try pdbCheckComposerFacts(view, model: expected?.0 ?? "미확인", effort: expected?.1 ?? "미확인", "project \(tag) \(mode) target=\(target ?? "-")")
-        observed.append("project-\(tag)-target=\(target ?? "-")=" + view.composerFacts.readings.joined(separator: "|"))
-        try capture("03d-project-\(tag)-\(mode).png")
-        if short {
-            // With an attachment chip as well, the facts line yields so the body keeps its minimum (RoomThreadList).
-            let shownBefore = !view.composerFacts.isHidden
-            let file = URL(fileURLWithPath: args[2]).appendingPathComponent("pdb-attachment.txt")
-            try Data("가짜 첨부".utf8).write(to: file)
-            controller.addAttachments([file]); view.refresh(); view.layoutSubtreeIfNeeded()
-            try check(view.history.frame.height >= ComposerFactsRow.bodyMinimum, "03D short project with attachment keeps the body minimum")
-            // V-2 measurement: the room the facts line would need here, and what is left for the body.
-            let facts = view.composerFacts, width = facts.frame.width > 0 ? facts.frame.width : view.history.frame.width - 16
-            let need = facts.height(forWidth: max(width, 1)) + 2
-            let mode = view.subviews.compactMap { $0 as? ComposerButton }.filter { $0.mode }.map(\.frame)
-            print("PDB_V2_MEASURE window=\(view.bounds.size) body=\(view.history.frame.height) factsShown=\(!facts.isHidden) factsNeed=\(need) bodyIfShown=\(view.history.frame.height - (facts.isHidden ? need : 0)) composerWidth=\(view.history.frame.width) editor=\(view.editor.frame) mode=\(mode) facts=\(facts.frame)")
-            observed.append("project-short-attachment-facts=" + (view.composerFacts.isHidden ? "yielded" : "shown"))
-            controller.removeAttachment(file); view.refresh(); view.layoutSubtreeIfNeeded()
-            try check(!view.composerFacts.isHidden == shownBefore, "03D facts line returns to its state once the attachment is gone")
+        var heights: [String: Set<CGFloat>] = [:]
+        for place in ["alpha", "beta", "gamma", room] {
+            view.chooseEmployee(place); view.refresh(); view.layoutSubtreeIfNeeded()
+            let kind = place == room ? "project" : "dm"
+            let target = view.composerBrainEmployee
+            let expected = brains ? target.flatMap { known[$0] } : nil
+            for attached in [false, true] {
+                if attached { controller.addAttachments([file]) }
+                view.refresh(); view.layoutSubtreeIfNeeded()
+                let name = "\(kind) \(target ?? "-") \(tag) \(attached ? "attached" : "plain") \(mode)"
+                try pdbCheckComposerFacts(view, model: expected?.0 ?? "미확인", effort: expected?.1 ?? "미확인", name)
+                heights[kind + (attached ? "+a" : ""), default: []].insert(view.composerFacts.frame.height)
+                if place == "alpha" || place == room || place == "gamma" {
+                    try capture("03d-\(kind)-\(target ?? "-")-\(tag)\(attached ? "-attached" : "")-\(mode).png")
+                }
+                if attached { controller.removeAttachment(file); view.refresh() }
+            }
+            observed.append("\(kind)-\(target ?? "-")-\(tag)=" + view.composerFacts.readings.map { $0.count > 40 ? String($0.prefix(12)) + "…(\($0.count)자)" : $0 }.joined(separator: "|"))
         }
+        for (key, values) in heights {
+            try check(values.count == 1, "03D \(tag) \(key): facts line height does not depend on the values \(values)")
+        }
+        observed.append("heights-\(tag)=" + heights.keys.sorted().map { "\($0):\(heights[$0]!.first!)" }.joined(separator: ","))
+        if short { observed.append("short-body=\(view.history.frame.height) window=\(view.bounds.size)") }
+    }
+    if brains {
+        // Phase 2 (대역): the fake brain service now gives the project target (default) the longest values.
+        try Data("long".utf8).write(to: serverHome.appendingPathComponent("brains-long"))
+        controller.refreshAgentBrains()
+        try await waitFor { controller.agentBrains?["default"]?.model.count == 180 }
+        for short in [true, false] {
+            size(short)
+            let tag = short ? "short" : "normal"
+            view.chooseEmployee(room)
+            for attached in [false, true] {
+                if attached { controller.addAttachments([file]) }
+                view.refresh(); view.layoutSubtreeIfNeeded()
+                try check(view.composerBrainEmployee == "default", "03D project target is the chief")
+                try pdbCheckComposerFacts(view, model: longModel, effort: longEffort, "project default-long \(tag) \(attached ? "attached" : "plain")")
+                try capture("03d-project-default-long-\(tag)\(attached ? "-attached" : "").png")
+                observed.append("project-long-\(tag)-\(attached ? "attached" : "plain") height=\(view.composerFacts.frame.height) body=\(view.history.frame.height)")
+                if attached { controller.removeAttachment(file); view.refresh() }
+            }
+        }
+        try FileManager.default.removeItem(at: serverHome.appendingPathComponent("brains-long"))
+        controller.refreshAgentBrains()
+        try await waitFor { controller.agentBrains?["default"]?.model == "fake-model-chief" }
     }
     print("PDB_03D " + mode + " " + observed.joined(separator: " ; "))
     guard brains else { print("PDB_NETWORK_PASS nobrains"); return }

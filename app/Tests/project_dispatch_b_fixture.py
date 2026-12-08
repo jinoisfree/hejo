@@ -15,6 +15,8 @@ import tempfile
 
 MODEL = {"provider": "fake-provider", "model": "fake-model-1", "effort": "high"}
 CHIEF = {"provider": "fake-provider", "model": "fake-model-chief", "effort": "medium"}
+# The longest values the wire allows (agent_brain: model 180, effort 32).
+LONG = {"provider": "fake-provider", "model": "W" * 180, "effort": "W" * 32}
 TEXT = {"easy": True, "what": "설명", "when": "필요할 때요."}
 SHELF = {
     "version": 1,
@@ -32,15 +34,18 @@ SHELF = {
 
 class FakeBrains:
     """Stands in for the provisioner's read-only snapshot. It has no write method at all."""
-    def __init__(self):
+    def __init__(self, home):
         self.calls = 0
+        self.home = home
 
     def snapshot(self):
         self.calls += 1
-        return {"can_create": False, "models": [MODEL, CHIEF],
+        chief = LONG if (self.home / "brains-long").exists() else CHIEF
+        return {"can_create": False, "models": [MODEL, CHIEF, LONG],
                 "agents": [{"id": "alpha", "revision": "1", "brain": MODEL},
                            {"id": "beta", "revision": "1", "brain": None},
-                           {"id": "default", "revision": "1", "brain": CHIEF}]}
+                           {"id": "gamma", "revision": "1", "brain": LONG},
+                           {"id": "default", "revision": "1", "brain": chief}]}
 
 
 def write_shelf(home):
@@ -127,7 +132,8 @@ async def main():
         from gateway.authz_mixin import GatewayAuthorizationMixin
         gate = HejoAdapter(PlatformConfig(enabled=True, extra={"listen": ["127.0.0.1"], "port": 0}))
         gate.employees = lambda: [dict(id=i, name=n, aliases=[], avatar=None)
-                                  for i, n in [("alpha", "가짜 직원 A"), ("beta", "가짜 직원 B"), ("default", "가짜 실장")]]
+                                  for i, n in [("alpha", "가짜 직원 A"), ("beta", "가짜 직원 B"), ("gamma", "가짜 직원 C"),
+                                              ("default", "가짜 실장")]]
         turns = []
 
         class Runner(GatewayAuthorizationMixin):
@@ -145,7 +151,7 @@ async def main():
         gate.set_message_handler(Runner().handle)
         assert await gate.connect()
         try:
-            brains = FakeBrains()
+            brains = FakeBrains(server_home)
             gate.server.agent_management.service = brains
             other = asyncio.create_task(other_connection(gate, server_home))
             text = await run_app(binary, gate, str(Path(directory) / "app-brains"), server_home, output, "brains")

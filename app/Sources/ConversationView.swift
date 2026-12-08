@@ -1171,33 +1171,18 @@ import UniformTypeIdentifiers
         let modeBlock = rowHeight + (compact ? 2 : 6)
         let attachmentHeight = (compact ? 26 : 30) * chipFraction
         let factsGap: CGFloat = compact ? 2 : 5
-        typealias ComposerPlan = (fixed: CGFloat, notice: CGFloat, failure: CGFloat, banner: CGFloat, input: CGFloat, bottom: CGFloat)
-        func plan(_ factsBlock: CGFloat) -> ComposerPlan {
-            let fixedComposer = padding * 2 + modeBlock + attachmentHeight + factsBlock
-            let remaining = max(0, h - top - fixedComposer - 42)
-            let compactHistory: CGFloat = wantedNotice > 0 || wantedFailure > 0 ? 24 : 40
-            let historyReserve = compact ? min(compactHistory, remaining) : 0
-            let statusBudget = compact ? remaining - historyReserve : CGFloat.greatestFiniteMagnitude
-            let noticeBudget = compact ? max(0, statusBudget - min(28, wantedFailure)) : statusBudget
-            let noticeHeight = noticeBudget >= 13 ? min(wantedNotice, compact ? 18 : 38, noticeBudget) : 0
-            let failureHeight = min(wantedFailure, max(0, statusBudget - noticeHeight))
-            let bannerHeight = min(wantedBanner, max(0, statusBudget - noticeHeight - failureHeight))
-            let inputHeight = compact ? min(wantedInput, max(42, h - top - fixedComposer - noticeHeight - failureHeight - bannerHeight - historyReserve)) : wantedInput
-            let bottom = max(top + bannerHeight, h - fixedComposer - inputHeight - noticeHeight - failureHeight)
-            return (fixedComposer, noticeHeight, failureHeight, bannerHeight, inputHeight, bottom)
-        }
-        var factsHeight = composerFacts.height(forWidth: factsWidth)
-        var composer = plan(factsGap + factsHeight)
-        // A short project window keeps the existing body minimum: when attachments, notices or failures also need
-        // the room, the facts line yields until they are gone (it is never drawn cut off or over another control).
-        if compact && composer.bottom - top - composer.banner < ComposerFactsRow.bodyMinimum,
-           plan(0).bottom - top - plan(0).banner >= ComposerFactsRow.bodyMinimum {
-            factsHeight = 0
-            composer = plan(0)
-        }
-        composerFacts.isHidden = factsHeight == 0
-        let fixedComposer = composer.fixed, noticeHeight = composer.notice, failureHeight = composer.failure
-        let bannerHeight = composer.banner, inputHeight = composer.input, bottom = composer.bottom
+        let factsHeight = composerFacts.height(forWidth: factsWidth)
+        let fixedComposer = padding * 2 + modeBlock + attachmentHeight + factsGap + factsHeight
+        let remaining = max(0, h - top - fixedComposer - 42)
+        let compactHistory: CGFloat = wantedNotice > 0 || wantedFailure > 0 ? 24 : 40
+        let historyReserve = compact ? min(compactHistory, remaining) : 0
+        let statusBudget = compact ? remaining - historyReserve : CGFloat.greatestFiniteMagnitude
+        let noticeBudget = compact ? max(0, statusBudget - min(28, wantedFailure)) : statusBudget
+        let noticeHeight = noticeBudget >= 13 ? min(wantedNotice, compact ? 18 : 38, noticeBudget) : 0
+        let failureHeight = min(wantedFailure, max(0, statusBudget - noticeHeight))
+        let bannerHeight = min(wantedBanner, max(0, statusBudget - noticeHeight - failureHeight))
+        let inputHeight = compact ? min(wantedInput, max(42, h - top - fixedComposer - noticeHeight - failureHeight - bannerHeight - historyReserve)) : wantedInput
+        let bottom = max(top + bannerHeight, h - fixedComposer - inputHeight - noticeHeight - failureHeight)
 
         noticeScroll.isHidden = bannerHeight <= 0
         noticeBar.isHidden = noticeScroll.isHidden
