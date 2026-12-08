@@ -38,9 +38,7 @@ private final class InlineAccentReference: NSView {
     controller.deadlineSender={_ in};controller.clock={ThreadTools.date("2026-11-22T10:00:00+09:00")}
     controller.receive(["type":"roster","employees":[["id":"alpha","name":"직원 A","aliases":[]]]])
     let view=ConversationView(controller:controller,clipboardArea:home.appendingPathComponent("clipboard"))
-    let compactChat = CGSize(width: 428, height: PetLayout.expandedSize.height)
     let pet=PetController(store:store,atlas:try SpriteAtlas(resourceDirectory:resourceDirectory))
-    pet.preferredChatSize = compactChat
     defer {disposeDrawerFixture(pet,controller,view)}
     view.reduceMotion={true};view.island.reduceMotion={true}
     var screen=CGRect(x:0,y:0,width:1440,height:900)
@@ -76,7 +74,7 @@ private final class InlineAccentReference: NSView {
         let p=pet.placementTarget!
         try check(p.drawer==290 && p.contentBubble.width-pet.pet.paneWidth==chat && pet.pet.paneWidth==pane && p.globalBubble.width==chat+pane+290 && p.globalBubble.minX>=12 && p.globalBubble.maxX<=w-12,"AT-DI-08 independent split \(w): \(p.contentBubble.width-pet.pet.paneWidth)/\(pet.pet.paneWidth)")
     }
-    web.close();pet.setDrawerOpen(false);screen=CGRect(x:0,y:0,width:1440,height:900);pet.preferredChatSize=compactChat
+    web.close();pet.setDrawerOpen(false);screen=CGRect(x:0,y:0,width:1440,height:900);pet.preferredChatSize=PetController.defaultChatSize
     place(center:1114);pet.endPetDrag();settle()
     let edge=pet.placementTarget!,savedX=store.settings.petX,savedY=store.settings.petY
     pet.setDrawerOpen(true);settle()
@@ -94,7 +92,7 @@ private final class InlineAccentReference: NSView {
     pet.setDrawerOpen(true);settle();pet.pet.onResize?(.right,CGPoint(x:40,y:0));pet.endPetDrag();settle()
     try check(store.settings.chatWidth==508 && pet.placementTarget!.globalBubble.minX==346 && pet.placementTarget!.globalBubble.width==798 && pet.placementTarget!.globalBubble.maxX==1144,"AT-DI-11 existing centered resize excludes drawer")
     pet.setDrawerOpen(false);settle();try check(pet.placementTarget!.globalBubble.minX==346 && pet.placementTarget!.globalBubble.width==508,"AT-DI-11 closed resized box")
-    pet.preferredChatSize=compactChat;screen.size.width=552;place(center:276)
+    pet.preferredChatSize=PetController.defaultChatSize;screen.size.width=552;place(center:276)
     var now=100.0;pet.clock={now};pet.reducedMotion={false}
     func motionSample(_ d:CGFloat,_ b:CGFloat,_ c:CGFloat,_ label:String) throws {settle();try check(near(view.todoDrawer.frame.width,d) && near(pet.pet.placement!.globalBubble.width,b) && near(view.history.frame.width,c),label)}
     pet.setDrawerOpen(true);try motionSample(0,428,360,"AT-DI-14 open begins at zero")

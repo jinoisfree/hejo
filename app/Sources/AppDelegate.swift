@@ -36,6 +36,13 @@ import AppKit
     private var settingsTask: Task<Void, Never>?
     private var activityMonitor: Any?
     private var pendingURLs:[URL]=[]
+    private func updateProjectWindowSizeIfSelected() {
+        let model = conversation.model
+        if model.groups[model.selectionIdentity] != nil && model.projectRoomAllowed(model.selectionIdentity) {
+            pet.useProjectChatSize()
+        }
+    }
+
     func application(_ application:NSApplication,open urls:[URL]) {
         guard conversation != nil else {pendingURLs += urls;return}
         for url in urls where url.scheme?.lowercased()=="hejo" {conversation.openLink(url);pet.showChat()}
@@ -79,8 +86,9 @@ import AppKit
             pet.pet.onBubbleAction = { [weak self] action in self?.performBubbleAction(action) }
             bubbleTimer=Timer(timeInterval:0.25,repeats:true){ [weak self] _ in Task { @MainActor in self?.refreshPetActivity(); self?.calendar.refresh() } }
             RunLoop.main.add(bubbleTimer!,forMode:.common)
+            updateProjectWindowSizeIfSelected()
             let previousChange = conversation.onChange
-            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.refreshProjectSettings();self.petSettings?.telegramSection.refresh() } }
+            conversation.onChange = { [weak self] in previousChange?(); self?.updateProjectWindowSizeIfSelected(); self?.refreshPetActivity(); if let self { self.refreshProjectSettings();self.petSettings?.telegramSection.refresh() } }
             conversationView.onUnread = { [weak self] count in self?.pet.pet.unreadCount = count }
             conversationView.onSidebarWidth = { [weak self] delta in
                 guard let self, let current = self.pet.placementTarget else { return }

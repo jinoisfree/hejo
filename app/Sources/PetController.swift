@@ -58,7 +58,8 @@ final class PetController: NSObject {
     private(set) var transitionProgress: CGFloat = 0
     private(set) var transitionSteps = 0
     private(set) var transitionOpenRect = CGRect.zero
-    static let defaultChatSize = CGSize(width: 1188, height: 829)
+    static let defaultChatSize = CGSize(width: PetLayout.expandedSize.width + ConversationSidebar.width, height: PetLayout.expandedSize.height)
+    private var initialChatSize = defaultChatSize
     var preferredChatSize = defaultChatSize
     var fittedThreadHeight: CGFloat?
     private(set) var web: WebPaneModel?
@@ -449,16 +450,25 @@ final class PetController: NSObject {
         let size = preferredChatSize
         try? store.update { $0.chatWidth = Double(size.width); $0.chatHeight = Double(size.height) }
     }
+    func useProjectChatSize() {
+        let size = CGSize(width: 1188, height: 829)
+        guard initialChatSize != size else { return }
+        initialChatSize = size
+        guard store.settings.chatWidth == nil, store.settings.chatHeight == nil else { return }
+        preferredChatSize = size
+        if chatExpanded, let origin = placementTarget?.anchorOrigin { placePet(at: origin) }
+    }
+
     func toggleChatWidth() {
-        let wide = PetLayout.expandedSize.width * 2 + ConversationSidebar.width
+        let wide = initialChatSize.width + PetLayout.expandedSize.width
         let animated=chatExpanded && transitionClock==nil && !reducedMotion()
         if animated {onReadingResizeBegan?();pet.beginWidthCover();bubbleMotion.slideWidth(now:clock());widthFadeStart=nil}
-        preferredChatSize.width = abs(preferredChatSize.width - wide) < 1 ? Self.defaultChatSize.width : wide
+        preferredChatSize.width = abs(preferredChatSize.width - wide) < 1 ? initialChatSize.width : wide
         saveChatSize()
         if let origin = placementTarget?.anchorOrigin { placePet(at: origin) }
     }
     func resetChatSize() {
-        preferredChatSize = Self.defaultChatSize; fittedThreadHeight = nil; saveChatSize()
+        preferredChatSize = initialChatSize; fittedThreadHeight = nil; saveChatSize()
         if let origin = placementTarget?.anchorOrigin { placePet(at: origin) }
     }
     func fitOpenThread(_ height:CGFloat?){

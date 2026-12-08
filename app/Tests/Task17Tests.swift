@@ -37,6 +37,20 @@ import AppKit
     controller.resetChatSize()
     try check(controller.preferredChatSize == normal && store.settings.chatWidth == Double(normal.width), "AT61 reset size")
 
+    let projectStore = try LocalStore(directory: directory.appendingPathComponent("project-window"))
+    let projectWindow = PetController(store: projectStore, atlas: atlas)
+    projectWindow.useProjectChatSize()
+    let projectSize = CGSize(width: 1188, height: 829)
+    try check(projectWindow.preferredChatSize == projectSize, "UI-V1 first project window")
+    projectWindow.toggleChatWidth()
+    let widened = projectWindow.preferredChatSize
+    try check(widened.width > projectSize.width, "UI-V1 project header widens")
+    let reopenedProject = PetController(store: projectStore, atlas: atlas)
+    reopenedProject.useProjectChatSize()
+    try check(reopenedProject.preferredChatSize == widened, "UI-V1 project restores saved width")
+    projectWindow.toggleChatWidth()
+    try check(projectWindow.preferredChatSize == projectSize, "UI-V1 project header restores width")
+
     controller.collapseChat()
     var clock = ProcessInfo.processInfo.systemUptime
     controller.pet.bubbleNow = { clock }; controller.pet.activityNow = { clock }

@@ -43,9 +43,6 @@ import AppKit
     let view=ConversationView(controller:controller,clipboardArea:home.appendingPathComponent("clipboard"),islandModel:IslandModel(clock:{now}))
     let pet=PetController(store:store,atlas:try SpriteAtlas(resourceDirectory:resourceDirectory))
     defer{disposeDrawerFixture(pet,controller,view)}
-    // Exercise right-side expansion from a saved compact chat size.
-    let compactChat = CGSize(width: PetLayout.expandedSize.width + ConversationSidebar.width, height: PetLayout.expandedSize.height)
-    pet.preferredChatSize = compactChat
     var visible=CGRect(x:0,y:0,width:1440,height:900)
     pet.displays={ [PetDisplay(frame:visible,visible:visible)] };pet.reducedMotion={true}
     pet.pet.installConversation(view);pet.installDrawer(view)
@@ -114,7 +111,6 @@ import AppKit
     try await emptyController.client.receive(["v":1,"type":"welcome","employees":[]])
     let emptyView=ConversationView(controller:emptyController,clipboardArea:emptyHome.appendingPathComponent("clipboard"))
     let emptyPet=PetController(store:emptyStore,atlas:try SpriteAtlas(resourceDirectory:resourceDirectory));emptyPet.displays={ [PetDisplay(frame:visible,visible:visible)] };emptyPet.reducedMotion={true}
-    emptyPet.preferredChatSize = compactChat
     defer{disposeDrawerFixture(emptyPet,emptyController,emptyView)}
     emptyPet.pet.installConversation(emptyView);emptyPet.installDrawer(emptyView);emptyPet.placePet(at:CGPoint(x:650,y:700));emptyPet.showChat();emptyView.layoutSubtreeIfNeeded()
     let emptyFrame=emptyPet.panel.frame
