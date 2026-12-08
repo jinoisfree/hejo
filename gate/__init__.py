@@ -29,6 +29,9 @@ def parse_target(ref):
 def register(ctx):
     from .telegram import attach_telegram
     ctx.register_platform_handler("telegram", attach_telegram)
+    if callable(getattr(ctx, "register_middleware", None)):
+        from .project_turn import add_project_choices
+        ctx.register_middleware("llm_request", add_project_choices)
     ctx.register_platform(
         name="hejo", label="hejo", adapter_factory=create_adapter,
         check_fn=check_requirements, allowed_users_env="HEJO_ALLOWED_USERS",

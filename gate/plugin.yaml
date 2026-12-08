@@ -6,3 +6,4 @@ description: Local hejo app gateway for Hermes.
 python_dependencies:
   - aiohttp>=3.10
   - jsonschema>=4.20
+  - regex>=2024.11.6

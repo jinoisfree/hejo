@@ -13,7 +13,7 @@ from gateway.config import Platform
 from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent
 from .auth import AuthStore
-from .hub import HubLink, valid_member_scope
+from .hub import HubLink, ProjectLayoutUnavailable, valid_member_scope
 from .journal import Journal, HejoJournalError
 from . import roster
 from . import buttons as native_buttons
@@ -21,6 +21,7 @@ from .files import FileStore, UnknownFile, RETENTION_SECONDS
 from .server import GateServer, LIMITS
 from .context import conversation_lines, thinking, with_context, split_text
 from .rooms import RoomCommands, recipients
+from .project_turn import PROJECT_REQUEST, ProjectTurn, describe_destinations, project_turn, turn_choices
 
 log = logging.getLogger(__name__)
 _primary = None
@@ -548,8 +549,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return (self.is_connected and not self.journal.hidden(request)
                 and request["employee"] in roster.project_direct_profiles(entry["id"] for entry in self.employees()))
 
-    async def _project_destination_candidates(self, request_id):
-        """Read candidate rooms and live threads for a recorded direct owner request."""
+    async def _project_destination_candidates(self, request_id, *, source=None):
+        """Read live candidates, with display titles for the bound inbound source."""
         if self.forwarder or not self.is_connected:
             raise ValueError("project_direct_unavailable")
         journal, hub = self.journal, self.hub
@@ -561,6 +562,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 or metadata.get("project_direct_dm") is not True or not valid_member_scope(member_scope)
                 or not self._project_request_active(request)):
             raise ValueError("project_direct_unavailable")
+        if source is not None and (source.profile != request["employee"] or source.chat_id != request["employee"]
+                                   or source.thread_id != request["thread"] or source.user_id != "owner"):
+            raise ValueError("project_direct_unavailable")
 
         layout = await hub.project_layout(include_member_scope=True)
         # Re-read local admission rules after awaiting the hub and take the journal view
@@ -570,13 +574,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             raise ValueError("project_direct_unavailable")
         employee, cutover = request["employee"], layout["cutover"]["seq"]
         threads = {
-            room_id: set()
+            room_id: {}
             for room_id in layout["rooms"]
             if (room := journal.rooms.get(room_id)) is not None
             and not room.get("archived") and employee in room["members"]
         }
         if not threads:
-            return {"rev": layout["rev"], "rooms": {}}
+            return {"rev": layout["rev"], "rooms": [] if source is not None else {}}
         starts = {}
         for row in journal.records:
             if row["type"] != "message" or row.get("room") not in threads:
@@ -584,8 +588,33 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             room, thread = row["room"], row["thread"]
             start = starts.setdefault((room, thread), row["seq"])
             if start > cutover and not journal.hidden(row):
-                threads[room].add(thread)
+                threads[room].setdefault(thread, row)
+        if source is not None:
+            return {"rev": layout["rev"], "rooms": describe_destinations(journal, threads)}
         return {"rev": layout["rev"], "rooms": {room: sorted(ids) for room, ids in threads.items()}}
+
+    async def on_processing_start(self, event):
+        project_turn.set(None)
+        request_id = event.metadata.get(PROJECT_REQUEST)
+        if event.internal or not request_id or event.message_id != request_id:
+            return
+        primary = _primary if self.forwarder else self
+        rooms = []
+        try:
+            if primary is None:
+                raise ProjectLayoutUnavailable()
+            rooms = (await primary._project_destination_candidates(request_id, source=event.source))["rooms"]
+            status = "ready" if rooms else "empty"
+        except ProjectLayoutUnavailable:
+            status = "layout_unavailable"
+        except ValueError:
+            status = "request_unavailable"
+        project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id,
+                                     turn_choices(status, rooms)))
+
+    async def on_processing_complete(self, event, outcome):
+        project_turn.set(None)
+        await super().on_processing_complete(event, outcome)
 
     async def owner_message(self, profile, chat_id, thread_id, msg_id):
         """Read an owner's original message only within this employee's delivery scope."""
@@ -845,6 +874,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             try:
                 await self.handle_message(MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
                     channel_context=restored,
+                    metadata={PROJECT_REQUEST: msg_id} if project_direct else {},
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))
             finally:
