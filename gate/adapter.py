@@ -27,6 +27,7 @@ from .project_assignment import (
     ASSIGNMENT_EVENT, CHIEF_EVENT, CHIEF_FEATURE, assignment_target, finish_assignment_turn,
     intake_connected, intake_disconnected, start_assignment_turn,
 )
+from .project_assist import consult, eligible_peers, finish_helper, helper_turn, start_helper
 from .project_turn import PROJECT_REQUEST, ProjectTurn, describe_destinations, project_turn, turn_choices
 
 log = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         self.hub = HubLink()  # disabled until connect() reads hub.json
         self._register_task = None
         self.server = None
+        self.helper_replies = {}
         self._publish_lock = asyncio.Lock()
         self._edit_lock = asyncio.Lock()
         self._pending_edits = {}
@@ -349,9 +351,18 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     def SUPPORTS_MESSAGE_EDITING(self):
         turn = project_turn.get()
         # Wait for the final result on report turns, so a streamed draft does not duplicate it in DM.
-        return not (turn and turn.active and turn.offered)
+        return helper_turn.get() is None and not (turn and turn.active and turn.offered)
 
     async def send(self, chat_id, content, reply_to=None, metadata=None):
+        helper = helper_turn.get()
+        if helper:
+            fields = metadata or {}
+            if (chat_id == helper.employee and fields.get("thread_id") == helper.event_id
+                    and reply_to in (None, helper.event_id) and fields.get("notify")
+                    and not fields.get("_interim_send") and not fields.get("expect_edits")
+                    and isinstance(content, str) and len(content.encode("utf-8")) <= LIMITS["text_bytes"]):
+                helper.text = content
+            return SendResult(success=True)
         if self.forwarder:
             return await self._forward("send", content, chat_id=chat_id, reply_to=reply_to, metadata=metadata)
         metadata = metadata or {}
@@ -698,6 +709,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     async def on_processing_start(self, event):
         start_assignment_turn(self, event)
         project_turn.set(None)
+        if start_helper(self, event):
+            return
         request_id = event.metadata.get(PROJECT_REQUEST)
         primary = _primary if self.forwarder else self
         assignment_id = event.metadata.get(ASSIGNMENT_EVENT)
@@ -721,11 +734,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             status = "request_unavailable"
         choices, offered = turn_choices(status, rooms, request_text)
         submit = partial(primary._submit_project_report, source=event.source) if offered else None
+        peers = frozenset(eligible_peers(primary, event.source.profile)) if assignment_id and status in {"empty", "ready"} else frozenset()
+        consult_peer = partial(consult, primary, source=event.source) if peers else None
         project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id, choices,
                                      offered=offered, loop=asyncio.get_running_loop(),
-                                     gateway_context=copy_context(), submit=submit, assignment_id=assignment_id))
+                                     gateway_context=copy_context(), submit=submit, peers=peers, consult=consult_peer, assignment_id=assignment_id))
 
     async def on_processing_complete(self, event, outcome):
+        finish_helper(event, outcome)
         finish_assignment_turn(event)
         turn = project_turn.get()
         if turn is not None and turn.event_id == event.message_id:
@@ -1126,6 +1142,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     async def send_document(self, chat_id, file_path, caption=None, file_name=None,
                             reply_to=None, metadata=None, **kwargs):
+        if helper_turn.get():
+            return SendResult(success=False, error="project_assist_text_only")
         if self.forwarder:
             return await self._forward("send_document", file_path, chat_id=chat_id, caption=caption, file_name=file_name,
                                        reply_to=reply_to, metadata=metadata, **kwargs)
@@ -1173,6 +1191,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                                         reply_to=reply_to, metadata=metadata, **kwargs)
 
     async def send_image(self, chat_id, image_url, caption=None, reply_to=None, metadata=None):
+        if helper_turn.get():
+            return SendResult(success=False, error="project_assist_text_only")
         if self.forwarder:
             return await self._forward("send_image", image_url, chat_id=chat_id, caption=caption,
                                        reply_to=reply_to, metadata=metadata)

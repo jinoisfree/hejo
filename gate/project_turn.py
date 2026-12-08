@@ -39,6 +39,9 @@ class ProjectTurn:
     reported: bool = False
 
     assignment_id: str | None = None
+    peers: frozenset = frozenset()
+    consult: object = None
+    helper_reply: object = None
 
     @property
     def event_id(self):
@@ -201,7 +204,12 @@ def add_project_choices(*, request, platform, session_id, turn_id, api_mode, **_
         if filtered is not None:
             request = filtered["request"]
 
-    result = add_to_user_input(request, api_mode, choice.choices)
+    instructions = choice.choices
+    if choice.consult:
+        instructions = ("\n\n필요하면 hejo_project_assist로 허용 직원 한 명에게 지시 본문만 보내세요. "
+                        "협조 결과를 받아 직접 보고하세요. 허용 직원: " + json.dumps(sorted(choice.peers))
+                        + instructions)
+    result = add_to_user_input(request, api_mode, instructions)
     if result is not None:
         choice.model_turn = model_turn
     return result

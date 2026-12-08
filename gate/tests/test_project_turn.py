@@ -113,3 +113,37 @@ def test_report_tool_only_executes_for_bound_model_turn():
     finally:
         clear_session_vars(context)
         project_turn.reset(token)
+
+
+def test_peer_tool_is_bound_to_the_assigned_event_and_provider_turn():
+    from gateway.session_context import clear_session_vars, set_session_vars
+    from gate.project_assist import ASSIST_TOOL, UNAVAILABLE
+    from gate.project_report import add_assist_choice
+
+    tool_request = {"messages": [], "tools": [{"type": "function", "function": {"name": ASSIST_TOOL}}]}
+    provider = dict(request=tool_request, platform="hejo", session_id="session", turn_id="turn",
+                    api_mode="chat_completions")
+    call = dict(tool_name=ASSIST_TOOL, session_id="session", turn_id="turn", args={"employee": "alpha"},
+                next_call=lambda args: args)
+    turn = ProjectTurn("original", "beta", "assignment", "", assignment_id="assignment")
+    token = project_turn.set(turn)
+    session = set_session_vars(platform="hejo", profile="beta", chat_id="beta",
+                               thread_id="assignment", message_id="assignment")
+    try:
+        assert add_assist_choice(**provider) == {"request": {"messages": []}}
+        assert json.loads(guard_report_tool(**call)) == {"error": UNAVAILABLE}
+        turn.consult = lambda *_: None
+        turn.model_turn = ("session", "turn")
+        assert add_assist_choice(**provider) is None
+        assert guard_report_tool(**call) == call["args"]
+        assert json.loads(guard_report_tool(**{**call, "turn_id": "other"})) == {"error": UNAVAILABLE}
+        peer = set_session_vars(platform="hejo", profile="alpha", chat_id="alpha",
+                                thread_id="consultation", message_id="consultation")
+        try:
+            assert json.loads(guard_report_tool(**call)) == {"error": UNAVAILABLE}
+            assert add_assist_choice(**provider) == {"request": {"messages": []}}
+        finally:
+            clear_session_vars(peer)
+    finally:
+        clear_session_vars(session)
+        project_turn.reset(token)
