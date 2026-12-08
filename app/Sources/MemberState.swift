@@ -59,7 +59,10 @@ struct StateDocument: Codable, Equatable {
             && ["layout:", "zone:", "pin:", "hide:", "mute:", "title:"].contains { key.hasPrefix($0) }
     }
     static func wins(_ key: String, _ new: StateEntry, _ old: StateEntry?) -> Bool {
-        if key == ProjectCutover.key { return new.v != nil && old?.v == nil }
+        if key == ProjectCutover.key {
+            guard case .ready = ProjectCutover.setup(for: new.v) else { return false }
+            return ProjectCutover.setup(for: old?.v).canChooseRoom
+        }
         if key.hasPrefix(ProjectCutover.roomPrefix) { return new.v == "1" && old?.v != "1" }
         guard let old else { return true }
         if isRead(key) { return (Int(new.v ?? "") ?? 0) > (Int(old.v ?? "") ?? 0) }

@@ -13,6 +13,15 @@ import AppKit
     let member = try id("name"), foreign = try id("foreign_name")
     let firstToken = try id("first"), secondToken = try id("second"), foreignToken = try id("foreign")
     let boundary = try homeRequire(fixture["boundary"] as? Int, "fixture boundary")
+    let mode = try id("mode"), future = try id("future")
+    let repairing = mode == "repair"
+
+    let invalid = try homeRequire(fixture["invalid"] as? [String], "invalid v1 fixtures")
+    try check(invalid.allSatisfy { ProjectCutover.setup(for: $0) == .invalid }
+              && ProjectCutover.setup(for: future) == .unsupported, "AppKit and hub use the same v1 input cases")
+    let maximum = "{\"seq\":\(Int.max),\"room\":\"\(keep)\",\"version\":1}"
+    try check(ProjectCutover.setup(for: maximum) == .ready(.init(room: keep, seq: Int.max)),
+              "maximum signed sequence is accepted")
 
     func checkpoint(_ step: String) async throws -> [String: Any] {
         try await hub.send(hub.request("POST", "/fixture/" + step))
@@ -82,17 +91,58 @@ import AppKit
     try check(first.model.projectSetup == .unavailable && groups(firstView).isEmpty,
               "initial hub outage cannot expose cached rooms")
     _ = try await checkpoint("release-initial")
-    try await waitFor { first.canChooseProjectRoom && first.model.applied == boundary }
-    try check(first.model.projectSetup == .unset && groups(firstView).isEmpty,
-              "confirmed unset is distinct from loading and keeps all groups hidden")
-    try await connect(second, token: secondToken, account: member)
-    try await waitFor { second.canChooseProjectRoom && second.model.applied == boundary }
+    let initial: ProjectSetup = mode == "future" ? .unsupported : repairing ? .invalid : .unset
+    try await waitFor { first.canSend && first.model.projectSetup == initial && first.model.applied == boundary }
+    try check(groups(firstView).isEmpty, "no project is shown before a supported selection")
 
     let settings = PetSettingsWindow()
     settings.showProjectOptions()
     settings.refreshProjects(first)
     settings.onProjectSetup = { [weak settings] in settings?.chooseProjectRoom(first) }
+
+    if mode != "repair" {
+        await state.sync()
+        let before = try await hub.state(token: firstToken)
+        for malformed in invalid + [future] {
+            do {
+                _ = try await hub.patch(state: [
+                    ProjectCutover.key: .init(v: malformed, at: 10, dev: "fixture"),
+                    "layout:atomic-probe": .init(v: "should not persist", at: 10, dev: "fixture"),
+                ], token: firstToken)
+                throw TestFailure.assertion("hub accepted a malformed or unsupported incoming cutover")
+            } catch HubClient.Failure.rejected("bad_state") { }
+        }
+        let after = try await hub.state(token: firstToken)
+        try check(before == after, "invalid PATCH is atomic")
+    }
+    if mode == "future" {
+        try check(first.canSend && !settings.projectButton.isEnabled && !first.canChooseProjectRoom,
+                  "a replayed connection cannot open recovery for a future version")
+        settings.chooseProjectRoom(first)
+        try check(state.pending[ProjectCutover.key] == nil && state.document.items[ProjectCutover.key]?.v == future,
+                  "future version is not queued for replacement")
+        print("AT-PD-01A FUTURE APPKIT PASS")
+        return
+    }
+    try check(first.canChooseProjectRoom && settings.projectButton.isEnabled,
+              "explicit setup or recovery becomes available after replay")
+    try await connect(second, token: secondToken, account: member)
+    try await waitFor { second.canChooseProjectRoom && second.model.applied == boundary }
+
     let previousPresenter = RoomDialogs.present
+    if repairing {
+        let before = state.document.items[ProjectCutover.key]
+        var recoveryShown = false
+        RoomDialogs.present = { alert in
+            recoveryShown = alert.messageText == "초기 프로젝트 설정 복구" && alert.buttons[0].title == "복구"
+            return .alertSecondButtonReturn
+        }
+        settings.projectButton.performClick(nil)
+        RoomDialogs.present = previousPresenter
+        try check(recoveryShown && groups(firstView).isEmpty
+                  && state.document.items[ProjectCutover.key] == before && state.pending[ProjectCutover.key] == nil,
+                  "cancelling explicit recovery keeps the corrupt value and the list closed")
+    }
     var pickerVerified = false
     var captureError: Error?
     RoomDialogs.present = { alert in
@@ -197,5 +247,5 @@ import AppKit
               "another member's malformed cutover never exposes or receives the original member's projects")
     try check(second.model.timeline(prior).count == 2 && second.model.groups[excluded] != nil,
               "the presentation filter leaves canonical history and rooms in the replica")
-    print("AT-PD-01A APPKIT PASS cutover=\(boundary) registrations=2 replay_and_search=pass")
+    print("AT-PD-01A APPKIT PASS mode=\(mode) cutover=\(boundary) registrations=2 replay_and_search=pass")
 }

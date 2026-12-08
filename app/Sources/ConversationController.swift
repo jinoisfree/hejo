@@ -218,10 +218,10 @@ struct ConversationFailedSend: Identifiable {
     private static let roomCreationUnconfirmed = "방이 저장됐는지 확인하지 못했어요. 다시 연결되면 목록을 확인해 주세요."
 
     var canChooseProjectRoom: Bool {
-        canSend && model.applied == client.store.settings.applied && model.projectSetup == .unset
+        canSend && model.applied == client.store.settings.applied && model.projectSetup.canChooseRoom
     }
-    func chooseInitialProjectRoom(_ id: String, generation: Int) -> Bool {
-        guard canChooseProjectRoom, model.memberState.generation == generation,
+    func chooseInitialProjectRoom(_ id: String, generation: Int, setup: ProjectSetup) -> Bool {
+        guard canChooseProjectRoom, model.memberState.generation == generation, model.projectSetup == setup,
               model.cutoverRooms.contains(where: { $0.id == id }) else { return false }
         do {
             let data = try JSONEncoder().encode(ProjectCutover(room: id, seq: model.applied))

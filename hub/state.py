@@ -27,6 +27,49 @@ def read_value(entry):
     return int(entry["v"]) if entry and entry["v"] is not None else 0
 
 
+def cutover_fields(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        fields = json.loads(value, object_pairs_hook=unique_fields, parse_constant=invalid_constant)
+    except ValueError:
+        return None
+    return fields if isinstance(fields, dict) else None
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field")
+    return fields
+
+
+def invalid_constant(_value):
+    raise ValueError("non-JSON number")
+
+
+def valid_cutover(fields):
+    if fields is None or set(fields) != {"version", "room", "seq"}:
+        return False
+    version, room, seq = fields["version"], fields["room"], fields["seq"]
+    if (type(version) is not int or version != 1 or type(seq) is not int
+            or not 0 <= seq <= 2 ** 63 - 1 or not isinstance(room, str)):
+        return False
+    try:
+        return room.isascii() and str(uuid.UUID(room)) == room.lower()
+    except ValueError:
+        return False
+
+
+def protected_cutover(value):
+    fields = cutover_fields(value)
+    if fields is None:
+        return False
+    version = fields.get("version")
+    # A newer writer may change the shape of the document.
+    return (type(version) is int and version > 1) or valid_cutover(fields)
+
+
 def validate(items):
     if not isinstance(items, dict):
         raise Rejected("bad_state")
@@ -43,6 +86,8 @@ def validate(items):
                 or not valid_time
                 or not isinstance(device, str) or not 1 <= len(device.encode()) <= 200 or "\n" in device):
             raise Rejected("bad_state")
+        if key == PROJECT_CUTOVER and value is not None and not valid_cutover(cutover_fields(value)):
+            raise Rejected("bad_state")
         if key.startswith(READ_PREFIXES + ("bell:",)) and value is not None:
             if not value.isascii() or not value.isdecimal() or len(value) > 16 or int(value) > 2 ** 53 - 1:
                 raise Rejected("bad_state")
@@ -52,7 +97,7 @@ def wins(key, new, old):
     # Layout copies from existing clients can contain tombstones. Project selection
     # is write-once, and each created room's registration is an additive key.
     if key == PROJECT_CUTOVER:
-        return new["v"] is not None and (old is None or old["v"] is None)
+        return new["v"] is not None and (old is None or not protected_cutover(old["v"]))
     if key.startswith(PROJECT_ROOM_PREFIX):
         return new["v"] == "1" and (old is None or old["v"] != "1")
     if old is None:

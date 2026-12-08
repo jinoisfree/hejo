@@ -110,7 +110,36 @@ async def old_wire_probe(address, token, ids):
         return records
 
 
-async def main(binary, output, baseline=None):
+def seed_old_cutover(hub, token, value):
+    # Represent a pre-upgrade document on disk without accepting an invalid PATCH.
+    member = hub.store.device(token)[1]
+    with hub.state.locked(member) as path:
+        document = {"rev": 1, "items": {PROJECT_CUTOVER: dict(v=value, at=1, dev="fixture")}}
+        hub.state.write(path, json.dumps(document).encode())
+
+
+def invalid_v1(room):
+    return [
+        "broken fixture setting",
+        json.dumps([1, room, 0]),
+        json.dumps(dict(version=True, room=room, seq=0)),
+        json.dumps(dict(version=1.0, room=room, seq=0)),
+        json.dumps(dict(version=1, room=room, seq=True)),
+        json.dumps(dict(version=1, room=room, seq=0.0)),
+        json.dumps(dict(version=1, room=room, seq=-1)),
+        json.dumps(dict(version=1, room=room, seq=2 ** 63)),
+        json.dumps(dict(version=1, room=room.replace("-", ""), seq=0)),
+        json.dumps(dict(version=1, room=room)),
+        f'{{"version":1,"room":"{room}","seq":0,}}',
+        f'{{"version":1,"room":"{room}","seq":0,"seq":3}}',
+        '{"version":2,}',
+        '{"version":2,"version":1}',
+        '{"version":2.0,"other_data":{}}',
+    ]
+
+
+async def main(binary, output, baseline=None, mode="initial"):
+    assert mode in {"initial", "repair", "future"}
     with tempfile.TemporaryDirectory(prefix="hejo-cutover-") as temporary:
         root = Path(temporary)
         hermes = root / "hermes"
@@ -130,8 +159,12 @@ async def main(binary, output, baseline=None):
         first = hub.store.signup(name, password, "fixture first")["token"]
         second = hub.store.login(name, password, "fixture second")["token"]
         other = hub.store.signup(foreign, password, "fixture foreign")["token"]
-        foreign_id = hub.store.device(other)[1]
-        hub.state.patch(foreign_id, {PROJECT_CUTOVER: dict(v="broken fixture setting", at=1, dev="fixture")})
+        future = json.dumps(dict(version=2, other_data={"future": ["retained } , ]", {"x": 1}]}))
+        seed_old_cutover(hub, other, "broken fixture setting")
+        if mode == "repair":
+            seed_old_cutover(hub, first, "broken fixture setting")
+        elif mode == "future":
+            seed_old_cutover(hub, first, future)
         gate_key = hub.store.link(name, password)
         gate_config = hermes / "hejo" / "hub.json"
         gate_config.parent.mkdir(parents=True)
@@ -159,7 +192,8 @@ async def main(binary, output, baseline=None):
             boundary = gate.journal.head
             settings = root / "fixture.json"
             settings.write_text(json.dumps(dict(**hub.ids, first=first, second=second, foreign=other,
-                                                name=name, foreign_name=foreign, boundary=boundary)))
+                                                name=name, foreign_name=foreign, boundary=boundary, mode=mode,
+                                                invalid=invalid_v1(hub.ids["keep"]), future=future)))
             settings.chmod(0o600)
             process = await asyncio.create_subprocess_exec(
                 str(binary.resolve()), "--project-cutover", str(root), hub_address, gate_address, str(output.resolve())
@@ -171,6 +205,12 @@ async def main(binary, output, baseline=None):
                 await process.wait()
                 raise
             assert code == 0, code
+            if mode == "future":
+                document = hub.state.get(hub.store.device(first)[1])
+                assert document["items"][PROJECT_CUTOVER] == dict(v=future, at=1, dev="fixture")
+                assert len(gate.journal.records) == boundary and not sends
+                print("PROJECT_CUTOVER_FUTURE_PASS existing_value_preserved")
+                return
             legacy_records = await old_wire_probe(gate_address, first, hub.ids)
             if baseline:
                 legacy = await asyncio.create_subprocess_exec(str(baseline.resolve()), str(root), gate_address,
@@ -188,7 +228,7 @@ async def main(binary, output, baseline=None):
             registered = {key.removeprefix(PROJECT_ROOM_PREFIX) for key in items if key.startswith(PROJECT_ROOM_PREFIX)}
             assert len(registered) == 2 and {rooms[key] for key in registered} == {"동시 추가 A", "동시 추가 B"}
             assert len(gate.journal.rooms) == 4 and len(legacy_records) == 11 and not sends
-            print(f"PROJECT_CUTOVER_FIXTURE_PASS boundary={boundary} registrations={len(registered)} "
+            print(f"PROJECT_CUTOVER_FIXTURE_PASS mode={mode} boundary={boundary} registrations={len(registered)} "
                   f"rejected_patches={hub.rejected_registrations} legacy_records={len(legacy_records)} "
                   "archive_delete=0 sends=0")
         finally:
@@ -200,4 +240,5 @@ async def main(binary, output, baseline=None):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(*map(Path, sys.argv[1:])))
+    paths = list(map(Path, sys.argv[1:4]))
+    asyncio.run(main(*paths, mode=sys.argv[4] if len(sys.argv) > 4 else "initial"))

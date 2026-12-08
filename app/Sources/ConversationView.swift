@@ -384,7 +384,8 @@ import UniformTypeIdentifiers
                 menu.addItem(RoomActionItem("프로젝트 등록 동기화") { Task { await model.memberState.sync() } })
             }
         } else {
-            menu.addItem(RoomActionItem("초기 프로젝트 설정…") { [weak self] in self?.onProjectSettings?() })
+            let title = model.projectSetup == .invalid ? "초기 프로젝트 설정 복구…" : "초기 프로젝트 설정…"
+            menu.addItem(RoomActionItem(title) { [weak self] in self?.onProjectSettings?() })
             let hint = NSMenuItem(title: model.projectSetup.hint, action: nil, keyEquivalent: "")
             hint.isEnabled = false
             menu.addItem(hint)

@@ -131,3 +131,67 @@ async def test_project_cutover_is_first_write_and_registrations_survive_old_layo
                                 {"items": old_copy}, token=second["token"])
     assert status == 200 and copied["items"][PROJECT_CUTOVER] == winner["items"][PROJECT_CUTOVER]
     assert all(copied["items"][key]["v"] == "1" for key in keys)
+
+
+@pytest.mark.asyncio
+async def test_project_cutover_invalid_patch_is_atomic_before_valid_first_write(hub, http):
+    from hub.state import PROJECT_CUTOVER
+
+    _, device = await call(http, hub, "POST", "/v1/signup",
+                           {"account": "fixture-validation", "password": "fixture password", "device_name": "a"})
+    token, room = device["token"], str(uuid.uuid4())
+    async def patch_items(items):
+        return await call(http, hub, "PATCH", "/v1/me/state", {"items": items}, token=token)
+
+    _, before = await patch_items({"layout:existing": entry("keep")})
+    for invalid in ("broken", "[]", json.dumps(dict(version=1, room=room, seq=-1)),
+                    json.dumps(dict(version=1.0, room=room, seq=1)),
+                    json.dumps(dict(version=1, room=room, seq=1.0)),
+                    json.dumps(dict(version=1, room=room, seq=True)),
+                    json.dumps(dict(version=1, room=room, seq=2 ** 63)),
+                    json.dumps(dict(version=1, room=room.replace("-", ""), seq=1)),
+                    json.dumps(dict(version=2, room=room, seq=1)),
+                    f'{{"version":1,"room":"{room}","seq":0,}}',
+                    f'{{"version":1,"room":"{room}","seq":0,"seq":2}}'):
+        assert await patch_items({PROJECT_CUTOVER: entry(invalid), "layout:existing": entry("changed", 20),
+                                  "layout:new": entry("blocked")}) == (400, {"error": "bad_state"})
+        assert (await call(http, hub, "GET", "/v1/me/state", token=token))[1] == before
+    value = json.dumps(dict(version=1, room=room.upper(), seq=2 ** 63 - 1))
+    status, saved = await patch_items({PROJECT_CUTOVER: entry(value)})
+    assert status == 200 and saved["rev"] == before["rev"] + 1
+    assert saved["items"] == {**before["items"], PROJECT_CUTOVER: entry(value)}
+
+
+@pytest.mark.parametrize("legacy", ["broken", '{"version":1,"room":"invalid","seq":-1}',
+                                    '{"version":2,}', '{"version":2,"version":1}'])
+def test_project_cutover_repairs_old_corruption_once_under_lock(tmp_path, legacy):
+    from hub.state import PROJECT_CUTOVER
+
+    state, member = MemberStateStore(tmp_path), str(uuid.uuid4())
+    before = {"rev": 7, "items": {PROJECT_CUTOVER: entry(legacy), "layout:existing": entry("keep")}}
+    with state.locked(member) as path:
+        state.write(path, json.dumps(before).encode())
+    assert state.patch(member, {PROJECT_CUTOVER: entry(None, 99)})["items"] == before["items"]
+
+    candidates = [entry(json.dumps(dict(version=1, room=str(uuid.uuid4()), seq=n)), n, f"mac-{n}")
+                  for n in (1, 2)]
+    def recover(candidate):
+        return state.patch(member, {PROJECT_CUTOVER: candidate})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(recover, candidates))
+    first, second = sorted(results, key=lambda doc: doc["rev"])
+    winner = first["items"][PROJECT_CUTOVER]
+    assert winner in candidates and second["items"] == first["items"]
+    assert state.get(member)["items"] == {**before["items"], PROJECT_CUTOVER: winner}
+
+
+def test_project_cutover_preserves_stored_future_format(tmp_path):
+    from hub.state import PROJECT_CUTOVER
+
+    state, member = MemberStateStore(tmp_path), str(uuid.uuid4())
+    future = entry(json.dumps({"version": 2, "future": {"format": True}}))
+    with state.locked(member) as path:
+        state.write(path, json.dumps({"rev": 1, "items": {PROJECT_CUTOVER: future}}).encode())
+    valid = entry(json.dumps(dict(version=1, room=str(uuid.uuid4()), seq=0)), 20)
+    for replacement in (valid, entry(None, 99)):
+        assert state.patch(member, {PROJECT_CUTOVER: replacement})["items"][PROJECT_CUTOVER] == future

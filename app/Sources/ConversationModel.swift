@@ -98,10 +98,11 @@ struct ConversationThread: Identifiable, Equatable {
             state = .unavailable
         } else if !memberState.hasFetched {
             state = .loading
-        } else if let stored = memberState.document.items[ProjectCutover.key]?.v {
-            state = ProjectCutover.decode(stored).map(ProjectSetup.ready) ?? .invalid
         } else {
-            state = memberState.pending[ProjectCutover.key]?.v == nil ? .unset : .saving
+            let stored = ProjectCutover.setup(for: memberState.document.items[ProjectCutover.key]?.v)
+            let pending = ProjectCutover.setup(for: memberState.pending[ProjectCutover.key]?.v)
+            if stored.canChooseRoom, case .ready = pending { state = .saving }
+            else { state = stored }
         }
         renderValues?.projectSetup = state
         return state

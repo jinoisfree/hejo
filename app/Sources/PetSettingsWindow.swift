@@ -152,12 +152,13 @@ import AppKit
     }
     func refreshProjects(_ controller: ConversationController) {
         let setup = controller.model.projectSetup
+        projectButton.title = setup == .invalid ? "초기 프로젝트 설정 복구…" : "초기 프로젝트 방 선택…"
         projectButton.isEnabled = controller.canChooseProjectRoom && !controller.model.cutoverRooms.isEmpty
         if case .ready(let cutover) = setup {
             projectHint.stringValue = controller.model.groups[cutover.room].map { "초기 프로젝트 · " + $0.title } ?? setup.hint
-        } else if setup == .unset && !controller.canChooseProjectRoom {
+        } else if setup.canChooseRoom && !controller.canChooseProjectRoom {
             projectHint.stringValue = "방 동기화가 끝나면 기존 방을 고를 수 있어요."
-        } else if setup == .unset && controller.model.cutoverRooms.isEmpty {
+        } else if setup.canChooseRoom && controller.model.cutoverRooms.isEmpty {
             projectHint.stringValue = "현재 공항에 선택할 기존 방이 없어요."
         } else { projectHint.stringValue = setup.hint }
     }
@@ -165,10 +166,11 @@ import AppKit
     func chooseProjectRoom(_ controller: ConversationController) {
         guard controller.canChooseProjectRoom else { return }
         let generation = controller.model.memberState.generation
-        let (alert, picker) = RoomDialogs.projectCutover(controller.model.cutoverRooms)
+        let setup = controller.model.projectSetup
+        let (alert, picker) = RoomDialogs.projectCutover(controller.model.cutoverRooms, recovering: setup == .invalid)
         guard RoomDialogs.present(alert) == .alertFirstButtonReturn,
               let id = picker.selectedItem?.representedObject as? String else { return }
-        if !controller.chooseInitialProjectRoom(id, generation: generation) {
+        if !controller.chooseInitialProjectRoom(id, generation: generation, setup: setup) {
             let retry = NSAlert()
             retry.messageText = "프로젝트 설정을 저장하지 못했어요."
             retry.informativeText = "연결과 저장 공간을 확인한 뒤 다시 시도해 주세요."

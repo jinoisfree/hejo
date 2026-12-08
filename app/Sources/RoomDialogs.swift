@@ -40,10 +40,12 @@ import AppKit
         alert.addButton(withTitle:room == nil ? "만들기":"초대");alert.addButton(withTitle:"취소");if room != nil {alert.buttons[0].isEnabled=picks.boxes.contains{$0.1.isEnabled}};alert.window.initialFirstResponder=room==nil ? field:picks
         return (alert,picks,field,lead)
     }
-    static func projectCutover(_ rooms: [Room]) -> (NSAlert, NSPopUpButton) {
+    static func projectCutover(_ rooms: [Room], recovering: Bool) -> (NSAlert, NSPopUpButton) {
         let alert = NSAlert()
-        alert.messageText = "계속 사용할 기존 방 선택"
-        alert.informativeText = "선택한 방에서 지금부터 시작하는 채팅을 프로젝트 목록에 표시해요."
+        alert.messageText = recovering ? "초기 프로젝트 설정 복구" : "계속 사용할 기존 방 선택"
+        alert.informativeText = recovering
+            ? "기존 방을 고르면 복구 시점부터 시작하는 채팅을 프로젝트 목록에 표시해요."
+            : "선택한 방에서 지금부터 시작하는 채팅을 프로젝트 목록에 표시해요."
         let choices = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 430, height: 30), pullsDown: false)
         choices.setAccessibilityLabel("초기 프로젝트 방")
         choices.addItem(withTitle: "기존 방을 고르세요")
@@ -53,7 +55,7 @@ import AppKit
             choices.lastItem?.toolTip = room.title
         }
         alert.accessoryView = choices
-        alert.addButton(withTitle: "확정")
+        alert.addButton(withTitle: recovering ? "복구" : "확정")
         alert.addButton(withTitle: "취소")
         return (alert, choices)
     }
