@@ -80,6 +80,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     def __init__(self, config, *, project_assignment_enabled=False, room_request_service=None, room_catalog=None, workshop_originals=None):
         super().__init__(config, Platform("hejo"))
         self.project_assignment_enabled = project_assignment_enabled
+        self.helper_replies = {}
         self.discord = None
         self.journal = None
         self.files = None
