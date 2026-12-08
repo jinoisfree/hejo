@@ -170,9 +170,9 @@ final class PetController: NSObject {
     private var resizeStart: PetPlacement?
     init(store: LocalStore, atlas: SpriteAtlas) {
         self.store = store; pet = PetView(atlas: atlas)
-        if let width = store.settings.chatWidth, let height = store.settings.chatHeight,
-           width.isFinite, height.isFinite, width >= Double(PetLayout.minimumChatSize.width),
-           height >= Double(PetLayout.minimumChatSize.height), width < 16384, height < 16384 {
+        if let width = store.settings.chatWidth, let saved = store.settings.chatHeight,
+           width.isFinite, width >= Double(PetLayout.minimumChatSize.width), width < 16384,
+           let height = PetLayout.restoredHeight(saved) {
             preferredChatSize = CGSize(width: width, height: height)
         }
         pet.petScale = CGFloat(min(200, max(25, store.settings.petScalePercent ?? 100))) / 100
@@ -183,7 +183,7 @@ final class PetController: NSObject {
         drawerOpen=store.settings.todoDrawerOpen ?? false
         panel.onCloseDrawer={ [weak self] in guard let self,self.drawerOpen else{return false};self.setDrawerOpen(false);return true }
         if let width=store.settings.webPaneWidth, width.isFinite, width>=Double(PetLayout.minimumPaneWidth) {savedPaneWidth=CGFloat(width)}
-        if let height=store.settings.webPaneHeight, height.isFinite, height>=Double(PetLayout.minimumChatSize.height) {savedPaneHeight=CGFloat(height)}
+        if let height=store.settings.webPaneHeight.flatMap(PetLayout.restoredHeight) {savedPaneHeight=CGFloat(height)}
         panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
         panel.level = .floating; panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]

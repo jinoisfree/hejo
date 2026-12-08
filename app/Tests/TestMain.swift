@@ -172,6 +172,11 @@ final class MemoryCredentials: GateCredentialStore {
                     try await projectCutoverTests(args)
                 } else if args.count == 4 && args[1] == "--project-room-create" {
                     try await projectRoomCreationTests(args)
+                } else if (args.count == 2 || args.count == 3) && args[1] == "--pd-b-unit" {
+                    try await projectDispatchBUnitTests(resourceDirectory: args.count == 3 ? URL(fileURLWithPath: args[2]) : nil)
+                } else if args.count == 8 && args[1] == "--pd-b-network" {
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                    try await projectDispatchBNetwork(args)
                 } else if args.count > 4 && args[1] == "--rooms-network" {
                     try await roomsNetwork(args)
                 } else if args.count > 3 && args[1] == "--task21-capture" {
@@ -362,6 +367,7 @@ final class MemoryCredentials: GateCredentialStore {
         try appIconTests()
         try await loginTests()
         try composerTests()
+        try await projectDispatchBUnitTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))
         print("AT-HF-47 automatic PASS; AT-HF-48 PASS; cache/backoff/size/instance PASS")
     }
     func network(_ args: [String]) async throws {

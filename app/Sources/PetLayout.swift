@@ -47,13 +47,21 @@ struct PetLayout {
     }
     static let bubbleSize = CGSize(width: 231, height: 56)
     static let expandedSize = CGSize(width: 360, height: 500)
-    static let minimumChatSize = CGSize(width: 360, height: 180)
+    /// Height: header 44 + body 30 + compact composer (padding 8, mode row 26, attachment row 26, input 42, gap 2)
+    /// + the fixed facts line at the narrowest project composer (3 lines × 13 + 2 = 41) = 219 (AC-PD-03D, V-2).
+    static let minimumChatSize = CGSize(width: 360, height: 219)
+    /// Saved sizes from before the facts line (180…219) are raised to the minimum instead of being dropped.
+    static let legacyMinimumChatHeight: CGFloat = 180
+    static func restoredHeight(_ height: Double) -> Double? {
+        guard height.isFinite, height >= Double(legacyMinimumChatHeight), height < 16384 else { return nil }
+        return max(Double(minimumChatSize.height), height)
+    }
     static let cornerRadius: CGFloat = 20
     static let resizeWidth: CGFloat = 6
     static func preferredSize(width: Double?, height: Double?) -> CGSize {
-        guard let width, let height, width.isFinite, height.isFinite,
-              (360...16384).contains(width), (Double(minimumChatSize.height)...16384).contains(height) else { return expandedSize }
-        return CGSize(width: width, height: height)
+        guard let width, let height, width.isFinite, (360...16384).contains(width),
+              let restored = restoredHeight(height) else { return expandedSize }
+        return CGSize(width: width, height: restored)
     }
     struct ResizeEdge: OptionSet {
         let rawValue: Int

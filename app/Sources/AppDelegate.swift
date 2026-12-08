@@ -16,6 +16,7 @@ import AppKit
     private var currentAccount = ""
     private var toolsWindow:ConnectionsWindow?
     private var petSettings: PetSettingsWindow?
+    private var staffCards: StaffCards!
     private var threeTap: ThreeTapController!
     private var monitor: StatusMonitor?
     private let monitorQueue = DispatchQueue(label:"hejo.monitor")
@@ -58,6 +59,7 @@ import AppKit
                 self?.petSettings?.showProjectOptions()
             }
             conversationView.onConnections={ [weak self] profile in self?.showConnections(profile) }
+            conversationView.onStaffSettings = { [weak self] employee in self?.showStaffSettings(employee) }
             conversationView.homePetImage=pet.pet.atlas.image(row:0,frame:0)
             pet.pet.installConversation(conversationView)
             pet.installDrawer(conversationView)
@@ -155,6 +157,17 @@ import AppKit
         for (title,selector,key) in [("오려두기","cut:","x"),("복사하기","copy:","c"),("붙여넣기","paste:","v"),("전체 선택","selectAll:","a")] {edit.addItem(withTitle:title,action:Selector(selector),keyEquivalent:key)}
         return main
     }
+    /// One employee's skills and tools (AC-PD-03E). Ported from the public line's showStaffCard; there is no
+    /// shared "가이드북·도구" window or menu entry here (AC-PD-03G).
+    func showStaffSettings(_ employee: String) {
+        if staffCards == nil {
+            staffCards = StaffCards(model: conversation.shelf, people: { [unowned self] in self.shelfPeople() })
+            staffCards.appearance = { [weak self] in self?.pet.panel.appearance }
+            staffCards.onClosed = { [weak self] in if self?.staffCards?.anyVisible != true { self?.conversation.shelf.forget() } }
+        }
+        staffCards.show(employee)
+    }
+    private func shelfPeople() -> ShelfPeople { conversation.shelfPeople { [weak self] in self?.showStaffSettings($0) } }
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
         menu.addItem(withTitle: "대화 열기", action: #selector(openChat), keyEquivalent: "").target = self
