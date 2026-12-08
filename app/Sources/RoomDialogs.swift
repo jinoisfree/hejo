@@ -20,6 +20,13 @@ import AppKit
         required init?(coder:NSCoder){nil}
         var chosen:[String] {boxes.filter{$0.1.isEnabled && $0.1.state == .on}.map(\.0)}
     }
+    /// The room_save membership rule the gate enforces: two or more different members and a lead among them.
+    /// Creation and project settings both check it here before sending, then keep the form on the gate's answer.
+    static let membershipRule = "직원 2명 이상을 고르고, 선택한 직원 중에서 대표를 지정해 주세요."
+    static func membershipProblem(members:[String],lead:String?)->String? {
+        guard members.count >= 2, Set(members).count == members.count, let lead, members.contains(lead) else { return membershipRule }
+        return nil
+    }
     static func name(_ typed:String)->String {
         String(typed.trimmingCharacters(in:.whitespacesAndNewlines).prefix(80))
     }
@@ -106,9 +113,8 @@ import AppKit
             let title = RoomDialogs.name(field.stringValue), members = picks.chosen
             guard !title.isEmpty else { showMessage("방 이름을 넣어 주세요."); alert.window.makeFirstResponder(field); return }
             let representative = lead.indexOfSelectedItem
-            guard members.count >= 2, people.indices.contains(representative),
-                  members.contains(people[representative].id) else {
-                showMessage("직원 2명 이상을 고르고, 선택한 직원 중에서 대표를 지정해 주세요.")
+            if let problem = RoomDialogs.membershipProblem(members: members, lead: people.indices.contains(representative) ? people[representative].id : nil) {
+                showMessage(problem)
                 return
             }
             let id = UUID().uuidString.lowercased(), leadID = people[representative].id
@@ -167,6 +173,105 @@ import AppKit
             close?()
         }
     }
+    /// One project's settings (AC-PD-03F): who takes part, who leads, and the project's instructions (the room's
+    /// existing `description`). Saved with the same `room_save` as the other room menus; the form stays open
+    /// with the reason when the local rule or the gate refuses, and closes once the gate sends the room back.
+    @MainActor final class ProjectSettings: NSObject, NSWindowDelegate {
+        let alert = NSAlert()
+        let room: Room
+        let people: [Employee]
+        private(set) var boxes: [(String, NSButton)] = []
+        let lead = NSPopUpButton(frame: .zero, pullsDown: false)
+        let instructions = NSTextView(frame: CGRect(x: 0, y: 0, width: 360, height: 96))
+        private let controller: ConversationController
+        private(set) var waiting = false
+        private var onClose: (() -> Void)?
+        static let instructionsHint = "지침은 이 프로젝트의 직원이 다음 요청부터 맥락 맨 앞에 ‘방 역할’로 받아요. 비우면 넣지 않아요."
+
+        init(room: Room, people: [Employee], controller: ConversationController, onClose: @escaping () -> Void) {
+            self.room = room
+            self.people = people
+            self.controller = controller
+            self.onClose = onClose
+            super.init()
+            alert.messageText = "#" + room.title + " 프로젝트 설정"
+            alert.informativeText = Self.instructionsHint
+            let picks = NSStackView(); picks.orientation = .vertical; picks.alignment = .leading; picks.spacing = 4
+            for person in people {
+                let box = NSButton(checkboxWithTitle: person.name, target: self, action: #selector(membersChanged))
+                box.state = room.members.contains(person.id) ? .on : .off
+                box.setAccessibilityLabel(person.name + " 참여")
+                boxes.append((person.id, box)); picks.addArrangedSubview(box)
+            }
+            let scroll = NSScrollView(frame: CGRect(x: 0, y: 0, width: 360, height: min(180, CGFloat(people.count) * 22 + 8)))
+            let holder = FlippedStack(frame: CGRect(x: 0, y: 0, width: 344, height: picks.fittingSize.height + 8))
+            picks.frame = CGRect(x: 8, y: 4, width: 330, height: picks.fittingSize.height); holder.addSubview(picks)
+            scroll.documentView = holder; scroll.hasVerticalScroller = true; scroll.borderType = .bezelBorder; scroll.drawsBackground = false
+            lead.addItems(withTitles: people.map(\.name)); lead.setAccessibilityLabel("대표 직원")
+            if let index = people.firstIndex(where: { $0.id == room.lead }) { lead.selectItem(at: index) }
+            instructions.string = room.description ?? ""
+            instructions.font = .systemFont(ofSize: 13); instructions.isRichText = false; instructions.setAccessibilityLabel("프로젝트 지침")
+            instructions.isVerticallyResizable = true; instructions.textContainer?.widthTracksTextView = true
+            let notes = NSScrollView(frame: CGRect(x: 0, y: 0, width: 360, height: 96))
+            notes.documentView = instructions; notes.hasVerticalScroller = true; notes.borderType = .bezelBorder
+            func label(_ text: String) -> NSTextField { let field = NSTextField(labelWithString: text); field.font = .systemFont(ofSize: 12, weight: .medium); return field }
+            let stack = NSStackView(views: [label("참여 직원"), scroll, label("대표 직원"), lead, label("지침"), notes])
+            stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
+            for view in [scroll, notes] {
+                view.widthAnchor.constraint(equalToConstant: 360).isActive = true
+                view.heightAnchor.constraint(equalToConstant: view.frame.height).isActive = true
+            }
+            stack.frame = CGRect(x: 0, y: 0, width: 360, height: stack.fittingSize.height)
+            alert.accessoryView = stack
+            alert.addButton(withTitle: "저장"); alert.addButton(withTitle: "취소")
+            alert.buttons[0].target = self; alert.buttons[0].action = #selector(save)
+            alert.buttons[1].target = self; alert.buttons[1].action = #selector(cancel); alert.buttons[1].keyEquivalent = "\u{1b}"
+            alert.window.delegate = self
+        }
+
+        func show() { OptionWindows.show(alert.window) }
+        var chosenMembers: [String] {
+            let checked = Set(boxes.filter { $0.1.state == .on }.map(\.0)), known = Set(people.map(\.id))
+            // Members the roster does not list keep their place; the gate decides about them.
+            let kept = room.members.filter { checked.contains($0) || !known.contains($0) }
+            return kept + people.map(\.id).filter { checked.contains($0) && !kept.contains($0) }
+        }
+        var chosenLead: String? { people.indices.contains(lead.indexOfSelectedItem) ? people[lead.indexOfSelectedItem].id : nil }
+        var message: String { alert.informativeText }
+        @objc private func membersChanged() { if !waiting { showMessage(Self.instructionsHint) } }
+
+        @objc func save() {
+            guard !waiting else { return }
+            alert.window.makeFirstResponder(nil)
+            let members = chosenMembers, leadID = chosenLead, description = instructions.string
+            if let problem = RoomDialogs.membershipProblem(members: members, lead: leadID) { showMessage(problem); return }
+            update(waiting: true)
+            showMessage("서버에서 프로젝트 설정을 저장하고 있어요.")
+            Task { [weak self] in
+                guard let self else { return }
+                await self.controller.saveProjectSettings(self.room, members: members, lead: leadID ?? "", description: description) { [weak self] problem in
+                    guard let self, self.waiting else { return }
+                    self.update(waiting: false)
+                    if let problem { self.showMessage(problem) } else { self.close() }
+                }
+            }
+        }
+        private func update(waiting: Bool) {
+            self.waiting = waiting
+            for (_, box) in boxes { box.isEnabled = !waiting }
+            lead.isEnabled = !waiting; instructions.isEditable = !waiting
+            alert.buttons[0].isEnabled = !waiting
+        }
+        private func showMessage(_ text: String) { alert.informativeText = text; alert.layout() }
+        @objc func cancel() { close() }
+        private func close() { alert.window.orderOut(nil); finish() }
+        func windowWillClose(_ notification: Notification) { finish() }
+        private func finish() {
+            if waiting { controller.cancelRoomSettings(room.id); waiting = false }
+            let done = onClose; onClose = nil; done?()
+        }
+    }
+    final class FlippedStack: NSView { override var isFlipped: Bool { true } }
     static func sectionDialog(_ old:String)->(NSAlert,NSTextField){
         let field=NSTextField(frame:CGRect(x:0,y:0,width:320,height:24));field.stringValue=old;field.setAccessibilityLabel("새 구역 이름")
         let alert=NSAlert();alert.messageText="‘\(old)’ 이름 바꾸기";alert.informativeText="이 묶음의 이름은 이 Mac의 hejo에만 저장돼요. 비우면 기본 이름으로 돌아가요.";alert.accessoryView=field
@@ -213,6 +318,7 @@ extension ConversationView {
     }
     func groupMenu(_ room:Room)->NSMenu {
         let menu=NSMenu(),model=controller.model
+        menu.addItem(RoomActionItem("프로젝트 설정…"){[weak self] in self?.openProjectSettings(room)});menu.addItem(.separator())
         if model.homeChannel?.id != room.id {menu.addItem(RoomActionItem("고정 방으로 지정"){[weak self] in self?.changeHomeChannel(room.id)});menu.addItem(.separator())}
         appendPinMenu(menu,room:room.id);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(room.id) ? "알림 켜기":"알림 끄기"){model.toggleMute(room.id)});menu.addItem(.separator())

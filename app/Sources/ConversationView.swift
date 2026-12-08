@@ -123,6 +123,8 @@ import UniformTypeIdentifiers
     private let attachments=NSStackView(), attachmentScroll=NSScrollView()
     private let replyButton=ComposerButton(title:"답글",point:ComposerModeTrack.point), newButton=ComposerButton(title:"새 글",point:ComposerModeTrack.point), attachButton=ComposerButton(title:"첨부",symbol:"plus",point:20,circle:true)
     private let sendButton=ComposerButton(title:"보내기",symbol:"arrow.up",point:21,circle:true), modeBackground=ComposerModeTrack(), inputBackground=NSView()
+    /// Model, effort, working folder, permission and context under the input (AC-PD-03D).
+    let composerFacts = ComposerFactsRow(frame: .zero)
     private let draftHint=PassiveLabel(labelWithString:"")
     private let formatting=DraftFormatController(), drop=AttachmentDropView(frame:.zero)
     private let clipboard: ClipboardAttachments
@@ -179,7 +181,7 @@ import UniformTypeIdentifiers
         employeeScroll.onBlankDoubleClick={ [weak self] in self?.cycleSidebarWidth() }
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
-        for view in [headerDrag,brandDrag,island,employeeScroll,projectStaff,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList] { addSubview(view) }
+        for view in [headerDrag,brandDrag,island,employeeScroll,projectStaff,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList,composerFacts] { addSubview(view) }
         projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
         projectStaff.onPreview = { [weak self] employee in
             guard let self, self.groupID != nil else { return }
@@ -341,6 +343,35 @@ import UniformTypeIdentifiers
     func toggleSidebar() { if sidebarWidth>0 { shownSidebarWidth=sidebarWidth; setSidebarWidth(0) } else { setSidebarWidth(shownSidebarWidth) } }
     var onConnections:((String)->Void)?
     var onProjectSettings: (() -> Void)?
+    /// Opens one employee's settings (skills and tools, AC-PD-03E).
+    var onStaffSettings: ((String) -> Void)?
+    private(set) var projectSettingsDialog: RoomDialogs.ProjectSettings?
+    /// One project's members, lead and instructions in one form (AC-PD-03F), saved through the same room_save.
+    func openProjectSettings(_ room: Room) {
+        if let projectSettingsDialog, projectSettingsDialog.room.id == room.id { projectSettingsDialog.show(); return }
+        projectSettingsDialog?.cancel()
+        let dialog = RoomDialogs.ProjectSettings(room: room, people: controller.model.employees, controller: controller) { [weak self] in
+            self?.projectSettingsDialog = nil
+        }
+        projectSettingsDialog = dialog
+        dialog.show()
+    }
+    /// The employee the input would reach now; its brain gives the model and effort under the input.
+    var composerBrainEmployee: String? {
+        let model = controller.model
+        if let groupID {
+            if let projectDirectInput { return projectDirectInput.key.employee }
+            if projectRequestMode { return ConversationController.projectChiefID }
+            guard let room = model.groups[groupID] else { return nil }
+            if let key = composerInputKey, key.employee == groupID,
+               let speaker = model.timeline(key).first(where: { $0.role == "employee" })?.speaker,
+               room.members.contains(speaker) { return speaker }
+            return room.lead ?? room.members.first
+        }
+        if model.isHome { return nil }
+        guard let selected = model.selected, model.groups[selected.employee] == nil else { return nil }
+        return selected.employee
+    }
     func employeeMenu(row: Int) -> NSMenu {
         guard sidebarRows.indices.contains(row) else { return blankMenu() }
         let selected=sidebarRows[row]
@@ -349,6 +380,7 @@ import UniformTypeIdentifiers
         guard selected.kind == .room || selected.kind == .home else { return blankMenu() }
         if let room=controller.model.groups[selected.id] {return groupMenu(room)}
         let employee = selected.id, model = controller.model, menu = NSMenu()
+        menu.addItem(RoomActionItem("직원 설정…"){[weak self] in self?.onStaffSettings?(employee)});menu.addItem(.separator())
         appendPinMenu(menu,room:employee);menu.addItem(.separator())
         menu.addItem(RoomActionItem(model.muted.contains(employee) ? "알림 켜기":"알림 끄기"){model.toggleMute(employee)});menu.addItem(.separator())
         if let person=model.employees.first(where:{$0.id==employee}),person.avatarCustom != nil {
@@ -1018,6 +1050,8 @@ import UniformTypeIdentifiers
             editor.editor.isEditable = inputKey != nil
             attachButton.isEnabled = inputKey != nil
             if inputKey == nil { drop.setTargeted(false) }
+            let facts = controller.composerFacts(for: composerBrainEmployee)
+            if composerFacts.facts != facts { composerFacts.facts = facts; needsLayout = true }
             let isProject = groupID != nil
             let hasReply = isProject ? projectReplyTarget != nil
                 : model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
@@ -1124,22 +1158,46 @@ import UniformTypeIdentifiers
         let wantedNotice: CGFloat = notice.stringValue.isEmpty ? 0 : 38
         let wantedFailure = CGFloat(failureBar.arrangedSubviews.count) * 28
         let wantedInput = max(42, editorHeight + 22)
-        let compact = grouped && h - top - wantedBanner - wantedNotice - wantedFailure - wantedInput - 58 - 30 * chipFraction < 44
+        let factsWidth = max(0, right - 2 * (grouped && right < 240 ? 8 : 10))
+        composerFacts.compact = false
+        let regularFacts = composerFacts.height(forWidth: factsWidth)
+        // A project window turns compact as before. A direct chat turns compact only when the facts line would
+        // otherwise leave the body below its minimum (base direct chats never needed it).
+        let compact = grouped ? h - top - wantedBanner - wantedNotice - wantedFailure - wantedInput - 58 - 30 * chipFraction - regularFacts - 4 < 44
+            : h - top - wantedBanner - wantedNotice - wantedFailure - wantedInput - 58 - 30 * chipFraction - regularFacts - 5 < ComposerFactsRow.bodyMinimum
+        composerFacts.compact = compact
         let padding: CGFloat = compact ? 4 : 10
         let rowHeight: CGFloat = compact ? 24 : 32
         let modeBlock = rowHeight + (compact ? 2 : 6)
         let attachmentHeight = (compact ? 26 : 30) * chipFraction
-        let fixedComposer = padding * 2 + modeBlock + attachmentHeight
-        let remaining = max(0, h - top - fixedComposer - 42)
-        let compactHistory: CGFloat = wantedNotice > 0 || wantedFailure > 0 ? 24 : 40
-        let historyReserve = compact ? min(compactHistory, remaining) : 0
-        let statusBudget = compact ? remaining - historyReserve : CGFloat.greatestFiniteMagnitude
-        let noticeBudget = compact ? max(0, statusBudget - min(28, wantedFailure)) : statusBudget
-        let noticeHeight = noticeBudget >= 13 ? min(wantedNotice, compact ? 18 : 38, noticeBudget) : 0
-        let failureHeight = min(wantedFailure, max(0, statusBudget - noticeHeight))
-        let bannerHeight = min(wantedBanner, max(0, statusBudget - noticeHeight - failureHeight))
-        let inputHeight = compact ? min(wantedInput, max(42, h - top - fixedComposer - noticeHeight - failureHeight - bannerHeight - historyReserve)) : wantedInput
-        let bottom = max(top + bannerHeight, h - fixedComposer - inputHeight - noticeHeight - failureHeight)
+        let factsGap: CGFloat = compact ? 2 : 5
+        typealias ComposerPlan = (fixed: CGFloat, notice: CGFloat, failure: CGFloat, banner: CGFloat, input: CGFloat, bottom: CGFloat)
+        func plan(_ factsBlock: CGFloat) -> ComposerPlan {
+            let fixedComposer = padding * 2 + modeBlock + attachmentHeight + factsBlock
+            let remaining = max(0, h - top - fixedComposer - 42)
+            let compactHistory: CGFloat = wantedNotice > 0 || wantedFailure > 0 ? 24 : 40
+            let historyReserve = compact ? min(compactHistory, remaining) : 0
+            let statusBudget = compact ? remaining - historyReserve : CGFloat.greatestFiniteMagnitude
+            let noticeBudget = compact ? max(0, statusBudget - min(28, wantedFailure)) : statusBudget
+            let noticeHeight = noticeBudget >= 13 ? min(wantedNotice, compact ? 18 : 38, noticeBudget) : 0
+            let failureHeight = min(wantedFailure, max(0, statusBudget - noticeHeight))
+            let bannerHeight = min(wantedBanner, max(0, statusBudget - noticeHeight - failureHeight))
+            let inputHeight = compact ? min(wantedInput, max(42, h - top - fixedComposer - noticeHeight - failureHeight - bannerHeight - historyReserve)) : wantedInput
+            let bottom = max(top + bannerHeight, h - fixedComposer - inputHeight - noticeHeight - failureHeight)
+            return (fixedComposer, noticeHeight, failureHeight, bannerHeight, inputHeight, bottom)
+        }
+        var factsHeight = composerFacts.height(forWidth: factsWidth)
+        var composer = plan(factsGap + factsHeight)
+        // A short project window keeps the existing body minimum: when attachments, notices or failures also need
+        // the room, the facts line yields until they are gone (it is never drawn cut off or over another control).
+        if compact && composer.bottom - top - composer.banner < ComposerFactsRow.bodyMinimum,
+           plan(0).bottom - top - plan(0).banner >= ComposerFactsRow.bodyMinimum {
+            factsHeight = 0
+            composer = plan(0)
+        }
+        composerFacts.isHidden = factsHeight == 0
+        let fixedComposer = composer.fixed, noticeHeight = composer.notice, failureHeight = composer.failure
+        let bannerHeight = composer.banner, inputHeight = composer.input, bottom = composer.bottom
 
         noticeScroll.isHidden = bannerHeight <= 0
         noticeBar.isHidden = noticeScroll.isHidden
@@ -1193,6 +1251,7 @@ import UniformTypeIdentifiers
         inputBackground.layer?.cornerRadius = inputHeight / 2
         editor.frame = CGRect(x: fieldX + textInset, y: line + 11, width: max(1, fieldWidth - 2 * textInset), height: max(17, inputHeight - 22))
         draftHint.frame = CGRect(x: editor.frame.minX, y: line + 11, width: editor.frame.width, height: 20)
+        composerFacts.frame = CGRect(x: x + inset, y: line + inputHeight + factsGap, width: innerWidth, height: factsHeight)
         history.isHidden=searchOpen;searchResults.isHidden = !searchOpen
         searchResults.frame=history.frame
         layoutSidebarRails()

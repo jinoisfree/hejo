@@ -79,6 +79,17 @@ struct ReconnectDelay {
     private var syncing = false
     private(set) var supportsRoomCreateID = false
     private(set) var supportsProjectReply = false
+    static let shelfFeature = "shelf"
+    static let agentManagementFeature = "agent_management"
+    /// Read-only features asked for in hello next to `features`: the shelf list (`shelf`) and the brain document
+    /// (`agent_manage` inspect). They are used only when the gate advertised them on this connection.
+    static let readFeatures = [shelfFeature, agentManagementFeature]
+    private(set) var supportsShelf = false
+    private(set) var supportsAgentManagement = false
+    lazy var agentManagement = AgentManagementClient { [weak self] frame in
+        guard let self else { throw GateFailure.notConnected }
+        try await self.send(frame)
+    }
     private var welcomed = false {
         didSet {
             if !welcomed {
@@ -89,6 +100,9 @@ struct ReconnectDelay {
                 supportsProjectFollowup = false
                 supportsAssignmentFollow = false
                 supportsProjectChiefRequest = false
+                supportsShelf = false
+                supportsAgentManagement = false
+                agentManagement.disconnected()
                 projectDirectProfiles = []
                 let waiters = projectRosterWaiters
                 projectRosterWaiters.removeAll()
@@ -185,7 +199,7 @@ struct ReconnectDelay {
                     ws.cancel(with: .goingAway, reason: nil)
                 }
                 defer { deadline.cancel() }
-                var hello: [String: Any] = ["v": 1, "type": "hello", "device_name": store.settings.deviceName, "app_version": AppIdentity.version, "since": store.settings.applied, "features":Self.features]
+                var hello: [String: Any] = ["v": 1, "type": "hello", "device_name": store.settings.deviceName, "app_version": AppIdentity.version, "since": store.settings.applied, "features":Self.features + Self.readFeatures]
                 if let pairCode { hello["pair_code"] = pairCode } else if let signInFields { hello.merge(signInFields) { $1 } } else { hello["token"] = token! }
                 try await ws.send(.string(Self.encoded(hello)))
                 while !Task.isCancelled && run == generation {
@@ -239,6 +253,8 @@ struct ReconnectDelay {
             }
             supportsRoomCreateID = advertised(Self.roomCreateIDFeature)
             supportsProjectReply = advertised(Self.projectReplyFeature)
+            supportsShelf = advertised(Self.shelfFeature)
+            supportsAgentManagement = advertised(Self.agentManagementFeature)
             supportsProjectDirectDM = frame["project_direct_profiles"] is [String]
             supportsProjectReportFollow = advertised(Self.projectReportFollowFeature)
             supportsProjectFollowup = supportsProjectReportFollow && advertised(Self.projectFollowupFeature)
@@ -265,7 +281,10 @@ struct ReconnectDelay {
         case "roster":
             if supportsProjectDirectDM { updateProjectDirectProfiles(frame) }
         case "ping": try await send(["v": 1, "type": "pong"])
-        case "error": if frame["code"] as? String == "too_large" { status = .tooLarge }
+        case "agent_manage_result": agentManagement.receive(frame); return true
+        case "error":
+            if frame["code"] as? String == "too_large" { status = .tooLarge }
+            if agentManagement.receive(frame) { return true }
         default:
             if let seq=frame["seq"] as? Int {
                 guard seq>0 else { throw GateFailure.protocolError }

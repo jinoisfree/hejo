@@ -1050,10 +1050,14 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     context = conversation_lines(history, names, limit=50, characters=16000, line_characters=2000)
                     if context:
                         restored = "[이전 스레드 대화]\n" + context
+            # The saved room role comes first, then the restored conversation.
+            room_role = (room.get("description") or "") if room else ""
+            channel_context = "\n\n".join(
+                part for part in (f"[방 역할]\n{room_role}" if room_role.strip() else None, restored) if part) or None
             token = _delivery_scope.set((target, source.chat_id, thread))
             try:
                 await self.handle_message(MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
-                    channel_context=restored,
+                    channel_context=channel_context,
                     metadata={CHIEF_EVENT: msg_id} if chief else {PROJECT_REQUEST: msg_id} if project_direct else {},
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))

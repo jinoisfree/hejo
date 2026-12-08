@@ -173,6 +173,47 @@ struct ConversationFailedSend: Identifiable {
         calendarValues[message.id]=CalendarValue(input:input,result:result)
         return result
     }
+    /// The plain-words skill and tool lists (AC-PD-03E); staff settings windows share this one in-memory copy.
+    /// Ported from the public line (1be6812b); sent only when the gate advertised `shelf`.
+    lazy var shelf: ShelfModel = {
+        let model=ShelfModel()
+        model.isConnected={[weak self] in self?.client.isConnected ?? false}
+        model.isSupported={[weak self] in guard let self else{return false};return self.shelfSender != nil || self.client.supportsShelf}
+        model.send={[weak self] frame in
+            guard let self else{throw GateFailure.notConnected}
+            if let sender=self.shelfSender {try await sender(frame)}else{try await self.client.send(frame)}
+        }
+        return model
+    }()
+    var shelfSender: (([String:Any]) async throws -> Void)?
+    func shelfPeople(open:@escaping(String)->Void)->ShelfPeople {
+        ShelfPeople(name:{[weak self] in self?.model.person(matching:$0)?.name ?? $0},aliases:{[weak self] in self?.model.person(matching:$0)?.aliases ?? []},
+                    avatar:{[weak self] in self?.avatar($0) ?? ProfileAvatar()},open:open)
+    }
+    /// Brains from the provisioner's read-only document (AC-PD-03D), memory only; nil until a "ready" answer.
+    private(set) var agentBrains: [String: AgentBrain]?
+    private var brainRead: Task<Void, Never>?
+    /// Asks once per connection; any other answer leaves every value "미확인".
+    func refreshAgentBrains() {
+        brainRead?.cancel()
+        agentBrains = nil
+        guard client.supportsAgentManagement else { notifyChange(); return }
+        let epoch = client.connectionEpoch
+        brainRead = Task { [weak self] in
+            guard let self else { return }
+            let reply = try? await self.client.agentManagement.inspect()
+            guard !Task.isCancelled, epoch == self.client.connectionEpoch else { return }
+            if let reply, reply.status == "ready", let document = reply.document {
+                var brains: [String: AgentBrain] = [:]
+                for entry in document.agents { if let brain = entry.brain { brains[entry.id] = brain } }
+                self.agentBrains = brains
+            }
+            self.notifyChange()
+        }
+    }
+    func composerFacts(for employee: String?) -> ComposerFacts {
+        ComposerFacts(brain: employee.flatMap { agentBrains?[$0] })
+    }
     lazy var pictures: PictureCache = { let cache=PictureCache(http:files);cache.onChange={ [weak self] in self?.notifyChange() };return cache }()
     func avatar(_ employee:String) -> ProfileAvatar {
         let person=model.person(matching:employee)
@@ -257,21 +298,57 @@ struct ConversationFailedSend: Identifiable {
         if let room=model.groups[key.employee] {var fields:[String:Any]=["employee":recipient ?? room.lead ?? room.members[0],"room":room.id];if recipient != nil {fields["targeted"]=true};return fields}
         return ["employee":key.employee]
     }
-    func roomCommand(_ kind:String,room:Room?=nil,title:String?=nil,description:String?=nil,members:[String]?=nil,lead:String?=nil,archived:Bool?=nil) async {
+    @discardableResult
+    func roomCommand(_ kind:String,room:Room?=nil,title:String?=nil,description:String?=nil,members:[String]?=nil,lead:String?=nil,archived:Bool?=nil) async -> Bool {
         if kind == "room_save", room == nil {
             await createRoom(id: UUID().uuidString.lowercased(), title: title ?? "", description: description ?? "",
                              members: members ?? [], lead: lead ?? "") { [weak self] result in
                 if case .rejected(let message) = result { self?.notice = message }
             }
-            return
+            return true
         }
-        guard canSend else {notice="서버에 연결된 뒤 다시 해 주세요.";return}
+        guard canSend else {notice="서버에 연결된 뒤 다시 해 주세요.";return false}
         var frame:[String:Any]=["v":1,"type":kind]
         if let room {frame["id"]=room.id}
         if kind=="room_save" {frame["title"]=title ?? room?.title ?? "";frame["description"]=description ?? room?.description ?? "";frame["members"]=members ?? room?.members ?? [];frame["lead"]=lead ?? room?.lead ?? ""}
         if let archived {frame["archived"]=archived}
         if kind=="room_archive",archived==false {reopeningRoom=room?.id}
-        do {try await client.send(frame)} catch {transferFailed(error)}
+        do {try await client.send(frame)} catch {transferFailed(error);return false}
+        return true
+    }
+    /// Project settings (AC-PD-03F) save through the same `room_save` as the other room menus. The form learns the
+    /// outcome: the room record coming back, or the gate's error naming this room.
+    private struct RoomSettingsSave { let id: String; let onResult: (String?) -> Void }
+    private var roomSettings: RoomSettingsSave?
+    static let roomSettingsUnconfirmed = "저장됐는지 확인하지 못했어요. 다시 연결되면 프로젝트 설정을 다시 열어 확인해 주세요."
+    func saveProjectSettings(_ room: Room, members: [String], lead: String, description: String,
+                             onResult: @escaping (String?) -> Void) async {
+        guard canSend else { onResult("서버에 연결된 뒤 다시 해 주세요."); return }
+        guard roomSettings == nil else { onResult("다른 프로젝트 설정의 저장을 확인하고 있어요."); return }
+        roomSettings = RoomSettingsSave(id: room.id, onResult: onResult)
+        if !(await roomCommand("room_save", room: room, description: description, members: members, lead: lead)) {
+            finishRoomSettings(Self.roomSettingsUnconfirmed, matching: room.id)
+        }
+    }
+    func cancelRoomSettings(_ id: String) { if roomSettings?.id == id { roomSettings = nil } }
+    private func finishRoomSettings(_ message: String?, matching id: String? = nil) {
+        guard let request = roomSettings, id == nil || request.id == id else { return }
+        roomSettings = nil
+        request.onResult(message)
+    }
+    private func consumeRoomSettingsError(_ frame: [String: Any]) -> Bool {
+        guard let request = roomSettings, let ref = frame["ref"] as? String, ref == request.id,
+              let code = frame["code"] as? String else { return false }
+        let message: String
+        switch code {
+        case "invalid_frame", "invalid_room": message = RoomDialogs.membershipRule
+        case "unknown_employee": message = "직원 명부가 바뀌었어요. 명부를 확인한 뒤 다시 시도해 주세요."
+        case "room_deleted", "room_not_found": message = "이 프로젝트 방을 찾지 못했어요."
+        case "journal_write_failed": message = "서버에 저장하지 못했어요. 다시 시도해 주세요."
+        default: message = "프로젝트 설정을 저장하지 못했어요. 다시 시도해 주세요."
+        }
+        finishRoomSettings(message, matching: request.id)
+        return true
     }
     func createRoom(id: String, title: String, description: String = "", members: [String], lead: String,
                     onResult: @escaping (RoomCreationOutcome) -> Void) async {
@@ -657,6 +734,8 @@ struct ConversationFailedSend: Identifiable {
             self?.cancelProjectReportFollow()
             self?.cancelProjectReportReply()
             self?.finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
+            self?.finishRoomSettings(Self.roomSettingsUnconfirmed)
+            self?.brainRead?.cancel(); self?.agentBrains = nil
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -702,6 +781,8 @@ struct ConversationFailedSend: Identifiable {
             receiveDeadlineList(frame,number:number);notifyChange();return
         }
 
+        if kind=="shelf_status" {shelf.receive(frame);return}
+        if kind=="error",shelf.receive(frame) {return}
         if ["connections_status","connection_result"].contains(frame["type"] as? String ?? "") {onConnectionsFrame?(frame);return}
         if paused { pausedFrames.append(frame); return }
         if ["welcome","roster"].contains(frame["type"] as? String ?? "") { pictures.invalidate() }
@@ -709,6 +790,7 @@ struct ConversationFailedSend: Identifiable {
             cancelProjectReportFollow()
             cancelProjectReportReply()
             finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
+            finishRoomSettings(Self.roomSettingsUnconfirmed)
             reconnectPending = Set(pending.keys)
         }
         if frame["type"] as? String == "sync_done", frame["more"] as? Bool == false {
@@ -730,6 +812,7 @@ struct ConversationFailedSend: Identifiable {
             // Requests that were waiting on the old connection are lost; their answers will never come.
             for card in Array(closesInFlight.keys) {failClose(card)}
             requestDeadlines()
+            refreshAgentBrains()
         }
         let creation = roomCreation
         let existingRoom = creation.flatMap { model.groups[$0.id] } != nil
@@ -746,6 +829,10 @@ struct ConversationFailedSend: Identifiable {
             notice = "대화 기록을 읽지 못했어요. 다시 연결해 주세요."
         }
         if kind == "welcome",frame["rooms"] != nil {model.clearArchivedPins()}
+        if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,
+           roomSettings?.id == id {
+            finishRoomSettings(nil)
+        }
         if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,
            let room = model.groups[id] {
             if let creation, id == creation.id, !existingRoom, room.archived != true {
@@ -806,6 +893,7 @@ struct ConversationFailedSend: Identifiable {
         }
         if applied && mayFollowReport { followProjectReport(frame, hidden: reportWasHidden) }
         if kind == "error", consumeRoomCreationError(frame) { return }
+        if kind == "error", consumeRoomSettingsError(frame) { return }
         if kind == "error" {
             deleting=[]
             if let ref=frame["ref"] as? String {

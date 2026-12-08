@@ -12,10 +12,12 @@ from pathlib import Path
 from aiohttp import web, WSMsgType
 from jsonschema import Draft202012Validator
 from .auth import AuthRejected
+from .agent_management import AgentManagement, FEATURE as AGENT_MANAGEMENT
 from .connection_manager import Connections
 from .connections import ConnectionFailure
 from .deadlines import Deadlines
 from .files import ID, MAX_FILE_BYTES, UnknownFile
+from .shelf import Shelf
 from .pictures import Pictures, MAX_PICTURE_BYTES, valid_png
 from .journal import HejoJournalError
 from hermes_constants import get_hermes_home
@@ -26,6 +28,8 @@ log = logging.getLogger(__name__)
 SCHEMA = json.loads((Path(__file__).resolve().parent.parent / "schemas" / "hejo-wire-v1.json").read_text())
 LIMITS = SCHEMA["x-limits"]
 CLIENT_VALIDATOR = Draft202012Validator({**SCHEMA, "oneOf": [{"$ref": "#/$defs/clientFrame"}]})
+AGENT_DOCUMENT = Draft202012Validator({**SCHEMA, "oneOf": [{"$ref": "#/$defs/agent_management_document"}]})
+SHELF = "shelf"
 NETWORKS = tuple(ipaddress.ip_network(net) for net in
                  ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"))
 
@@ -137,6 +141,8 @@ class GateServer:
         self.port = None
         self.local = None
         self.deadlines = Deadlines(get_hermes_home())
+        self.shelf = Shelf(get_hermes_home())
+        self.agent_management = AgentManagement(get_hermes_home(), adapter.employees, AGENT_DOCUMENT)
         self.admin_connections = Connections(get_hermes_home(), adapter.employees)
         runner = getattr(adapter, "_message_handler", None)
         runner = getattr(runner, "__self__", None)
@@ -174,6 +180,7 @@ class GateServer:
             await self.local.stop()
             self.local = None
         await self.deadlines.stop()
+        await self.shelf.stop()
         for task in self.tasks:
             task.cancel()
         await asyncio.gather(*self.tasks, return_exceptions=True)
@@ -190,6 +197,22 @@ class GateServer:
             await conn.send({'v': 1, 'type': 'deadlines_status', 'ref': ref, **result})
         except (ConnectionError, RuntimeError, TimeoutError):
             log.warning('deadlines_failed reason=connection_closed')
+
+    async def send_shelf(self, conn, ref):
+        served = {e['id'] for e in self.adapter.employees()} | {'default'}
+        try:
+            result = await self.shelf.read(served)
+            await conn.send({'v': 1, 'type': 'shelf_status', 'ref': ref, **result})
+        except (ConnectionError, RuntimeError, TimeoutError):
+            log.warning('shelf_failed reason=connection_closed')
+
+    async def inspect_agents(self, conn, frame):
+        """Read-only brain document for the composer; agent writes are not part of this door."""
+        result = await self.agent_management.perform(frame)
+        reply = {"v": 1, "type": "agent_manage_result", "ref": frame["id"], **result}
+        if len(json.dumps(reply)) > LIMITS["frame_bytes"]:
+            reply = {"v": 1, "type": "agent_manage_result", "ref": frame["id"], "status": "failed"}
+        await conn.send(reply)
 
     async def send_deadline_close(self, conn, frame):
         employees = {e['id'] for e in self.adapter.employees()} | {'default'}
@@ -519,6 +542,10 @@ class GateServer:
                 welcome["project_assignment_follow"] = True
             if conn.project_chief_request:
                 welcome["project_chief_request"] = True
+            if SHELF in conn.features:
+                welcome[SHELF] = True
+            if AGENT_MANAGEMENT in conn.features:
+                welcome[AGENT_MANAGEMENT] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)
@@ -548,6 +575,12 @@ class GateServer:
                         waiter = asyncio.create_task(self.send_deadlines(conn, frame['id']))
                         conn.deadline_waiters.add(waiter)
                         waiter.add_done_callback(conn.deadline_waiters.discard)
+                    elif frame['type'] == 'shelf' and SHELF in conn.features:
+                        waiter = asyncio.create_task(self.send_shelf(conn, frame['id']))
+                        conn.deadline_waiters.add(waiter)
+                        waiter.add_done_callback(conn.deadline_waiters.discard)
+                    elif frame['type'] == 'agent_manage' and AGENT_MANAGEMENT in conn.features:
+                        await self.inspect_agents(conn, frame)
                     elif frame['type'] == 'deadline_close':
                         # The close itself is shielded inside Deadlines: dropping this waiter never stops it.
                         waiter = asyncio.create_task(self.send_deadline_close(conn, frame))

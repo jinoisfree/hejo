@@ -103,10 +103,22 @@
       "$ref": "#/$defs/deadline_close"
     },
     {
+      "$ref": "#/$defs/shelf"
+    },
+    {
+      "$ref": "#/$defs/agent_manage"
+    },
+    {
       "$ref": "#/$defs/deadlines_status"
     },
     {
       "$ref": "#/$defs/deadline_close_status"
+    },
+    {
+      "$ref": "#/$defs/shelf_status"
+    },
+    {
+      "$ref": "#/$defs/agent_manage_result"
     }
   ],
   "$defs": {
@@ -405,6 +417,14 @@
         "project_chief_request": {
           "type": "boolean",
           "description": "Advertised to clients requesting project assignments on a hub-authenticated member connection."
+        },
+        "shelf": {
+          "type": "boolean",
+          "description": "Advertised when the client asked for the read-only shelf list (frame shelf)."
+        },
+        "agent_management": {
+          "type": "boolean",
+          "description": "Advertised when the client asked for the read-only brain document (agent_manage inspect only)."
         },
         "project_direct_profiles": {
           "type": "array",
@@ -1181,6 +1201,12 @@
         },
         {
           "$ref": "#/$defs/deadline_close"
+        },
+        {
+          "$ref": "#/$defs/shelf"
+        },
+        {
+          "$ref": "#/$defs/agent_manage"
         }
       ]
     },
@@ -1245,6 +1271,12 @@
         },
         {
           "$ref": "#/$defs/deadline_close_status"
+        },
+        {
+          "$ref": "#/$defs/shelf_status"
+        },
+        {
+          "$ref": "#/$defs/agent_manage_result"
         }
       ]
     },
@@ -2204,6 +2236,473 @@
           }
         }
       ]
+    },
+    "shelf": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "shelf"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "shelf_status": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "shelf_status"
+        },
+        "ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "document": {
+          "$ref": "#/$defs/shelf_document"
+        },
+        "reason": {
+          "enum": [
+            "unavailable",
+            "failed",
+            "timeout",
+            "invalid_response"
+          ]
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ref",
+        "ok"
+      ],
+      "oneOf": [
+        {
+          "properties": {
+            "ok": {
+              "const": true
+            }
+          },
+          "required": [
+            "document"
+          ],
+          "not": {
+            "required": [
+              "reason"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "ok": {
+              "const": false
+            }
+          },
+          "required": [
+            "reason"
+          ],
+          "not": {
+            "required": [
+              "document"
+            ]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "shelf_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,120}$"
+    },
+    "shelf_described": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/shelf_id"
+        },
+        "easy": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "what": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "when": {
+          "type": "string",
+          "maxLength": 300
+        }
+      },
+      "required": [
+        "id",
+        "easy",
+        "title",
+        "what",
+        "when"
+      ]
+    },
+    "shelf_cell": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "pack",
+                "guide"
+              ]
+            },
+            "tools": {
+              "type": "array",
+              "maxItems": 2000,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/shelf_id"
+              }
+            },
+            "toolsets": {
+              "type": "array",
+              "maxItems": 2000,
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/shelf_id"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "tools",
+            "toolsets"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_tool": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "cell": {
+              "$ref": "#/$defs/shelf_id"
+            }
+          },
+          "required": [
+            "cell"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_toolset": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_guidebook": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/shelf_described"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "origin": {
+              "enum": [
+                "shelf",
+                "hermes",
+                "staff"
+              ]
+            }
+          },
+          "required": [
+            "origin"
+          ]
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "shelf_employee": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"
+        },
+        "access": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "guidebooks": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        },
+        "toolsets": {
+          "type": "array",
+          "maxItems": 2000,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/shelf_id"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "access",
+        "guidebooks",
+        "tools",
+        "toolsets"
+      ],
+      "additionalProperties": false
+    },
+    "shelf_document": {
+      "description": "What each employee may open and use, in plain words. Every id in an employee's lists, a cell's lists and a tool's cell names an entry of the matching top-level list; the gate checks this because a schema cannot.",
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "cells": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_cell"
+          }
+        },
+        "tools": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_tool"
+          }
+        },
+        "toolsets": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_toolset"
+          }
+        },
+        "guidebooks": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_guidebook"
+          }
+        },
+        "employees": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/shelf_employee"
+          }
+        }
+      },
+      "required": [
+        "version",
+        "cells",
+        "tools",
+        "toolsets",
+        "guidebooks",
+        "employees"
+      ],
+      "additionalProperties": false
+    },
+    "agent_brain": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "effort": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "effort"
+      ],
+      "additionalProperties": false
+    },
+    "agent_management_document": {
+      "type": "object",
+      "properties": {
+        "can_create": {
+          "type": "boolean"
+        },
+        "agents": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              "revision": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "brain": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/agent_brain"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "brain"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "models": {
+          "type": "array",
+          "maxItems": 500,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/agent_brain"
+          }
+        },
+        "can_delete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "can_create",
+        "agents",
+        "models"
+      ],
+      "additionalProperties": false
+    },
+    "agent_manage": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent_manage"
+        },
+        "id": {
+          "$ref": "#/$defs/thread"
+        },
+        "action": {
+          "const": "inspect"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "id",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "agent_manage_result": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "agent_manage_result"
+        },
+        "ref": {
+          "$ref": "#/$defs/thread"
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "unsupported",
+            "failed"
+          ]
+        },
+        "document": {
+          "$ref": "#/$defs/agent_management_document"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "ref",
+        "status"
+      ],
+      "additionalProperties": false
     }
   },
   "x-limits": {
