@@ -38,11 +38,17 @@ class ProjectTurn:
     active: bool = True
     reported: bool = False
 
+    assignment_id: str | None = None
+
+    @property
+    def event_id(self):
+        return self.assignment_id or self.request_id
+
     def offers(self, room, thread):
         return room in self.offered and (thread is None or thread in self.offered[room])
 
     def matches(self, source):
-        return (self.active and source.message_id == self.request_id and source.profile == self.employee
+        return (self.active and source.message_id == self.event_id and source.profile == self.employee
                 and source.chat_id == self.employee and source.thread_id == self.thread)
 
 
@@ -155,7 +161,7 @@ def matches_project_session(choice):
     from gateway.session_context import get_session_env
 
     return (get_session_env("HERMES_SESSION_PLATFORM") == "hejo"
-            and get_session_env("HERMES_SESSION_MESSAGE_ID") == choice.request_id
+            and get_session_env("HERMES_SESSION_MESSAGE_ID") == choice.event_id
             and get_session_env("HERMES_SESSION_PROFILE") == choice.employee
             and get_session_env("HERMES_SESSION_CHAT_ID") == choice.employee
             and get_session_env("HERMES_SESSION_THREAD_ID") == choice.thread)

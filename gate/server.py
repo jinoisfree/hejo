@@ -80,6 +80,10 @@ class Connection:
     def project_followup(self):
         return self.member_scope is not None and {"rooms", "project_report_follow", "project_followup_for"} <= self.features
 
+    @property
+    def assignment_follow(self):
+        return self.project_chief_request and self.project_followup and "project_assignment_follow" in self.features
+
     def enqueue(self, frame):
         done = asyncio.get_running_loop().create_future()
         if self.ws.closed:
@@ -346,7 +350,7 @@ class GateServer:
         else:
             await self.broadcast(frame)
 
-    async def broadcast(self, frame, *, project_report=None):
+    async def broadcast(self, frame, *, project_report=None, project_assignment=None):
         # All queue transitions are synchronous on the server loop. Socket backpressure
         # belongs to each connection, outside the journal's publication lane.
         for conn in tuple(self.connections):
@@ -362,9 +366,16 @@ class GateServer:
             else:
                 live = self.project(frame, conn)
                 if project_report is not None and live["type"] == "message":
-                    request_id, member_scope = project_report
+                    request_id, member_scope, assignment_id = project_report
                     if "project_report_follow" in conn.features and conn.member_scope == member_scope:
-                        live = dict(live, project_report_for=request_id)
+                        if not assignment_id:
+                            live = dict(live, project_report_for=request_id)
+                        elif conn.assignment_follow:
+                            live = dict(live, project_report_for=request_id, project_assignment_id=assignment_id)
+                if project_assignment and conn.assignment_follow and live["type"] == "message":
+                    request_id, employee, member_scope = project_assignment
+                    if conn.member_scope == member_scope:
+                        live = dict(live, project_assignment_for=request_id, project_assignee=employee)
                 conn.enqueue(live)
 
     def project(self, frame, conn):
@@ -504,6 +515,8 @@ class GateServer:
                 welcome["project_report_follow"] = True
             if conn.project_followup:
                 welcome["project_followup_for"] = True
+            if conn.assignment_follow:
+                welcome["project_assignment_follow"] = True
             if conn.project_chief_request:
                 welcome["project_chief_request"] = True
             if paired:

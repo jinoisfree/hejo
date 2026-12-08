@@ -393,6 +393,7 @@
           "type": "boolean",
           "description": "Advertised only to clients requesting correlated project draft replies in hello.features."
         },
+        "project_assignment_follow": { "type": "boolean" },
         "project_report_follow": {
           "type": "boolean",
           "description": "Advertised to clients requesting live project reports with rooms and authenticated member scope."
@@ -788,6 +789,9 @@
           "type": "string",
           "minLength": 1
         },
+        "project_assignment_for": { "$ref": "#/$defs/thread" },
+        "project_assignee": { "type": "string", "minLength": 1 },
+        "project_assignment_id": { "$ref": "#/$defs/thread" },
         "project_report_for": {
           "$ref": "#/$defs/thread",
           "description": "Original owner message ID on a negotiated live employee report in a room."
@@ -808,6 +812,13 @@
         "ts"
       ],
       "dependentSchemas": {
+        "project_assignment_for": {
+          "required": ["project_assignee"],
+          "properties": { "role": { "const": "employee" }, "employee": { "const": "default" } },
+          "not": { "required": ["room"] }
+        },
+        "project_assignee": { "required": ["project_assignment_for"] },
+        "project_assignment_id": { "required": ["project_report_for"] },
         "project_report_for": {
           "required": ["room"],
           "properties": { "role": { "const": "employee" } }

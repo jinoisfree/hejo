@@ -68,20 +68,28 @@ import AppKit
     let targetFile = ["new", "legacy"].contains(followup ?? "") ? nil
         : try saveDraft("도착 답글 초안", for: target, in: controller)
     view.layoutSubtreeIfNeeded()
-    let portrait = try homeRequire(homeDescendants(view.projectStaff, NSButton.self).first {
-        !$0.isHidden && $0.accessibilityLabel() == "시험 직원 B"
-    }, "staff portrait")
-    portrait.performClick(nil)
-    let directKey = try homeRequire(controller.composeKey, "direct input")
-    try check(controller.isProjectDirectDraft(directKey), "direct input is independently owned")
+    let chief = ids["chief"] == "1"
+    if chief {
+        let button = try homeRequire(view.subviews.compactMap { $0 as? ComposerButton }.first { $0.title == "비서실장 요청" }, "chief input")
+        button.performClick(nil)
+    } else {
+        let portrait = try homeRequire(homeDescendants(view.projectStaff, NSButton.self).first {
+            !$0.isHidden && $0.accessibilityLabel() == "시험 직원 B"
+        }, "staff portrait")
+        portrait.performClick(nil)
+    }
+    let inputKey = try homeRequire(controller.composeKey, "project input")
+    try check(chief ? inputKey == controller.projectRequestDraftKey : controller.isProjectDirectDraft(inputKey),
+              "project input is independently owned")
     let editor = view.editor.editor
-    editor.insertText("격리 직접 요청", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+    let requestText = chief ? "격리 실장 요청" : "격리 직접 요청"
+    editor.insertText(requestText, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
     view.send()
-    try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == "격리 직접 요청" } }
-    try check(model.selected == source && controller.composeKey == directKey, "receipt alone keeps the source")
+    try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == requestText } }
+    try check(model.selected == source && controller.composeKey == inputKey, "receipt alone keeps the source")
     try await step("ordinary")
     try await waitFor { model.messages.values.contains { $0.text == "일반 직원 답변" } }
-    try check(model.selected == source && controller.composeKey == directKey, "ordinary response does not follow")
+    try check(model.selected == source && controller.composeKey == inputKey, "ordinary response does not follow")
 
     var staying = source
     if scenario == "manual" {
@@ -162,7 +170,7 @@ import AppKit
     try expectDraft("다른 채팅 초안", file: otherFile, for: other, in: controller)
     if scenario != "deleted", let targetFile { try expectDraft("도착 답글 초안", file: targetFile, for: target, in: controller) }
     let stored = try LocalStore(directory: client.store.directory)
-    try check(!stored.records.contains { $0["project_report_for"] != nil }, "cache carries only ordinary room records")
+    try check(!stored.records.contains { $0["project_report_for"] != nil || $0["project_assignment_for"] != nil || $0["project_assignee"] != nil || $0["project_assignment_id"] != nil }, "cache carries only ordinary room records")
     if scenario != "deleted" {
         try check(stored.records.contains { $0["msg_id"] as? String == reportID }, "ordinary report remains cached")
     }
@@ -178,6 +186,11 @@ import AppKit
             }
         }
         switch followup {
+        case "assigned":
+            submit("배정 직원 후속 답글", in: view)
+            try await waitForReply("배정 직원 후속 답글", in: controller)
+        case "manual-assigned":
+            try check(controller.projectReportReply(in: target) == nil, "manual navigation keeps ordinary reply")
         case "existing", "new", "legacy":
             submit("후속 답글 하나", in: view)
             try await waitForReply("후속 답글 하나", in: controller)

@@ -1435,6 +1435,12 @@ import UniformTypeIdentifiers
         editor.editor.unmarkText()
         controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:writingKey)
     }
+    private func beginReportFollow() -> UUID {
+        controller.beginProjectReportFollow { [weak self] message in
+            self?.searchHighlight = nil
+            self?.revealMessage(message)
+        }
+    }
     func send() {
         guard composerInputKey != nil else { return }
         controller.cancelProjectReportFollow()
@@ -1442,11 +1448,7 @@ import UniformTypeIdentifiers
         if let room = groupID, let direct = projectDirectInput {
             guard sendTarget == direct.key else { return }
             let receipt = projectStaff.beginDirectReceipt(for: direct.key.employee)
-            let follow = controller.beginProjectReportFollow { [weak self] message in
-                guard let self else { return }
-                self.searchHighlight = nil
-                self.revealMessage(message)
-            }
+            let follow = beginReportFollow()
             Task { [weak self, controller] in
                 guard credential == controller.client.store.settings.credentialAccount else { return }
                 await controller.sendCurrent(for: direct.key, shown: room, reportFollow: follow) { [weak self] in
@@ -1459,9 +1461,10 @@ import UniformTypeIdentifiers
         }
         if let room = groupID, projectRequestMode {
             let key = controller.projectRequestDraftKey
+            let follow = controller.client.supportsAssignmentFollow ? beginReportFollow() : nil
             Task {
                 guard credential == controller.client.store.settings.credentialAccount else { return }
-                await controller.sendCurrent(for: key, shown: room)
+                await controller.sendCurrent(for: key, shown: room, reportFollow: follow)
             }
             return
         }

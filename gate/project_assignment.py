@@ -39,7 +39,7 @@ def intake_disconnected(profile, adapter):
         _intakes.pop(profile, None)
 
 
-def _target(primary, employee):
+def assignment_target(primary, employee):
     target = _intakes.get(employee)
     if (target is not None and target.is_connected and primary.gateway_runner is not None
             and primary.gateway_runner is target.gateway_runner):
@@ -61,6 +61,10 @@ class AssignmentTurn:
     employee: str = "default"
     model_turn: tuple | None = None
     active: bool = True
+
+    @property
+    def event_id(self):
+        return self.request_id
 
     def original(self):
         if (not self.active or not self.adapter.is_connected or self.journal is not self.adapter.journal
@@ -166,7 +170,7 @@ async def assign(turn, args):
                 if prior["_meta"]["project_assignee"] != employee:
                     return {"error": "project_assignment_conflict"}
                 return _reservation(prior, employee, replayed=True)
-            if employee not in _eligible(primary) or (target := _target(primary, employee)) is None:
+            if employee not in _eligible(primary) or (target := assignment_target(primary, employee)) is None:
                 return {"error": "project_assignee_unavailable"}
             assignment_id = str(uuid.uuid4())
             source = target.build_source(chat_id=employee, chat_type="dm", user_id="owner",
@@ -182,14 +186,15 @@ async def assign(turn, args):
                 "files": [], "buttons": [], "reply_state": None,
                 "ts": datetime.now(timezone.utc).isoformat(),
             }, {"project_assignment_for": turn.request_id, "project_assignee": employee,
-                "project_assignment_instruction": instruction})
+                "project_assignment_instruction": instruction},
+                project_assignment=(turn.request_id, employee, turn.member_scope))
     except HejoJournalError:
         return {"error": "journal_write_failed"}
     except ValueError:
         return {"error": UNAVAILABLE}
     if primary.telegram:
         primary.telegram.recorded(saved)
-    if turn.original() and _target(primary, employee) is target and employee in _eligible(primary):
+    if turn.original() and assignment_target(primary, employee) is target and employee in _eligible(primary):
         try:
             # The selected adapter enforces its ordinary user authorization. There is no execution receipt.
             await target.handle_message(event)

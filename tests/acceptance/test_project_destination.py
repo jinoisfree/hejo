@@ -3,6 +3,7 @@ import asyncio
 import json
 import subprocess
 import uuid
+from types import SimpleNamespace
 
 from aiohttp import web
 from jsonschema import Draft202012Validator
@@ -194,7 +195,9 @@ async def test_project_followup_uses_reporter_and_replays_only_the_matching_scop
         await asyncio.gather(socket.close(), old.close())
 
 
-async def test_report_rechecks_offer_layout_and_first_result(gate, client, runner, airport, hub, http, monkeypatch):
+@pytest.mark.parametrize("assigned", [False, True], ids=["direct", "assigned"])
+async def test_report_rechecks_offer_layout_and_first_result(gate, client, runner, airport, hub, http, monkeypatch, assigned):
+    gate.project_assignment_enabled = True
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
     policy = airport / "owner" / "policy.yaml"
     policy.parent.mkdir(exist_ok=True)
@@ -213,7 +216,8 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
         PROJECT_CUTOVER: json.dumps(cutover(first, 0)), PROJECT_ROOM_PREFIX + second: "1",
     })
     features = ["rooms", "room_create_id", "project_direct_dm"]
-    follow_features = [*features, "project_report_follow"]
+    follow_features = [*features, "project_report_follow", "project_chief_request", "project_followup_for",
+                       "project_assignment_follow"]
     parent = json.loads(subprocess.check_output([
         "git", "show", "ca10e0fd88d65e6c510c5a4d29fce6f8d40e7be1:schemas/hejo-wire-v1.json",
     ]))
@@ -223,7 +227,7 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
                             "app_version": "fixture", "features": features})
 
     ws, welcome = await client.open(token=token, features=follow_features)
-    assert welcome["project_report_follow"] is True
+    assert welcome["project_report_follow"] is True and welcome["project_assignment_follow"] is True
     status, second_device = await call(http, hub, "POST", "/v1/login",
                                       {"account": "fixture-report", "password": "fixture password",
                                        "device_name": "second fixture device"})
@@ -231,6 +235,8 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
     other_device, other_welcome = await client.open(token=second_device["token"], features=follow_features)
     assert other_welcome["device_id"] != welcome["device_id"] and other_welcome["project_report_follow"] is True
     old, old_welcome = await client.open(token=token, features=features)
+    previous, previous_welcome = await client.open(token=token, features=follow_features[:-1])
+    assert "project_assignment_follow" not in previous_welcome
     local, local_welcome = await client.pair(features=follow_features)
     for legacy_welcome in (old_welcome, local_welcome):
         parent_server.validate(legacy_welcome)
@@ -254,12 +260,36 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
     try:
         ref = identifier()
         await ws.send_json({"v": 1, "type": "send", "id": ref, "client_msg_id": ref,
-                           "employee": "beta", "thread": thread, "text": "fixture request",
-                           "files": [], "project_direct_dm": True})
+                           "employee": "default" if assigned else "beta", "thread": thread, "text": "fixture request",
+                           "files": [], **({"project_chief_request": True} if assigned else {"project_direct_dm": True})})
         original = (await client.until(ws, "message"))[-1]
         await wait_for_turns(runner, 1)
         source = runner.events[-1].source
-        turn = ProjectTurn(original["msg_id"], "beta", thread, "", offered={first: set()})
+        assignment = None
+        if assigned:
+            assignment = identifier()
+            owner_id = original["msg_id"]
+            scope = gate.journal.message(owner_id)["_meta"]["project_member_scope"]
+            async with gate._publish_lock:
+                saved = await gate._record_locked({
+                    "type": "message", "msg_id": assignment, "employee": "default", "thread": thread,
+                    "role": "employee", "text": "fixture decision", "files": [], "buttons": [],
+                    "reply_state": None, "ts": "2026-01-01T00:00:00Z",
+                }, {"project_assignment_for": owner_id, "project_assignee": "beta"},
+                    project_assignment=(owner_id, "beta", scope))
+            for scoped in (ws, other_device):
+                assert await until_report(scoped, assignment) == dict(saved, project_assignment_for=owner_id,
+                                                                      project_assignee="beta")
+            for unscoped in (previous, old, local, foreign):
+                assert await until_report(unscoped, assignment) == saved
+            assert gate.journal.page(saved["seq"] - 1) == [saved]
+            source = SimpleNamespace(profile="beta", chat_id="beta", thread_id=assignment,
+                                     user_id="owner", message_id=assignment)
+            for changed in ({"profile": "alpha"}, {"thread_id": thread}, {"message_id": owner_id}):
+                wrong = SimpleNamespace(**{**vars(source), **changed})
+                with pytest.raises(ValueError, match="project_direct_unavailable"):
+                    await gate._project_destination_candidates(owner_id, source=wrong, assignment_id=assignment)
+        turn = ProjectTurn(original["msg_id"], "beta", source.thread_id, "", offered={first: set()}, assignment_id=assignment)
 
         async def select(room, text="fixture report text"):
             return await gate._submit_project_report(
@@ -285,11 +315,15 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
         assert gate.journal.head == head + 1 and len(runner.events) == 1
         report, = gate.journal.records[head:]
         assert report["msg_id"] == committed["msg_id"]
-        assert report["_meta"] == {"project_report_for": original["msg_id"]}
+        hint = {"project_report_for": original["msg_id"]}
+        if assigned:
+            hint["project_assignment_id"] = assignment
+        assert report["_meta"] == hint
         public, = gate.journal.page(head)
         assert "_meta" not in public and "project_report_for" not in public
         for scoped in (ws, other_device):
-            assert await until_report(scoped, report["msg_id"]) == {**public, "project_report_for": original["msg_id"]}
+            assert await until_report(scoped, report["msg_id"]) == {**public, **hint}
+        assert await until_report(previous, report["msg_id"]) == (public if assigned else {**public, **hint})
         for unscoped in (old, local, foreign):
             frame = await until_report(unscoped, report["msg_id"])
             parent_server.validate(frame)
@@ -306,7 +340,7 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
         assert await select(second) == {"error": "project_report_unavailable"}
         assert gate.journal.head == head + 1 and len(runner.events) == 1
     finally:
-        await asyncio.gather(*(socket.close() for socket in (ws, other_device, old, local, foreign)))
+        await asyncio.gather(*(socket.close() for socket in (ws, other_device, previous, old, local, foreign)))
 
 
 async def test_project_layout_projects_one_members_snapshot_and_rejects_foreign_selectors(hub, http, monkeypatch):

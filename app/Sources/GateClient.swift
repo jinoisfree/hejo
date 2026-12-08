@@ -31,10 +31,11 @@ struct ReconnectDelay {
     private static let projectFollowupFeature = "project_followup_for"
     private static let projectChiefFeature = "project_chief_request"
     static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature,
-                           projectReportFollowFeature, projectFollowupFeature, projectChiefFeature]
+                           projectReportFollowFeature, projectFollowupFeature, projectChiefFeature, "project_assignment_follow"]
     private(set) var supportsProjectDirectDM = false
     private(set) var supportsProjectReportFollow = false
     private(set) var supportsProjectFollowup = false
+    private(set) var supportsAssignmentFollow = false
     private(set) var supportsProjectChiefRequest = false
     private(set) var projectDirectProfiles = Set<String>()
     private var projectRosterWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
@@ -86,6 +87,7 @@ struct ReconnectDelay {
                 supportsProjectDirectDM = false
                 supportsProjectReportFollow = false
                 supportsProjectFollowup = false
+                supportsAssignmentFollow = false
                 supportsProjectChiefRequest = false
                 projectDirectProfiles = []
                 let waiters = projectRosterWaiters
@@ -217,6 +219,9 @@ struct ReconnectDelay {
             guard type == "welcome" || type == "pair_rejected" || type == "auth_rejected" else { throw GateFailure.protocolError }
         }
         // The live report hint never becomes part of local history.
+        let assignmentFor = frame.removeValue(forKey: "project_assignment_for") as? String
+        let assignee = frame.removeValue(forKey: "project_assignee") as? String
+        let assignmentID = frame.removeValue(forKey: "project_assignment_id") as? String
         let reportValue = frame["project_report_for"]
         if reportValue != nil { frame["project_report_for"] = nil }
         switch type {
@@ -238,6 +243,7 @@ struct ReconnectDelay {
             supportsProjectReportFollow = advertised(Self.projectReportFollowFeature)
             supportsProjectFollowup = supportsProjectReportFollow && advertised(Self.projectFollowupFeature)
             supportsProjectChiefRequest = advertised(Self.projectChiefFeature)
+            supportsAssignmentFollow = supportsProjectChiefRequest && supportsProjectFollowup && advertised("project_assignment_follow")
             updateProjectDirectProfiles(frame)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
@@ -275,6 +281,13 @@ struct ReconnectDelay {
         if type == "message", supportsProjectReportFollow, replayComplete, frame["role"] as? String == "employee",
            frame["room"] is String, let reportSource = reportValue as? String, UUID(uuidString: reportSource) != nil {
             frame["project_report_for"] = reportSource
+            if supportsAssignmentFollow { frame["project_assignment_id"] = assignmentID }
+        }
+        if type == "message", supportsAssignmentFollow, replayComplete, frame["room"] == nil,
+           frame["role"] as? String == "employee", frame["employee"] as? String == "default",
+           let assignmentFor, UUID(uuidString: assignmentFor) != nil, let assignee {
+            frame["project_assignment_for"] = assignmentFor
+            frame["project_assignee"] = assignee
         }
         onFrame?(frame)
         if let ref = frame["ref"] as? String, type == "roster" || type == "error" {

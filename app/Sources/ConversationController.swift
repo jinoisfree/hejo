@@ -435,6 +435,9 @@ struct ConversationFailedSend: Identifiable {
         let reveal: (ConversationMessage) -> Void
         var clientID: String?
         var ownerID: String?
+        var chief = false
+        var assignmentID: String?
+        var assignee: String?
     }
     private var projectReportFollow: ProjectReportFollow?
     private var currentProjectReportFollow: ProjectReportFollow? {
@@ -456,11 +459,17 @@ struct ConversationFailedSend: Identifiable {
     private func followProjectReport(_ frame: [String: Any], hidden: Bool) {
         guard let follow = currentProjectReportFollow,
               let source = frame["project_report_for"] as? String, source == follow.ownerID else { return }
+        if follow.chief {
+            guard let assignment = follow.assignmentID, assignment == frame["project_assignment_id"] as? String,
+                  let assignee = follow.assignee, assignee == frame["employee"] as? String else { return }
+        } else {
+            guard frame["project_assignment_id"] == nil,
+                  model.messages[source]?.key.employee == frame["employee"] as? String else { return }
+        }
         cancelProjectReportFollow()
         guard !hidden, let room = frame["room"] as? String, model.groups[room] != nil, !model.hidden.contains(room),
               let id = frame["msg_id"] as? String, let report = model.messages[id], report.role == "employee",
               report.key.employee == room, frame["thread"] as? String == report.key.thread,
-              model.messages[source]?.key.employee == report.speaker,
               model.allowsChatNavigation(report.key) else { return }
         follow.reveal(report)
         if client.supportsProjectFollowup, model.selected == report.key, composeKey == report.key {
@@ -777,7 +786,9 @@ struct ConversationFailedSend: Identifiable {
                && kind == "message" && frame["role"] as? String == "owner" && frame["room"] == nil
                && frame["employee"] as? String == entry.key.employee && frame["thread"] as? String == entry.key.thread) {
             pending[id] = nil
-            if currentProjectReportFollow?.clientID == id, let ownerID = frame["msg_id"] as? String {
+            if currentProjectReportFollow?.clientID == id, applied, kind == "message", frame["role"] as? String == "owner",
+               frame["room"] == nil, frame["employee"] as? String == entry.key.employee,
+               frame["thread"] as? String == entry.key.thread, let ownerID = frame["msg_id"] as? String {
                 projectReportFollow?.ownerID = ownerID
             }
             entry.onDirectReceipt?()
@@ -785,6 +796,13 @@ struct ConversationFailedSend: Identifiable {
             model.markThreadRead(entry.key)
             transferFailure=nil;notice=""
             if !entry.draft.attachments.isEmpty {Task {await files.keepSent(entry.draft.attachments,date:entry.at)}}
+        }
+        if applied, let follow = currentProjectReportFollow, follow.chief, follow.assignmentID == nil,
+           let source = frame["project_assignment_for"] as? String, source == follow.ownerID,
+           let assignee = frame["project_assignee"] as? String, let id = frame["msg_id"] as? String,
+           let owner = model.messages[source], model.messages[id]?.key == owner.key {
+            projectReportFollow?.assignmentID = id
+            projectReportFollow?.assignee = assignee
         }
         if applied && mayFollowReport { followProjectReport(frame, hidden: reportWasHidden) }
         if kind == "error", consumeRoomCreationError(frame) { return }
@@ -1031,9 +1049,11 @@ struct ConversationFailedSend: Identifiable {
             if direct {
                 pending[id]?.directSubmitted = true
                 pending[id]?.onDirectReceipt = onDirectReceipt
-                if let reportFollow, currentProjectReportFollow?.ticket == reportFollow {
-                    projectReportFollow?.clientID = id
-                }
+            }
+            if direct || (chief && client.supportsAssignmentFollow),
+               let reportFollow, currentProjectReportFollow?.ticket == reportFollow {
+                projectReportFollow?.chief = chief
+                projectReportFollow?.clientID = id
             }
             try await client.send(frame)
             model.markThreadRead(key)

@@ -24,7 +24,8 @@ from .server import GateServer, LIMITS
 from .context import conversation_lines, thinking, with_context, split_text
 from .rooms import RoomCommands, recipients
 from .project_assignment import (
-    CHIEF_EVENT, CHIEF_FEATURE, finish_assignment_turn, intake_connected, intake_disconnected, start_assignment_turn,
+    ASSIGNMENT_EVENT, CHIEF_EVENT, CHIEF_FEATURE, assignment_target, finish_assignment_turn,
+    intake_connected, intake_disconnected, start_assignment_turn,
 )
 from .project_turn import PROJECT_REQUEST, ProjectTurn, describe_destinations, project_turn, turn_choices
 
@@ -214,7 +215,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             self.telegram.recorded(saved)
         return saved
 
-    async def _record_locked(self, frame, internal=None, *, project_report=None):
+    async def _record_locked(self, frame, internal=None, *, project_report=None, project_assignment=None):
         key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
                if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
         if key and key[0] in self.journal.deleted_rooms:
@@ -229,7 +230,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         except HejoJournalError:
             await self.server.error("journal_write_failed")
             raise
-        await self.server.broadcast(saved, project_report=project_report)
+        await self.server.broadcast(saved, project_report=project_report, project_assignment=project_assignment)
         return saved
 
     def _validate_frame(self, frame):
@@ -356,7 +357,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         metadata = metadata or {}
         turn = project_turn.get()
         if (turn and turn.active and turn.offered and chat_id == turn.employee
-                and metadata.get("thread_id") == turn.thread and reply_to in (None, turn.request_id)):
+                and metadata.get("thread_id") == turn.thread and reply_to in (None, turn.event_id)):
             if turn.reported:
                 return SendResult(success=True)
             if metadata.get("expect_edits") or metadata.get("_interim_send"):
@@ -574,35 +575,47 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if self._edit_tasks.get(msg_id) is asyncio.current_task():
                 self._edit_tasks.pop(msg_id, None)
 
-    def _project_request_active(self, request):
-        return (self.is_connected and not self.journal.hidden(request)
-                and request["employee"] in roster.project_direct_profiles(entry["id"] for entry in self.employees()))
+    def _project_report_employee(self, journal, request, assignment_id):
+        meta = request.get("_meta", {}) if request else {}
+        if (not self.is_connected or journal is not self.journal or not request or journal.hidden(request)
+                or request["role"] != "owner" or "room" in request or not valid_member_scope(meta.get("project_member_scope"))):
+            raise ValueError("project_direct_unavailable")
+        if assignment_id is None and meta.get("project_direct_dm") is True:
+            employee = request["employee"]
+        elif assignment_id and meta.get(CHIEF_FEATURE) is True and request["employee"] == "default":
+            assignment = journal.message(assignment_id)
+            if (not assignment or "room" in assignment or assignment["role"] != "employee"
+                    or assignment["employee"] != "default" or assignment["thread"] != request["thread"]
+                    or assignment.get("_meta", {}).get("project_assignment_for") != request["msg_id"]):
+                raise ValueError("project_direct_unavailable")
+            employee = assignment["_meta"].get("project_assignee")
+        else:
+            raise ValueError("project_direct_unavailable")
+        if employee not in roster.project_direct_profiles(entry["id"] for entry in self.employees()):
+            raise ValueError("project_direct_unavailable")
+        return employee
 
-    async def _project_destination_layout(self, request_id, source):
+    async def _project_destination_layout(self, request_id, source, assignment_id=None):
         if self.forwarder or not self.is_connected:
             raise ValueError("project_direct_unavailable")
         journal, hub = self.journal, self.hub
         request = next((row for row in journal.records
                         if row["type"] == "message" and row["msg_id"] == request_id), None)
-        metadata = request.get("_meta", {}) if request else {}
-        member_scope = metadata.get("project_member_scope")
-        if (request is None or request["role"] != "owner" or "room" in request
-                or metadata.get("project_direct_dm") is not True or not valid_member_scope(member_scope)
-                or not self._project_request_active(request)):
+        employee = self._project_report_employee(journal, request, assignment_id)
+        if source is not None and (source.profile != employee or source.chat_id != employee
+                                   or source.thread_id != (assignment_id or request["thread"]) or source.user_id != "owner"
+                                   or source.message_id != (assignment_id or request_id)):
             raise ValueError("project_direct_unavailable")
-        if source is not None and (source.profile != request["employee"] or source.chat_id != request["employee"]
-                                   or source.thread_id != request["thread"] or source.user_id != "owner"):
-            raise ValueError("project_direct_unavailable")
-
         layout = await hub.project_layout(include_member_scope=True)
-        if layout.get("member_scope") != member_scope:
+        if layout.get("member_scope") != request["_meta"]["project_member_scope"]:
             raise ValueError("project_direct_unavailable")
-        return journal, hub, request, layout
+        return journal, hub, request, layout, assignment_id
 
-    def _project_destination_threads(self, journal, hub, request, layout):
-        if self.journal is not journal or self.hub is not hub or not self._project_request_active(request):
+    def _project_destination_threads(self, journal, hub, request, layout, assignment_id):
+        if self.hub is not hub:
             raise ValueError("project_direct_unavailable")
-        employee, cutover = request["employee"], layout["cutover"]["seq"]
+        employee = self._project_report_employee(journal, request, assignment_id)
+        cutover = layout["cutover"]["seq"]
         threads = {
             room_id: {}
             for room_id in layout["rooms"]
@@ -621,9 +634,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 threads[room].setdefault(thread, row)
         return threads
 
-    async def _project_destination_candidates(self, request_id, *, source=None):
-        journal, hub, request, layout = await self._project_destination_layout(request_id, source)
-        threads = self._project_destination_threads(journal, hub, request, layout)
+    async def _project_destination_candidates(self, request_id, *, source=None, assignment_id=None):
+        scope = await self._project_destination_layout(request_id, source, assignment_id)
+        journal, _, request, layout, _ = scope
+        threads = self._project_destination_threads(*scope)
         if source is not None:
             return {"rev": layout["rev"], "rooms": describe_destinations(journal, threads), "text": request["text"]}
         return {"rev": layout["rev"], "rooms": {room: sorted(ids) for room, ids in threads.items()}}
@@ -646,7 +660,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if not turn.matches(source) or not turn.offers(room, thread):
             return {"error": "invalid_project_destination"}
         try:
-            scope = await self._project_destination_layout(turn.request_id, source)
+            scope = await self._project_destination_layout(turn.request_id, source, turn.assignment_id)
             async with self._publish_lock:
                 if not turn.active:
                     return {"error": "project_direct_unavailable"}
@@ -661,12 +675,15 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     turn.reported = True
                     return _project_report_result(prior, "already_reported")
                 original_scope = scope[2]["_meta"]["project_member_scope"]
+                metadata = {"project_report_for": turn.request_id}
+                if turn.assignment_id:
+                    metadata["project_assignment_id"] = turn.assignment_id
                 row = await self._record_locked({
                     "type": "message", "msg_id": str(uuid.uuid4()), "employee": turn.employee,
                     "room": room, "thread": thread or str(uuid.uuid4()), "role": "employee",
                     "text": text, "files": [], "buttons": [], "reply_state": None,
                     "ts": datetime.now(timezone.utc).isoformat(),
-                }, {"project_report_for": turn.request_id}, project_report=(turn.request_id, original_scope))
+                }, metadata, project_report=(turn.request_id, original_scope, turn.assignment_id))
                 turn.reported = True
         except ProjectLayoutUnavailable:
             return {"error": "project_layout_unavailable"}
@@ -682,14 +699,20 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         start_assignment_turn(self, event)
         project_turn.set(None)
         request_id = event.metadata.get(PROJECT_REQUEST)
-        if event.internal or not request_id or event.message_id != request_id:
-            return
         primary = _primary if self.forwarder else self
+        assignment_id = event.metadata.get(ASSIGNMENT_EVENT)
+        if assignment_id:
+            request_id = event.metadata.get(CHIEF_EVENT)
+            if not primary or not self.forwarder or assignment_target(primary, event.source.profile) is not self:
+                return
+        if event.internal or not request_id or event.message_id != (assignment_id or request_id):
+            return
         rooms, request_text = [], ""
         try:
             if primary is None:
                 raise ProjectLayoutUnavailable()
-            candidates = await primary._project_destination_candidates(request_id, source=event.source)
+            candidates = await primary._project_destination_candidates(
+                request_id, source=event.source, assignment_id=assignment_id)
             rooms, request_text = candidates["rooms"], candidates["text"]
             status = "ready" if rooms else "empty"
         except ProjectLayoutUnavailable:
@@ -700,12 +723,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         submit = partial(primary._submit_project_report, source=event.source) if offered else None
         project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id, choices,
                                      offered=offered, loop=asyncio.get_running_loop(),
-                                     gateway_context=copy_context(), submit=submit))
+                                     gateway_context=copy_context(), submit=submit, assignment_id=assignment_id))
 
     async def on_processing_complete(self, event, outcome):
         finish_assignment_turn(event)
         turn = project_turn.get()
-        if turn is not None and turn.request_id == event.message_id:
+        if turn is not None and turn.event_id == event.message_id:
             turn.active = False
             project_turn.set(None)
         await super().on_processing_complete(event, outcome)
@@ -866,16 +889,16 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         request_id = report.get("_meta", {}).get("project_report_for") if report else None
         if request_id is None:
             raise ValueError("project_followup_unavailable")
-        layout = await self._project_destination_layout(request_id, None)
+        layout = await self._project_destination_layout(request_id, None, report["_meta"].get("project_assignment_id"))
         if layout[2]["_meta"]["project_member_scope"] != member_scope:
             raise ValueError("project_followup_unavailable")
         return layout
 
     def _project_followup_employee(self, layout, report_id, room, thread):
-        journal, _, original, _ = layout
+        journal, _, original, _, assignment_id = layout
         report = journal.message(report_id)
         if (report is None or report["role"] != "employee" or report.get("room") != room or report["thread"] != thread
-                or report["employee"] != original["employee"]
+                or report["employee"] != self._project_report_employee(journal, original, assignment_id)
                 or report.get("_meta", {}).get("project_report_for") != original["msg_id"]
                 or thread not in self._project_destination_threads(*layout).get(room, {})):
             raise ValueError("project_followup_unavailable")
