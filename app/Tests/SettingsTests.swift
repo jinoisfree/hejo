@@ -79,9 +79,10 @@ import AppKit
 /// A held network request is the only substitute: product grouping, outbox and revision acceptance run unchanged.
 @MainActor private func stateWaitTests(root:URL) async throws {
     let state=MemberState(store:try LocalStore(directory:root.appendingPathComponent("sync")))
-    var polls=0,active=0,maxActive=0,sends:[[String:StateEntry]]=[],doc=StateDocument()
+    var fetches: [Int?] = []
+    var active=0,maxActive=0,sends:[[String:StateEntry]]=[],doc=StateDocument()
     var release:CheckedContinuation<(StateDocument,Bool),Error>?
-    state.connect(fetch:{_ in polls+=1;return doc},push:{changes in
+    state.connect(fetch:{fetches.append($0);return doc},push:{changes in
         active+=1;maxActive=max(maxActive,active);sends.append(changes)
         await pause(0.1);active-=1
         doc=StateDocument(rev:doc.rev+1,items:MemberState.merge(doc.items,changes));return doc
@@ -92,7 +93,8 @@ import AppKit
     doc=StateDocument(rev:1,items:[:])
     release?.resume(returning:(doc,true));release=nil
     await pause(0.02)
-    try check(state.waitingSupported && state.timer==nil && polls==0,"AT93 declared wait replaces thirty-second polling")
+    try check(state.waitingSupported && state.timer==nil && fetches == [nil],
+              "AT93 one initial snapshot precedes declared wait, with no recurring polling")
     try state.set(["pin:alpha":"1"],at:10);await pause(0.7);try state.set(["mute:beta":"1"],at:11)
     await pause(0.6);try check(sends.isEmpty,"AT93 edits do not escape before 1.5 second group")
     await pause(0.4)
@@ -102,8 +104,9 @@ import AppKit
     release?.resume(returning:(StateDocument(rev:0,items:[:]),true));release=nil
     await pause(0.02);try check(state.document.rev>=1 && state.value("pin:alpha")=="1","AT93 stale wait cannot roll back acknowledgement")
     state.disconnect();release?.resume(throwing:CancellationError());release=nil
-    state.connect(fetch:{_ in polls+=1;return doc},push:{_ in doc},wait:{_ in (doc,false)})
-    await pause(0.02);try check(!state.waitingSupported && state.timer?.timeInterval==30,"AT93 old hub without capability keeps old thirty-second receive")
+    state.connect(fetch:{fetches.append($0);return doc},push:{_ in doc},wait:{_ in (doc,false)})
+    await pause(0.02);try check(!state.waitingSupported && state.timer?.timeInterval==30 && fetches == [nil, nil],
+              "AT93 old hub keeps thirty-second receive after its initial snapshot")
     state.disconnect()
 }
 

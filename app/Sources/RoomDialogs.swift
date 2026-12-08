@@ -40,6 +40,23 @@ import AppKit
         alert.addButton(withTitle:room == nil ? "만들기":"초대");alert.addButton(withTitle:"취소");if room != nil {alert.buttons[0].isEnabled=picks.boxes.contains{$0.1.isEnabled}};alert.window.initialFirstResponder=room==nil ? field:picks
         return (alert,picks,field,lead)
     }
+    static func projectCutover(_ rooms: [Room]) -> (NSAlert, NSPopUpButton) {
+        let alert = NSAlert()
+        alert.messageText = "계속 사용할 기존 방 선택"
+        alert.informativeText = "선택한 방에서 지금부터 시작하는 채팅을 프로젝트 목록에 표시해요."
+        let choices = NSPopUpButton(frame: CGRect(x: 0, y: 0, width: 430, height: 30), pullsDown: false)
+        choices.setAccessibilityLabel("초기 프로젝트 방")
+        choices.addItem(withTitle: "기존 방을 고르세요")
+        for room in rooms {
+            choices.addItem(withTitle: "\(room.title.prefix(22)) · \(room.id)")
+            choices.lastItem?.representedObject = room.id
+            choices.lastItem?.toolTip = room.title
+        }
+        alert.accessoryView = choices
+        alert.addButton(withTitle: "확정")
+        alert.addButton(withTitle: "취소")
+        return (alert, choices)
+    }
     /// Keep the same controls through local validation and the gate's response.
     @MainActor final class Creation: NSObject, NSWindowDelegate {
         let alert: NSAlert
@@ -48,6 +65,8 @@ import AppKit
         private let field: NSTextField
         private let lead: NSPopUpButton
         private let controller: ConversationController
+        private let member: String
+        private var registrationID: String?
         private var submittedID: String?
         private var submitting: Task<Void, Never>?
         private var onClose: (() -> Void)?
@@ -56,6 +75,7 @@ import AppKit
             (alert, picks, field, lead) = RoomDialogs.dialog(people: people)
             self.people = people
             self.controller = controller
+            member = controller.model.memberState.account
             self.onClose = onClose
             super.init()
             alert.messageText = "새 프로젝트 만들기"
@@ -71,6 +91,15 @@ import AppKit
 
         @objc private func submit() {
             guard submittedID == nil else { return }
+            if let registrationID {
+                if controller.finishProjectRegistration(registrationID, member: member) { cancel() }
+                else { showMessage("방은 저장됐어요. 회원 연결과 저장 공간을 확인한 뒤 등록을 다시 시도해 주세요.") }
+                return
+            }
+            guard member == controller.model.memberState.account else {
+                showMessage("로그인한 회원이 바뀌었어요. 창을 닫고 다시 열어 주세요.")
+                return
+            }
             alert.window.makeFirstResponder(nil)
             let title = RoomDialogs.name(field.stringValue), members = picks.chosen
             guard !title.isEmpty else { showMessage("방 이름을 넣어 주세요."); alert.window.makeFirstResponder(field); return }
@@ -92,6 +121,12 @@ import AppKit
                     self.submitting = nil
                     switch result {
                     case .created: self.cancel()
+                    case .registrationNeeded:
+                        self.registrationID = id
+                        self.alert.buttons[0].isEnabled = true
+                        self.alert.buttons[0].title = "등록 다시 시도"
+                        self.alert.buttons[1].title = "닫기"
+                        self.showMessage("방은 저장됐어요. 이 방을 프로젝트 목록에 다시 등록할 수 있어요.")
                     case .rejected(let message):
                         self.updateControls(waiting: false)
                         self.showMessage(message)

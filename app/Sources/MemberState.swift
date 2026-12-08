@@ -32,8 +32,9 @@ struct StateDocument: Codable, Equatable {
     private var sendTimer: Timer?
     private var receiver: Task<Void, Never>?
     private(set) var waitingSupported = false
-    private var generation = 0
+    private(set) var generation = 0
     private(set) var hasFetched = false
+    private(set) var fetchFailed = false
     private(set) var connected = false
     var account: String { store.settings.stateAccount ?? "" }
     var document: StateDocument { store.settings.memberStates?[account] ?? StateDocument() }
@@ -53,8 +54,13 @@ struct StateDocument: Codable, Equatable {
     init(store: LocalStore) { self.store = store }
     deinit { timer?.invalidate(); sendTimer?.invalidate(); receiver?.cancel() }
     static func isRead(_ key: String) -> Bool { ["read:", "thread:"].contains { key.hasPrefix($0) } }
-    static func isLayout(_ key: String) -> Bool { ["layout:", "zone:", "pin:", "hide:", "mute:", "title:"].contains { key.hasPrefix($0) } }
+    static func isLayout(_ key: String) -> Bool {
+        key != ProjectCutover.key && !key.hasPrefix(ProjectCutover.roomPrefix)
+            && ["layout:", "zone:", "pin:", "hide:", "mute:", "title:"].contains { key.hasPrefix($0) }
+    }
     static func wins(_ key: String, _ new: StateEntry, _ old: StateEntry?) -> Bool {
+        if key == ProjectCutover.key { return new.v != nil && old?.v == nil }
+        if key.hasPrefix(ProjectCutover.roomPrefix) { return new.v == "1" && old?.v != "1" }
         guard let old else { return true }
         if isRead(key) { return (Int(new.v ?? "") ?? 0) > (Int(old.v ?? "") ?? 0) }
         return new.at > old.at || (new.at == old.at && new.dev > old.dev)
@@ -76,6 +82,7 @@ struct StateDocument: Codable, Equatable {
     }
     /// All migration effects, including the join marker, commit in the same atomic local write.
     func join(member: String, hub: String, legacy: [String: String]) throws {
+        disconnect()
         let name = hub + "/" + member
         let first = store.settings.stateJoined?[name] != true
         var outbox = store.settings.pendingState?[name] ?? [:]
@@ -108,7 +115,7 @@ struct StateDocument: Codable, Equatable {
             $0.pendingState?.removeValue(forKey: "")
             $0.readSeq = nil; $0.pinnedEmployees = nil; $0.mutedEmployees = nil; $0.hiddenEmployees = nil
         }
-        hasFetched=false; generation += 1; onChange?()
+        onChange?()
         if releasedPins > 0 { onUnpinned?(releasedPins) }
     }
     func configure(hub: HubClient, token: String) {
@@ -119,12 +126,19 @@ struct StateDocument: Codable, Equatable {
         self.fetch = fetch; self.push = push
         connected = true; generation += 1
         startFallbackTimer()
+        onChange?()
         if let wait {
             let epoch = generation
             receiver = Task { [weak self] in
                 while !Task.isCancelled {
                     guard let revision = self?.document.rev, self?.generation == epoch else { return }
                     do {
+                        if self?.hasFetched == false {
+                            let initial = try await fetch(nil)
+                            guard let self, self.generation == epoch, !Task.isCancelled else { return }
+                            try self.accept(initial, requestedRevision: revision, full: true)
+                            continue
+                        }
                         let (remote, supported) = try await wait(revision)
                         guard let self, self.generation == epoch, !Task.isCancelled else { return }
                         try self.accept(remote, requestedRevision:revision)
@@ -135,7 +149,7 @@ struct StateDocument: Codable, Equatable {
                         try await Task.sleep(nanoseconds: 1_500_000_000)
                     } catch {
                         guard let self, self.generation == epoch, !Task.isCancelled else { return }
-                        self.onFailure?(true)
+                        self.reportFailure()
                         do { try await Task.sleep(nanoseconds: 1_500_000_000) } catch { return }
                     }
                 }
@@ -149,9 +163,15 @@ struct StateDocument: Codable, Equatable {
         }
     }
     func disconnect() {
-        hasFetched = false; connected = false; generation += 1; timer?.invalidate(); timer = nil
+        let changed = connected || hasFetched
+        hasFetched = false; fetchFailed = false; connected = false; generation += 1; timer?.invalidate(); timer = nil
         sendTimer?.invalidate(); sendTimer = nil; receiver?.cancel(); receiver = nil
         waitingSupported = false; fetch = nil; push = nil
+        if changed { onChange?() }
+    }
+    private func reportFailure() {
+        if !hasFetched && !fetchFailed { fetchFailed = true; onChange?() }
+        onFailure?(true)
     }
     func activate() { if !waitingSupported { Task { await sync() } } }
     private func scheduleSend() {
@@ -183,15 +203,23 @@ struct StateDocument: Codable, Equatable {
         onChange?(); scheduleSend()
     }
     /// GET gives a complete snapshot on a changed revision, or no items at the same revision.
-    private func accept(_ remote: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:]) throws {
-        let first = !hasFetched;hasFetched=true
+    private func accept(_ remote: StateDocument, requestedRevision:Int, sent: [String: StateEntry] = [:], full: Bool = false) throws {
+        let first = !hasFetched
         var queue = pending
         for (key, entry) in sent where queue[key] == entry {
             queue[key] = nil
             if !Self.isRead(key),remote.items[key]?.v != entry.v { needsReconcile = true }
         }
-        let next = remote.rev > document.rev || (remote.rev < document.rev && requestedRevision == document.rev) ? remote : document
-        if next != document || queue != pending { try persist(document: next, pending: queue) } else if first {onChange?()}
+        let sameRequest = requestedRevision == document.rev
+        let next = remote.rev > document.rev || (sameRequest && (full || remote.rev < document.rev)) ? remote : document
+        hasFetched = true; fetchFailed = false
+        do {
+            if next != document || queue != pending { try persist(document: next, pending: queue) }
+            else if first { onChange?() }
+        } catch {
+            if first { hasFetched = false }
+            throw error
+        }
     }
     func sync() async {
         guard !syncing, let fetch, let push else { return }
@@ -199,9 +227,10 @@ struct StateDocument: Codable, Equatable {
         defer { syncing = false }
         do {
             let revision=document.rev
-            let remote = try await fetch(revision)
+            let initial = !hasFetched
+            let remote = try await fetch(initial ? nil : revision)
             guard epoch == generation else { return }
-            try accept(remote,requestedRevision:revision)
+            try accept(remote, requestedRevision: revision, full: initial)
             while !pending.isEmpty {
                 let sent = pending, revision=document.rev
                 let response = try await push(sent)
@@ -212,12 +241,12 @@ struct StateDocument: Codable, Equatable {
                 let revision=document.rev
                 let fresh = try await fetch(nil)
                 guard epoch == generation else { return }
-                try accept(fresh,requestedRevision:revision); needsReconcile = false; onFailure?(true)
+                try accept(fresh, requestedRevision: revision, full: true); needsReconcile = false; onFailure?(true)
             } else { onFailure?(false) }
-        } catch { if epoch == generation { onFailure?(true) } }
+        } catch { if epoch == generation { reportFailure() } }
     }
     private func flush() async {
-        guard !syncing, let push, !pending.isEmpty else { return }
+        guard hasFetched, !syncing, let push, !pending.isEmpty else { return }
         syncing = true; let epoch = generation; let sent = pending, revision=document.rev
         defer { syncing = false }
         do {
@@ -228,9 +257,9 @@ struct StateDocument: Codable, Equatable {
                 let revision=document.rev
                 let fresh = try await fetch(nil)
                 guard epoch == generation else { return }
-                try accept(fresh,requestedRevision:revision); needsReconcile = false; onFailure?(true)
+                try accept(fresh, requestedRevision: revision, full: true); needsReconcile = false; onFailure?(true)
             } else { onFailure?(false) }
-        } catch { if epoch == generation { onFailure?(true) } }
+        } catch { if epoch == generation { reportFailure() } }
     }
     /// Capture this Mac before fetching other Mac keys; absent local layout keys become tombstones.
     func makeLayoutStandard() async throws {

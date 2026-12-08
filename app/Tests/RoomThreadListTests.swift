@@ -18,6 +18,7 @@ import AppKit
                               "gate_version": "fixture", "employees": roster, "rooms": []])
     try await client.receive(["v": 1, "type": "sync_done", "ref": "fixture", "through": 0, "more": false])
 
+    try await seedProjectLayout(model, room: firstRoom, more: [otherRoom])
     func apply(_ payload: [String: Any]) throws {
         let frame = payload.merging(["v": 1, "seq": store.settings.applied + 1]) { _, value in value }
         try store.append(frame)

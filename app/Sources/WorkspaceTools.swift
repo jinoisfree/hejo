@@ -93,6 +93,15 @@ struct RoomNotice: Equatable {
             }
         }
     }
+    func navigationNotices(_ room: String) -> [RoomNotice] {
+        notices(room).compactMap { notice in
+            var visible = notice
+            visible.messages = notice.messages.filter { id in
+                messages[id].map { allowsChatNavigation($0.key) } ?? false
+            }
+            return visible.messages.isEmpty ? nil : visible
+        }
+    }
     func markAlertSeen(_ key:ConversationKey) {
         if notices(key.employee).filter({!$0.questions}).flatMap(\.messages).contains(where:{messages[$0]?.key==key}) {markNoticeRead(key)}
     }

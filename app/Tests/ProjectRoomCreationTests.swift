@@ -15,6 +15,7 @@ import AppKit
 
     try client.pair(address: args[3], code: "test_code-12", device: "fixture project creation")
     try await waitFor { controller.canSend && model.employees.count == 2 }
+    try await seedProjectLayout(model, room: "11111111-1111-4111-8111-111111111111")
     try check(client.supportsRoomCreateID, "initial welcome enables creation")
     view.chooseHome()
     func observed(_ step: String) async throws {

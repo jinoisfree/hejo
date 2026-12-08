@@ -66,6 +66,7 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         guard value != scope else { return }
         scope = value
         search.stringValue = ""
+        if value == nil { show([], selected: nil) }
         moveScroll(to: 0)
     }
 

@@ -96,10 +96,10 @@ final class LocalStore {
         var next = settings; change(&next)
         try save(next); settings = next
     }
-    func select(address: String, device: String) throws {
-        if address != settings.address {
+    func select(address: String, device: String, memberScope: String? = nil) throws {
+        if address != settings.address || (memberScope != nil && memberScope != settings.stateAccount) {
             try Data().write(to: cacheURL, options: .atomic)
-            records = []; settings.applied = 0; settings.stateAccount = nil
+            records = []; settings.applied = 0; settings.stateAccount = nil; settings.lastRoom = nil
             settings.credentialAccount = UUID().uuidString.lowercased()
         }
         settings.address = address; settings.deviceName = device; try save()

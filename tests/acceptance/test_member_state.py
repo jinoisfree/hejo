@@ -102,3 +102,32 @@ async def test_at_hf_73_authenticated_state_api_and_member_isolation(hub, http):
     bulk = {"check:bulk:" + str(i): entry("x" * 4096) for i in range(20)}
     status, saved = await call(http, hub, "PATCH", "/v1/me/state", {"items": bulk}, token=a["token"])
     assert status == 200 and all(saved["items"][key] == value for key, value in bulk.items())
+
+
+@pytest.mark.asyncio
+async def test_project_cutover_is_first_write_and_registrations_survive_old_layout_copy(hub, http):
+    from hub.state import PROJECT_CUTOVER, PROJECT_ROOM_PREFIX
+
+    credentials = {"account": "fixture-project", "password": "fixture password", "device_name": "a"}
+    _, first = await call(http, hub, "POST", "/v1/signup", credentials)
+    _, second = await call(http, hub, "POST", "/v1/login", {**credentials, "device_name": "b"})
+    room_a, room_b = (str(uuid.uuid4()) for _ in range(2))
+    values = [json.dumps({"version": 1, "room": room, "seq": seq})
+              for seq, room in enumerate((room_a, room_b), start=1)]
+    keys = [PROJECT_ROOM_PREFIX + room for room in (room_a, room_b)]
+    responses = await asyncio.gather(*(
+        call(http, hub, "PATCH", "/v1/me/state",
+             {"items": {PROJECT_CUTOVER: entry(value, seq),
+                        key: entry("1")}}, token=device["token"])
+        for seq, (device, value, key) in enumerate(zip((first, second), values, keys), start=1)
+    ))
+    assert all(status == 200 for status, _ in responses)
+    winner = min((document for _, document in responses), key=lambda document: document["rev"])
+    assert winner["items"][PROJECT_CUTOVER]["v"] in values
+    assert all(document["items"][PROJECT_CUTOVER] == winner["items"][PROJECT_CUTOVER]
+               for _, document in responses)
+    old_copy = {key: entry(None, 99) for key in [PROJECT_CUTOVER, *keys]}
+    status, copied = await call(http, hub, "PATCH", "/v1/me/state",
+                                {"items": old_copy}, token=second["token"])
+    assert status == 200 and copied["items"][PROJECT_CUTOVER] == winner["items"][PROJECT_CUTOVER]
+    assert all(copied["items"][key]["v"] == "1" for key in keys)

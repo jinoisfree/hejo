@@ -1,4 +1,4 @@
-"""Per-member screen state: one locked, atomic document; reads advance and other keys use LWW."""
+"""Per-member screen state: one locked, atomic document; monotonic reads, write-once projects, and LWW elsewhere."""
 from contextlib import contextmanager
 import fcntl
 import json
@@ -14,6 +14,8 @@ from .store import Rejected
 MAX_BYTES = 1024 * 1024
 MAX_VALUE_BYTES = 4096
 READ_PREFIXES = ("read:", "thread:")
+PROJECT_CUTOVER = "layout:project-cutover"
+PROJECT_ROOM_PREFIX = "layout:project-room:"
 CAPS = {"thread:": 3000, "bell:": 1000, "confirm:": 2000, "check:": 2000}
 
 
@@ -47,6 +49,12 @@ def validate(items):
 
 
 def wins(key, new, old):
+    # Layout copies from existing clients can contain tombstones. Project selection
+    # is write-once, and each created room's registration is an additive key.
+    if key == PROJECT_CUTOVER:
+        return new["v"] is not None and (old is None or old["v"] is None)
+    if key.startswith(PROJECT_ROOM_PREFIX):
+        return new["v"] == "1" and (old is None or old["v"] != "1")
     if old is None:
         return True
     if key.startswith(READ_PREFIXES):

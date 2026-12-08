@@ -50,7 +50,7 @@ import UniformTypeIdentifiers
     private var groupID: String? {
         let model = controller.model
         let id = model.selectionIdentity
-        return model.groups[id] == nil ? nil : id
+        return model.groups[id] != nil && model.projectRoomAllowed(id) ? id : nil
     }
     private var chatColumns: (sidebar: CGFloat, drawer: CGFloat, threads: CGFloat, contentX: CGFloat, contentWidth: CGFloat) {
         let width = bounds.width
@@ -75,6 +75,8 @@ import UniformTypeIdentifiers
     private(set) var searchSelection=0
     private var searchGeneration=UUID(), searchInput="", searchSeq = -1
     private var searchContext=""
+    private var searchMemberRevision: UInt64?
+    private var searchProjectSetup: ProjectSetup?
     private var noticeSecond=0
     private var shownNotices:[RoomNotice]=[]
     private var searchWork:DispatchWorkItem?
@@ -248,7 +250,7 @@ import UniformTypeIdentifiers
         if second != noticeSecond {
             noticeSecond=second
             if updateDrawer && controller.drawerVisible {todoDrawer.show(controller.drawerSnapshot,filter:controller.drawerFilter,selected:drawerSelectedID)}
-            if let room=controller.model.selected?.employee,controller.model.notices(room) != shownNotices {refresh()}
+            if let room=controller.model.selected?.employee,controller.model.navigationNotices(room) != shownNotices {refresh()}
         }
         if let until=highlightUntil, until<=islandModel.now { highlightUntil=nil;highlightedMessageID=nil;refresh() }
     }
@@ -265,6 +267,7 @@ import UniformTypeIdentifiers
         }
     }
     private func reveal(_ key:ConversationKey,inHome:Bool=false) {
+        guard controller.model.allowsChatNavigation(key) else { return }
         rememberPlace()
         let place=inHome ? HomeRoom.id:key.employee
         if identity != place { identity=place;windowed.reset() }
@@ -278,6 +281,7 @@ import UniformTypeIdentifiers
     }
     func toggleSidebar() { if sidebarWidth>0 { shownSidebarWidth=sidebarWidth; setSidebarWidth(0) } else { setSidebarWidth(shownSidebarWidth) } }
     var onConnections:((String)->Void)?
+    var onProjectSettings: (() -> Void)?
     func employeeMenu(row: Int) -> NSMenu {
         guard sidebarRows.indices.contains(row) else { return blankMenu() }
         let selected=sidebarRows[row]
@@ -305,7 +309,7 @@ import UniformTypeIdentifiers
         if model.homeChannel != nil {menu.addItem(RoomActionItem("기본 방으로 되돌리기"){[weak self] in self?.changeHomeChannel(nil)});menu.addItem(.separator())}
         let item=NSMenuItem(title:"고정 방 변경",action:nil,keyEquivalent:""),channels=NSMenu()
         channels.addItem(RoomActionItem("기본"){[weak self] in self?.changeHomeChannel(nil)});channels.addItem(.separator())
-        for room in model.groups.values.filter({$0.archived != true}).sorted(by:{$0.title<$1.title}) {let choice=RoomActionItem("#"+room.title){[weak self] in self?.changeHomeChannel(room.id)};choice.state=model.homeChannel?.id==room.id ? .on:.off;channels.addItem(choice)}
+        for room in model.groups.values.filter({$0.archived != true && model.projectRoomAllowed($0.id)}).sorted(by:{$0.title<$1.title}) {let choice=RoomActionItem("#"+room.title){[weak self] in self?.changeHomeChannel(room.id)};choice.state=model.homeChannel?.id==room.id ? .on:.off;channels.addItem(choice)}
         item.submenu=channels;menu.addItem(item)
         menu.addItem(pictureMenu(kind:"room",id:model.homeChannel?.id ?? HomeRoom.pictureID,name:model.homeChannel?.title ?? model.name(HomeRoom.id)))
         if model.homePicture != nil {menu.addItem(RoomActionItem("사진 지우기"){[weak self] in Task {if let room=model.homeChannel {_=await self?.controller.changePicture(kind:"room",id:room.id,url:nil)}else{await self?.clearHomePicture()}}})}
@@ -374,13 +378,23 @@ import UniformTypeIdentifiers
     }
     func addMenu()->NSMenu {
         let menu=NSMenu(),model=controller.model
-        menu.addItem(RoomActionItem("새 방 만들기…") { [weak self] in self?.createRoom() })
+        if case .ready = model.projectSetup {
+            menu.addItem(RoomActionItem("새 방 만들기…") { [weak self] in self?.createRoom() })
+            if model.memberState.pending.keys.contains(where: { $0.hasPrefix(ProjectCutover.roomPrefix) }) {
+                menu.addItem(RoomActionItem("프로젝트 등록 동기화") { Task { await model.memberState.sync() } })
+            }
+        } else {
+            menu.addItem(RoomActionItem("초기 프로젝트 설정…") { [weak self] in self?.onProjectSettings?() })
+            let hint = NSMenuItem(title: model.projectSetup.hint, action: nil, keyEquivalent: "")
+            hint.isEnabled = false
+            menu.addItem(hint)
+        }
         menu.addItem(RoomActionItem("새 섹션 만들기") { model.addSection() });menu.addItem(.separator())
         let heading=NSMenuItem(title:"목록에서 뺀 방",action:nil,keyEquivalent:"");heading.isEnabled=false;menu.addItem(heading)
-        let hidden=model.rooms.filter{model.hidden.contains($0.id)}
+        let hidden=model.rooms.filter{model.hidden.contains($0.id) && ($0.kind == .direct || model.projectRoomAllowed($0.id))}
         for room in hidden {menu.addItem(RoomActionItem((room.kind == .direct ? "@":"#")+room.title){model.restore(room.id)})}
         if hidden.isEmpty {let empty=NSMenuItem(title:"뺀 방이 없어요",action:nil,keyEquivalent:"");empty.isEnabled=false;menu.addItem(empty)}
-        let archived=model.groups.values.filter{$0.archived==true}.sorted{$0.title<$1.title}
+        let archived=model.groups.values.filter{$0.archived==true && model.projectRoomAllowed($0.id)}.sorted{$0.title<$1.title}
         if !archived.isEmpty {let item=NSMenuItem(title:"보관된 방 (\(archived.count))",action:nil,keyEquivalent:""),list=NSMenu();for room in archived {list.addItem(RoomActionItem("#"+room.title+" 보관 해제"){[weak self] in Task {guard let self else{return};self.controller.model.restore(room.id);await self.controller.roomCommand("room_archive",room:room,archived:false);self.chooseEmployee(room.id)}})};item.submenu=list;menu.addItem(item)}
         return menu
     }
@@ -441,7 +455,7 @@ import UniformTypeIdentifiers
     private func newest(_ employee:String)->ConversationKey? {
         let model=controller.model
         return model.withRenderValues {
-            let rows=employee==HomeRoom.id ? model.homeThreads:model.threads(employee:employee)
+            let rows=employee==HomeRoom.id ? model.homeThreads:model.projectThreads(employee)
             return rows.max {a,b in
                 let x=model.latestDate(a.key)
                 let y=model.latestDate(b.key)
@@ -460,7 +474,7 @@ import UniformTypeIdentifiers
     }
     func chooseEmployee(_ employee:String) {
         if employee==HomeRoom.id {chooseHome();return}
-        if employee == groupID { return }
+        if employee == groupID || controller.model.groups[employee] != nil && !controller.model.projectRoomAllowed(employee) { return }
         if controller.model.visible {controller.model.enterRoom(employee)}
         entry(employee,home:false);refresh()
     }
@@ -469,6 +483,7 @@ import UniformTypeIdentifiers
         entry(HomeRoom.id,home:true);refresh()
     }
     func chooseThread(_ key:ConversationKey) {
+        guard controller.model.allowsChatNavigation(key, allowDraft: true) else { return }
         controller.cancelFollowup()
         controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;replyMode=true; openThread=groupID == nil && openThread == key ? nil : key
         if openThread != key,searchHighlightThread==key {searchHighlight=nil;searchHighlightThread=nil}
@@ -490,6 +505,7 @@ import UniformTypeIdentifiers
         history.enter(thread)
     }
     func openFromBubble(_ key: ConversationKey) {
+        guard controller.model.allowsChatNavigation(key) else { return }
         reveal(key,inHome:controller.model.isHome && controller.model.selected==key)
         if preparingOpening {openingEntry=key.thread}
         else if controller.isUpdating { pendingRevealScroll = key.thread }
@@ -531,6 +547,7 @@ import UniformTypeIdentifiers
     func moveSearch(_ delta:Int) {searchSelection=min(max(0,searchSelection+delta),max(0,searchGroups.count-1));showSearchResults()}
     func chooseSearch() {if searchGroups.indices.contains(searchSelection),let line=searchGroups[searchSelection].matches.first {revealSearch(line)}}
     func revealSearch(_ message:ConversationMessage) {
+        guard controller.model.allowsChatNavigation(message.key) else { return }
         expandedMessages.insert(message.id)
         searchHighlight=search.stringValue.isEmpty ? employeeSearch.stringValue:search.stringValue
         _=closeSearchIfOpen();reveal(message.key);searchHighlightThread=message.key;highlightedMessageID=message.id;highlightUntil=islandModel.now.addingTimeInterval(1.6)
@@ -544,9 +561,15 @@ import UniformTypeIdentifiers
         guard searchOpen else{return}
         let query=search.stringValue
         let context=controller.client.store.settings.address+"|"+(controller.client.store.settings.stateAccount ?? "")+"|"+controller.model.hidden.sorted().joined(separator:",")+"|"+controller.model.employees.map{$0.id+":"+$0.name}.joined(separator:",")
-        guard query != searchInput || searchSeq != controller.model.applied || context != searchContext else{return}
-        searchContext=context;searchInput=query;searchSeq=controller.model.applied;searchGeneration=UUID();searchWork?.cancel()
-        let generation=searchGeneration,model=controller.model,posts=Array(model.messages.values),names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)}),hidden=model.hidden
+        let model = controller.model, revision = model.store.memberStateRevision, setup = model.projectSetup
+        guard query != searchInput || searchSeq != model.applied || context != searchContext
+                || revision != searchMemberRevision || setup != searchProjectSetup else { return }
+        if context != searchContext || revision != searchMemberRevision || setup != searchProjectSetup {
+            searchGroups = []; showSearchResults()
+        }
+        searchContext=context;searchInput=query;searchSeq=model.applied;searchGeneration=UUID();searchWork?.cancel()
+        searchMemberRevision = revision; searchProjectSetup = setup
+        let generation=searchGeneration, posts=model.messages.values.filter{model.allowsChatNavigation($0.key)},names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)}),hidden=model.hidden
         let work=DispatchWorkItem { [weak self] in
             DispatchQueue.global(qos:.utility).async {
                 let groups=WorkspaceSearch.groups(query,messages:posts,names:names,hidden:hidden)
@@ -558,12 +581,12 @@ import UniformTypeIdentifiers
     func jumpNotice(_ item:RoomNotice) {
         guard !item.messages.isEmpty else{return}
         let next=item.questions ? (noticeCursor[item.id] ?? -1)+1:0,index=next%item.messages.count;noticeCursor[item.id]=index
-        guard let message=controller.model.messages[item.messages[index]] else{return}
+        guard let message=controller.model.messages[item.messages[index]], controller.model.allowsChatNavigation(message.key) else{return}
         controller.cancelFollowup();reveal(message.key);highlightedMessageID=message.id;highlightUntil=islandModel.now.addingTimeInterval(1.6)
         refresh();history.scrollTo(message.key.thread,message:message.id)
     }
     private func refreshWorkspaceBars() {
-        let next=controller.model.notices(controller.model.selectionIdentity)
+        let next=controller.model.navigationNotices(controller.model.selectionIdentity)
         for stack:NSStackView in [noticeBar,failureBar] where stack === failureBar || !next.isEmpty || reduceMotion() || bannerFraction<=0 {for view in stack.arrangedSubviews {stack.removeArrangedSubview(view);view.removeFromSuperview()}}
         let model=controller.model,employee=model.selectionIdentity
         shownNotices=next
@@ -643,7 +666,10 @@ import UniformTypeIdentifiers
     var interruptible:ConversationKey? {
         guard let openThread,controller.model.typing[openThread] != nil else{return nil};return openThread
     }
-    var sendTarget:ConversationKey? {replyMode ? controller.model.selected:interruptible ?? controller.model.selected}
+    var sendTarget:ConversationKey? {
+        let key = replyMode ? controller.model.selected : interruptible ?? controller.model.selected
+        return key.flatMap { controller.model.allowsChatNavigation($0, allowDraft: true) ? $0 : nil }
+    }
     var composerPrompt:String {
         let model=controller.model
         if !replyMode,let writing=interruptible {
@@ -687,6 +713,13 @@ import UniformTypeIdentifiers
             if composerAddress != controller.client.store.settings.address || identity != model.selectionIdentity,let old=writingKey,!controller.savedDraft(old,address:composerAddress).isEmpty {lastPlaces[writingPlace]=old}
             controller.prepareDraftAddress()
             if composerAddress != controller.client.store.settings.address {composerAddress=controller.client.store.settings.address;automatic=true;controller.composeKey=nil;identity=""}
+            if let key = model.selected, !model.allowsChatNavigation(key, allowDraft: true) {
+                openThread = nil
+                if !model.isHome, model.projectRoomAllowed(key.employee) { entry(key.employee, home: false) }
+                else if model.isHome { model.selectHome(notify: false) }
+                else { entry(HomeRoom.id, home: true) }
+            }
+            if let openThread, !model.allowsChatNavigation(openThread, allowDraft: true) { self.openThread = nil }
             if model.selected==nil {identity="";automatic=false;replyMode=false;controller.composeKey=nil;openThread=nil}
             else {
             if identity != model.selectionIdentity || writingPlace != placeNamespace {
@@ -712,7 +745,9 @@ import UniformTypeIdentifiers
             if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
             if searching {
                 let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
-                let posts = model.messages.values.filter { groupID == nil || $0.key.employee == groupID }
+                let posts = model.messages.values.filter {
+                    (groupID == nil || $0.key.employee == groupID) && model.allowsChatNavigation($0.key)
+                }
                 let hits=WorkspaceSearch.sidebar(query,messages:posts,names:names,hidden:model.hidden)
                 sidebarRows.append(.init(kind:.hitHeading,id:"hits-heading",name:hits.isEmpty ? "찾는 글이 없어요":"글 \(hits.count)건"))
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
@@ -735,6 +770,7 @@ import UniformTypeIdentifiers
                 threads=model.isHome ? model.homeThreads:(model.room(for:current).map { model.threads(room:$0,query:"") } ?? []).sorted { (model.timeline($0.key).first?.seq ?? 0) < (model.timeline($1.key).first?.seq ?? 0) }
                 if identity != current { windowed.reset(); identity=current; openThread=nil }
                 threads=controller.includingPending(threads,scope:model.isHome ? model.homeScope:[current])
+                    .filter { model.allowsChatNavigation($0.key, allowDraft: true) }
                 let shown=Set(windowed.visibleIDs(threads.map(\.id),revealing:openThread?.thread))
                 var cards:[NativeThreadCard.Content]=[], previous:Date?
                 if shown.count<threads.count {cards.append(lineContent(id:"older",title:controller.client.replayComplete ? "이전 글 보기":"불러오는 중…",older:true))}
@@ -800,11 +836,12 @@ import UniformTypeIdentifiers
     }
     private func showRoomThreads(_ room: String, selected: ConversationKey) {
         let model = controller.model
-        threads = controller.includingPending(model.threads(employee: room), scope: [room])
+        threads = controller.includingPending(model.projectThreads(room), scope: [room])
+            .filter { model.allowsChatNavigation($0.key, allowDraft: true) }
         let bodyKey = openThread.flatMap { $0.employee == room ? $0 : nil } ?? selected
         let body = threads.first { $0.key == bodyKey }
         let query = roomThreadList.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        let rows = query.isEmpty ? threads : model.threads(employee: room, query: query)
+        let rows = query.isEmpty ? threads : model.projectThreads(room, query: query)
         roomThreadList.show(rows, selected: body?.key)
         if let body {
             for line in controller.timeline(body.key) where line.streaming && line.role != "owner" && history.followsAnswer {

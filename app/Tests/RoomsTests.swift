@@ -1,5 +1,20 @@
 import AppKit
 
+/// Existing layout and socket tests begin after the independently tested cutover.
+@MainActor func seedProjectLayout(_ model: ConversationModel, room: String, more: [String] = []) async throws {
+    let value = String(decoding: try JSONEncoder().encode(ProjectCutover(room: room, seq: 0)), as: UTF8.self)
+    var items = [ProjectCutover.key: StateEntry(v: value, at: 1, dev: "fixture")]
+    for id in more { items[ProjectCutover.roomKey(id)] = StateEntry(v: "1", at: 1, dev: "fixture") }
+    var document = StateDocument(rev: 1, items: items)
+    let state = model.memberState
+    try state.join(member: "fixture-member", hub: "fixture-hub", legacy: [:])
+    state.connect(fetch: { _ in document }, push: { changes in
+        document = StateDocument(rev: document.rev + 1, items: MemberState.merge(document.items, changes))
+        return document
+    })
+    try await waitFor { state.hasFetched }
+}
+
 /// AT70/71/80: room state shares durable seq/cache, group identity differs from the speaker.
 @MainActor func roomsTests(resourceDirectory:URL,outputDirectory:URL?=nil) async throws {
     let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:directory)}
@@ -8,6 +23,7 @@ import AppKit
     try await controller.client.receive(["v":1,"type":"welcome","device_id":"fake-device","gate_version":"test","head_seq":0,"employees":try JSONSerialization.jsonObject(with:JSONEncoder().encode(model.employees)),"rooms":[]])
     try await controller.client.receive(["v":1,"type":"sync_done","ref":"hello","through":0,"more":false,"head_seq":0])
     let room="11111111-1111-4111-8111-111111111111",thread="22222222-2222-4222-8222-222222222222"
+    try await seedProjectLayout(model, room: room)
     func apply(_ row:[String:Any])throws {let frame=row.merging(["v":1,"seq":store.settings.applied+1]){$1};try store.append(frame);controller.receive(frame)}
     let data:[String:Any]=["id":room,"title":"시험 방","description":"함께 확인","members":["alpha","beta"],"lead":"beta","picture":NSNull(),"archived":false]
     try apply(["type":"room","room":data]);let key=ConversationKey(employee:room,thread:thread)
@@ -71,6 +87,7 @@ import AppKit
 @MainActor func roomsNetwork(_ args:[String]) async throws {
     let store=try LocalStore(directory:URL(fileURLWithPath:args[2])),client=GateClient(store:store,credentials:MemoryCredentials()),controller=try testConversation(client:client),model=controller.model,view=ConversationView(controller:controller)
     try client.pair(address:args[3],code:args[4],device:"fake room app");try await waitFor{controller.canSend}
+    try await seedProjectLayout(model, room: "11111111-1111-4111-8111-111111111111")
     await controller.roomCommand("room_save",title:"함께",members:["alpha","beta"],lead:"beta");try await waitFor{model.groups.count==1}
     let room=model.groups.values.first!.id
     var expected=0

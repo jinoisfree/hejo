@@ -150,6 +150,9 @@ final class MemoryCredentials: GateCredentialStore {
                     try await connectionsTests(outputDirectory:URL(fileURLWithPath:args[2]))
                 } else if args.contains("--lock-child") {
                     let lock = try InstanceLock(directory: URL(fileURLWithPath: args[2])); withExtendedLifetime(lock) { }
+                } else if args.count == 6 && args[1] == "--project-cutover" {
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                    try await projectCutoverTests(args)
                 } else if args.count == 4 && args[1] == "--project-room-create" {
                     try await projectRoomCreationTests(args)
                 } else if args.count > 4 && args[1] == "--rooms-network" {

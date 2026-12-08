@@ -45,7 +45,9 @@ import AppKit
     controller.pickHome("beta");ui.folded();try check(controller.draft.picks.isEmpty && model.home.defaultRecipient=="alpha","AT88 folding resets next new post to default without changing member setting")
     ui.chooseHome();ui.chooseThread(older);controller.setText("가짜 입력");ui.refresh();try check(ui.composerPrompt=="직원이 연 스레드 · 이어서 말하기","AT88 home reply uses first line preview: "+ui.composerPrompt)
     ui.chooseEmployee("alpha");ui.refresh();try check(homeDescendants(ui,ComposerFaces.self).first!.buttons.isEmpty,"AT88 direct room has no mention face")
-    let group="room-test";seq+=1;controller.receive(["v":1,"type":"room","seq":seq,"room":["id":group,"title":"공동 방","members":["alpha","beta"],"lead":"alpha"]])
+    let group = "11111111-1111-4111-8111-111111111111"
+    try await seedProjectLayout(model, room: group)
+    seq+=1;controller.receive(["v":1,"type":"room","seq":seq,"room":["id":group,"title":"공동 방","members":["alpha","beta"],"lead":"alpha"]])
     ui.chooseEmployee(group);ui.refresh();ui.layoutSubtreeIfNeeded()
     let mentions=homeDescendants(ui,ComposerFaces.self).first!;mentions.layoutSubtreeIfNeeded()
     try check(mentions.buttons.count==2 && mentions.buttons[0].toolTip=="@직원 A" && mentions.buttons[0].accessibilityLabel()=="직원 A 멘션","AT88 group mention labels and tooltips")

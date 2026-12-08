@@ -24,6 +24,9 @@ import AppKit
     let openAccount = NSButton(title: "로그인·계정 창 열기", target: nil, action: nil)
     let logout = NSButton(title: "로그아웃", target: nil, action: nil)
     let syncLayout = NSButton(title: "화면 배치 동기화…", target: nil, action: nil)
+    let projectButton = NSButton(title: "초기 프로젝트 방 선택…", target: nil, action: nil)
+    let projectHint = NSTextField(labelWithString: "")
+    var onProjectSetup: (() -> Void)?
     let homePicker = NSPopUpButton(frame: .zero, pullsDown: false)
     let previewButton = NSButton(title: "동작 미리보기", target: nil, action: nil)
     let pointerButton = NSButton(title: "마우스 시선 미리보기", target: nil, action: nil)
@@ -111,8 +114,10 @@ import AppKit
         homePicker.frame = CGRect(x: 24, y: 0, width: 312, height: 30)
         homePicker.setAccessibilityLabel("고정 채널"); homePicker.target = self; homePicker.action = #selector(changeHome)
         let homeTitle=title("고정 채널", y:38);homeTitle.frame=CGRect(x:24,y:38,width:312,height:22)
+        projectHint.frame = CGRect(x: 24, y: 0, width: 540, height: 22)
+        projectHint.textColor = .secondaryLabelColor
         page("연결과 동기화", [[telegramSection], [button(NSButton(title: "에이전트 연결…", target: nil, action: nil), #selector(openConnections))],
-            [button(hooksButton, #selector(showHooks))], [homeTitle, homePicker], [button(syncLayout, #selector(synchronizeLayout))],
+            [button(hooksButton, #selector(showHooks))], [homeTitle, homePicker], [button(projectButton, #selector(chooseProjectSetup))], [projectHint], [button(syncLayout, #selector(synchronizeLayout))],
             [note("이 Mac의 섹션·순서·접힘·숨김·사진을 다른 Mac에도 적용합니다. 다른 Mac에만 있는 배치·사진은 지웁니다.")]])
         page("고급", [[button(previewButton, #selector(preview))], [button(pointerButton, #selector(previewPointer))], [button(tapCopyButton, #selector(copyTapRequest))]])
         tapCopyButton.isHidden = true
@@ -144,6 +149,34 @@ import AppKit
         let value = value ?? LoginLaunchPresentation.resolve(LoginLaunch.state, installed: LoginLaunch.isInstalled())
         loginCheck.state = value.checked ? .on : .off; loginCheck.isEnabled = value.canChange
         loginStatus.stringValue = value.message; loginSettings.isHidden = !value.showsSettings
+    }
+    func refreshProjects(_ controller: ConversationController) {
+        let setup = controller.model.projectSetup
+        projectButton.isEnabled = controller.canChooseProjectRoom && !controller.model.cutoverRooms.isEmpty
+        if case .ready(let cutover) = setup {
+            projectHint.stringValue = controller.model.groups[cutover.room].map { "초기 프로젝트 · " + $0.title } ?? setup.hint
+        } else if setup == .unset && !controller.canChooseProjectRoom {
+            projectHint.stringValue = "방 동기화가 끝나면 기존 방을 고를 수 있어요."
+        } else if setup == .unset && controller.model.cutoverRooms.isEmpty {
+            projectHint.stringValue = "현재 공항에 선택할 기존 방이 없어요."
+        } else { projectHint.stringValue = setup.hint }
+    }
+    @objc private func chooseProjectSetup() { onProjectSetup?() }
+    func chooseProjectRoom(_ controller: ConversationController) {
+        guard controller.canChooseProjectRoom else { return }
+        let generation = controller.model.memberState.generation
+        let (alert, picker) = RoomDialogs.projectCutover(controller.model.cutoverRooms)
+        guard RoomDialogs.present(alert) == .alertFirstButtonReturn,
+              let id = picker.selectedItem?.representedObject as? String else { return }
+        if !controller.chooseInitialProjectRoom(id, generation: generation) {
+            let retry = NSAlert()
+            retry.messageText = "프로젝트 설정을 저장하지 못했어요."
+            retry.informativeText = "연결과 저장 공간을 확인한 뒤 다시 시도해 주세요."
+            _ = RoomDialogs.present(retry)
+        }
+    }
+    func showProjectOptions() {
+        if let tab = tabs.tabViewItems.first(where: { $0.label == "연결과 동기화" }) { tabs.selectTabViewItem(tab) }
     }
     func refreshHome(rooms: [Room], selected: String?) {
         let choices = [("기본(홈 방 기본)", "")] + rooms.filter { $0.kind == .group && $0.archived != true }.map { ("#"+$0.title, $0.id) }

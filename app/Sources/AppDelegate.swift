@@ -53,6 +53,10 @@ import AppKit
             pet.pet.bubbleReplyAllowed=store.settings.bubbleReplyEnabled ?? true
             pet.pet.avatarForEmployee = { [weak self] id in self?.conversation.avatar(id) ?? ProfileAvatar(color:PictureCodec.color(name:id,hex:nil)) }
             conversationView = ConversationView(controller: conversation)
+            conversationView.onProjectSettings = { [weak self] in
+                self?.showOptions()
+                self?.petSettings?.showProjectOptions()
+            }
             conversationView.onConnections={ [weak self] profile in self?.showConnections(profile) }
             conversationView.homePetImage=pet.pet.atlas.image(row:0,frame:0)
             pet.pet.installConversation(conversationView)
@@ -74,7 +78,7 @@ import AppKit
             bubbleTimer=Timer(timeInterval:0.25,repeats:true){ [weak self] _ in Task { @MainActor in self?.refreshPetActivity(); self?.calendar.refresh() } }
             RunLoop.main.add(bubbleTimer!,forMode:.common)
             let previousChange = conversation.onChange
-            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.petSettings?.refreshHome(rooms:self.conversation.model.rooms,selected:self.conversation.model.home.settings.channel);self.petSettings?.telegramSection.refresh() } }
+            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.refreshProjectSettings();self.petSettings?.telegramSection.refresh() } }
             conversationView.onUnread = { [weak self] count in self?.pet.pet.unreadCount = count }
             conversationView.onSidebarWidth = { [weak self] delta in
                 guard let self, let current = self.pet.placementTarget else { return }
@@ -103,6 +107,8 @@ import AppKit
                 return event
             }
             client.onStatus = { [weak self] status in
+                if status == .revoked { self?.conversation.model.memberState.disconnect() }
+                self?.refreshProjectSettings()
                 self?.pet.pet.statusLabel.stringValue = status.text; self?.petSettings?.updateConnection(status.text); self?.connection.update(status); self?.conversationView.refresh()
                 self?.refreshPetActivity()
                 if status == .wrongCode || status == .revoked { self?.connection.present() }
@@ -204,7 +210,8 @@ import AppKit
     private func syncMemberSettings() async {
         for _ in 0..<20 where client.bearer == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
         guard let address = store.settings.hubAddress, let token = client.bearer,
-              let me = try? await HubClient(address: address).me(token: token) else { return }
+              let me = try? await HubClient(address: address).me(token: token),
+              client.bearer == token, store.settings.hubAddress == address else { return }
         currentAccount = me.account; petSettings?.accountName.stringValue = me.account; applyMemberSettings(me.settings)
     }
     private func saveMemberSettings() {
@@ -364,11 +371,14 @@ import AppKit
             settings.onPreview = { [weak self] in self?.pet.preview() }
             settings.onPointer = { [weak self] in self?.pet.previewPointer() }
             settings.onHome = { [weak self] id in self?.conversation.model.configureHome { $0.channel=id.isEmpty ? nil:id } }
+            settings.onProjectSetup = { [weak self, weak settings] in
+                if let self { settings?.chooseProjectRoom(self.conversation) }
+            }
             settings.onSyncLayout = { [weak self] in self?.synchronizeLayout() }
             petSettings = settings
         }
         petSettings?.telegramSection.refresh()
-        petSettings?.refreshHome(rooms:conversation.model.rooms,selected:conversation.model.home.settings.channel)
+        refreshProjectSettings()
         petSettings?.bubbleReplyCheck.state=store.settings.bubbleReplyEnabled != false ? .on:.off
         petSettings?.updateThreeTap(threeTap)
         refreshUpdates()
@@ -390,6 +400,13 @@ import AppKit
         petSettings?.updateAppUpdates(appUpdate)
     }
     @objc private func checkAppUpdate() { appUpdate?.checkNow() }
+    private func refreshProjectSettings() {
+        guard let petSettings else { return }
+        let model = conversation.model
+        let projects = model.groups.values.filter { model.projectRoomAllowed($0.id) }.sorted { $0.title < $1.title }
+        petSettings.refreshHome(rooms: projects, selected: model.homeChannel?.id)
+        petSettings.refreshProjects(conversation)
+    }
     private func synchronizeLayout() {
         let state = conversation.model.memberState
         Task {

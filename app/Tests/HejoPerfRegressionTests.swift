@@ -168,7 +168,8 @@ import AppKit
         try check(model.messages[other]?.text=="오류 뒤 정상 글","HP-03 normal input after error is not hidden by cached data")
     }
     controller.receive(["type":"roster","employees":roster])
-    let group="fixture-group",groupThread="88888888-8888-4888-8888-888888888888"
+    let group="77777777-7777-4777-8777-777777777777",groupThread="88888888-8888-4888-8888-888888888888"
+    try await seedProjectLayout(model, room: group)
     controller.receive(["v":1,"type":"room","seq":8,"room":["id":group,"title":"가짜 방","members":["alpha","beta"],"lead":"alpha"]])
     var groupPost=post(9,"99999999-9999-4999-8999-999999999999",.init(employee:"alpha",thread:groupThread),"단체 알림")
     groupPost["room"]=group;controller.receive(groupPost)

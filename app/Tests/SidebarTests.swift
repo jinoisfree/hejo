@@ -20,6 +20,7 @@ import QuartzCore
         try store.append(frame);controller.receive(frame);return id
     }
     let a=try room(1,"첫 방",2),b=try room(2,"둘째 방",6),c=try room(3,"빈 방",2)
+    try await seedProjectLayout(model, room: a, more: [b, c])
     model.pin("alpha",slot:1);model.pin("beta",slot:2);model.move(a,to:"2");model.move(b,to:"2");model.move(c,to:"3")
     model.editSection("1",name:"고정");model.editSection("2",name:"함께");model.editSection("3",name:"보관 전")
     let ui=ConversationView(controller:controller);ui.reduceMotion={true};ui.frame=CGRect(x:0,y:0,width:850,height:810);ui.setSidebarWidth(212);ui.chooseHome()
@@ -137,6 +138,8 @@ import QuartzCore
     defer {controller.client.stop()}
     controller.receive(["type":"roster","employees":[["id":"alpha","name":"직원 A","aliases":[]],["id":"beta","name":"직원 B","aliases":[]]]])
     let id="00000000-0000-4000-8000-000000000001"
+    let additional = (2...16).map { String(format: "00000000-0000-4000-8000-%012d", $0) }
+    try await seedProjectLayout(model, room: id, more: additional)
     controller.receive(["v":1,"type":"room","seq":1,"room":["id":id,"title":"시험 대화방","members":["alpha","beta"],"lead":"alpha","archived":false]])
     model.toggleSection("1");model.pin("alpha",slot:1)
     let ui=ConversationView(controller:controller);ui.frame=CGRect(x:0,y:0,width:800,height:700);ui.reduceMotion={true}
@@ -207,8 +210,8 @@ import QuartzCore
     ui.chooseEmployee(id);ui.setSidebarWidth(212);layout()
     model.toggleSection("1");layout();model.toggleSection("1");layout();await pause(0.05);try geometry(id)
     ui.employeeSearch.stringValue="시험";ui.refresh();layout();ui.employeeSearch.stringValue="";ui.refresh();layout();await pause(0.05);try geometry(id)
-    for n in 2...16 {
-        let roomID=String(format:"00000000-0000-4000-8000-%012d",n)
+    for (index, roomID) in additional.enumerated() {
+        let n = index + 2
         controller.receive(["v":1,"type":"room","seq":n,"room":["id":roomID,"title":"스크롤 시험 \(n)","members":["alpha","beta"],"lead":"alpha","archived":false]])
     }
     ui.refresh();layout();ui.employeeTable.scrollRowToVisible(ui.employeeTable.numberOfRows-1);layout();await pause(0.05)

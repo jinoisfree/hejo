@@ -55,6 +55,7 @@ struct ReconnectDelay {
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
     var onDisconnected: (() -> Void)?
+    var onReplicaChanged: (() -> Void)?
     var onStatus: ((ConnectionStatus) -> Void)?
     var onFrame: (([String: Any]) -> Void)?
     var onRetry: ((Int) -> Void)?
@@ -75,22 +76,27 @@ struct ReconnectDelay {
     func pair(address: String, code: String, device: String) throws {
         _ = try Self.endpoint(address)
         guard code.range(of: "^[A-Za-z0-9_-]{12}$", options: .regularExpression) != nil else { throw GateFailure.badCode }
-        stop(); try store.select(address: address, device: String(device.prefix(100)))
+        stop(); try selectReplica(address: address, device: device)
         pairCode = code; token = nil; launch()
     }
     /// Owner sign-in: `["login": [...]]`, `["google": [...]]` or `["local": [...]]` (airport Mac only).
     func signIn(address: String, device: String, fields: [String: Any]) throws {
         _ = try Self.endpoint(address)
-        stop(); try store.select(address: address, device: String(device.prefix(100)))
+        stop(); try selectReplica(address: address, device: device)
         signInFields = fields; rejection = nil; token = nil; launch()
     }
     /// A token issued by the hub for this member: keep it in the Keychain and open the member's gate with it.
-    func adopt(address: String, device: String, token issued: String) async throws {
+    func adopt(address: String, device: String, token issued: String, memberScope: String? = nil) async throws {
         _ = try Self.endpoint(address)
-        stop(); try store.select(address: address, device: String(device.prefix(100)))
+        stop(); try selectReplica(address: address, device: device, memberScope: memberScope)
         let keychain = credentials, account = store.settings.credentialAccount
         guard await Task.detached(operation: { keychain.save(issued, account: account) }).value else { status = .storageError; throw GateFailure.storage }
         rejection = nil; token = issued; launch()
+    }
+    private func selectReplica(address: String, device: String, memberScope: String? = nil) throws {
+        let previous = store.settings.credentialAccount
+        defer { if store.settings.credentialAccount != previous { onReplicaChanged?() } }
+        try store.select(address: address, device: String(device.prefix(100)), memberScope: memberScope)
     }
     /// Sign out on this Mac: forget the token (Keychain) and disconnect. The hub still lists the device until revoked.
     func signOut() async {

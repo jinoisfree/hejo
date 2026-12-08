@@ -85,7 +85,51 @@ struct ConversationThread: Identifiable, Equatable {
     private(set) var employees: [Employee] = [] { didSet { invalidateRenderValues() } }
     private(set) var groups:[String:Room]=[:] { didSet { invalidateRenderValues() } }
     var rooms: [Room] { employees.map(Room.init(employee:)) + groups.values.sorted{$0.title<$1.title} }
-    var homeChannel:Room? {home.settings.channel.flatMap{groups[$0]}.flatMap{$0.archived==true ? nil:$0}}
+    var homeChannel:Room? {
+        guard let id = home.settings.channel, projectRoomAllowed(id), groups[id]?.archived != true else { return nil }
+        return groups[id]
+    }
+    private var groupThreadStarts: [ConversationKey: Int] = [:]
+
+    var projectSetup: ProjectSetup {
+        if let cached = renderValues?.projectSetup { return cached }
+        let state: ProjectSetup
+        if !memberState.connected || memberState.account.isEmpty || memberState.fetchFailed {
+            state = .unavailable
+        } else if !memberState.hasFetched {
+            state = .loading
+        } else if let stored = memberState.document.items[ProjectCutover.key]?.v {
+            state = ProjectCutover.decode(stored).map(ProjectSetup.ready) ?? .invalid
+        } else {
+            state = memberState.pending[ProjectCutover.key]?.v == nil ? .unset : .saving
+        }
+        renderValues?.projectSetup = state
+        return state
+    }
+    func projectRoomAllowed(_ id: String) -> Bool {
+        guard case .ready(let cutover) = projectSetup else { return false }
+        return id == cutover.room || memberState.value(ProjectCutover.roomKey(id)) == "1"
+    }
+    func allowsChatNavigation(_ key: ConversationKey, allowDraft: Bool = false) -> Bool {
+        if key.employee == HomeRoom.id { return true }
+        guard let room = groups[key.employee] else {
+            return groupThreadStarts[key] == nil || employees.contains { $0.id == key.employee }
+        }
+        guard room.archived != true, projectRoomAllowed(room.id),
+              case .ready(let cutover) = projectSetup else { return false }
+        guard let start = groupThreadStarts[key] else { return allowDraft }
+        return start > cutover.seq
+    }
+    func projectThreads(_ room: String, query: String = "") -> [ConversationThread] {
+        threads(employee: room, query: query).filter { allowsChatNavigation($0.key) }
+    }
+    var cutoverRooms: [Room] {
+        groups.values.filter { $0.archived != true && UUID(uuidString: $0.id) != nil }
+            .sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+    }
+    func registerProjectRoom(_ id: String) throws {
+        try memberState.set([ProjectCutover.roomKey(id): "1"])
+    }
     var homePicture:String? {if let channel=homeChannel{return channel.picture};return home.settings.picture}
     var homeScope:[String] {homeChannel.map{[$0.id]} ?? home.members.map(\.id)}
     func people(_ room:String)->[Employee] {let ids=groups[room]?.members;return employees.filter{ids?.contains($0.id) ?? true}}
@@ -128,7 +172,7 @@ struct ConversationThread: Identifiable, Equatable {
             #if HEJO_PERF_TESTING
             onDerive?("home_sort", "home")
             #endif
-            let rows=homeScope.flatMap{threads(employee:$0)}
+            let rows=homeScope.flatMap{threads(employee:$0)}.filter{allowsChatNavigation($0.key)}
             var dates=[ConversationKey:Date]()
             for row in rows {dates[row.key]=latestDate(row.key)}
             let result=rows.sorted { a,b in
@@ -153,6 +197,7 @@ struct ConversationThread: Identifiable, Equatable {
         var notices: [NoticeKey:[RoomNotice]]=[:]
         var homeThreads: [ConversationThread]?
         var sidebar: SidebarLayout?
+        var projectSetup: ProjectSetup?
         var assessments: [ConversationKey:ThreadAssessment.Result] = [:]
         lazy var fractional: ISO8601DateFormatter = {
             let value=ISO8601DateFormatter();value.formatOptions=[.withInternetDateTime,.withFractionalSeconds];return value
@@ -284,13 +329,13 @@ struct ConversationThread: Identifiable, Equatable {
                 if key.hasPrefix("pin:"),let value=entry.v,let slot=Int(value),(1...5).contains(slot) { layout.pins[String(key.dropFirst(4))]=slot }
             }
             for (index,id) in pinned.enumerated() where layout.pins[id]==nil { layout.pins[id]=index+1 }
-            layout.items=rooms.enumerated().filter { !hidden.contains($0.element.id) && $0.element.archived != true && $0.element.id != homeChannel?.id }.map { index,room in
-                let posts=messages.values.filter { room.id==$0.key.employee }
+            layout.items=rooms.enumerated().filter { !hidden.contains($0.element.id) && $0.element.archived != true && ($0.element.kind == .direct || projectRoomAllowed($0.element.id)) }.map { index,room in
+                let posts=messages.values.filter { room.id==$0.key.employee && allowsChatNavigation($0.key) }
                 let latest=posts.map { parsedDate($0.timestamp)?.timeIntervalSince1970 ?? Double($0.latestSeq) }.max() ?? 0
-                return SidebarLayout.Item(id:room.id,name:room.title,kind:room.kind == .direct ? .direct:.group,members:room.members,rank:index,latest:latest,unread:unread(room:room),questions:notices(room.id).filter(\.questions).reduce(0){$0+$1.messages.count},alerts:notices(room.id).filter{!$0.questions}.reduce(0){$0+$1.messages.count},muted:muted.contains(room.id),picture:room.picture)
+                return SidebarLayout.Item(id:room.id,name:room.title,kind:room.kind == .direct ? .direct:.group,members:room.members,rank:index,latest:latest,unread:Set(posts.map(\.key)).reduce(0) { $0 + unread($1) },questions:navigationNotices(room.id).filter(\.questions).reduce(0){$0+$1.messages.count},alerts:navigationNotices(room.id).filter{!$0.questions}.reduce(0){$0+$1.messages.count},muted:muted.contains(room.id),picture:room.picture)
             }
-            let memberIDs=homeChannel?.members ?? home.members.map(\.id),scope=homeScope,posts=messages.values.filter{scope.contains($0.key.employee)}
-            layout.items.insert(.init(id:HomeRoom.id,name:store.settings.petName,kind:.home,members:memberIDs,latest:Double(posts.map(\.latestSeq).max() ?? 0),unread:scope.reduce(0){$0+unread(employee:$1)},questions:notices(HomeRoom.id).filter(\.questions).reduce(0){$0+$1.messages.count},alerts:notices(HomeRoom.id).filter{!$0.questions}.reduce(0){$0+$1.messages.count},muted:home.settings.muted==true,picture:homePicture),at:0)
+            let memberIDs=homeChannel?.members ?? home.members.map(\.id),scope=homeScope,posts=messages.values.filter{scope.contains($0.key.employee) && allowsChatNavigation($0.key)}
+            layout.items.insert(.init(id:HomeRoom.id,name:store.settings.petName,kind:.home,members:memberIDs,latest:Double(posts.map(\.latestSeq).max() ?? 0),unread:Set(posts.map(\.key)).reduce(0) { $0 + unread($1) },questions:navigationNotices(HomeRoom.id).filter(\.questions).reduce(0){$0+$1.messages.count},alerts:navigationNotices(HomeRoom.id).filter{!$0.questions}.reduce(0){$0+$1.messages.count},muted:home.settings.muted==true,picture:homePicture),at:0)
             renderValues?.sidebar=layout
             return layout
         }
@@ -374,6 +419,10 @@ struct ConversationThread: Identifiable, Equatable {
             if !self.replaying {self.seedUnseenRooms()}
             if self.isHome {
                 if let key=self.selected,key.employee != HomeRoom.id,!self.homeScope.contains(key.employee) {self.selectHome(notify:false)}
+            } else if let key = self.selected, !self.allowsChatNavigation(key, allowDraft: true) {
+                if self.projectRoomAllowed(key.employee) {
+                    self.select(ConversationKey(employee: key.employee, thread: UUID().uuidString.lowercased()), notify:false, markRead:false)
+                } else { self.selectHome(notify:false) }
             } else if let current = self.selected?.employee, self.hidden.contains(current) {
                 if let next = self.displayRooms.first { self.select(employee: next.id, notify: false,markRead:false) }
                 else { self.selected = nil }
@@ -404,7 +453,7 @@ struct ConversationThread: Identifiable, Equatable {
         }
         changeState(values);readAllNotices(employee)
     }
-    func resetReplica() { groups=[:];messages = [:]; typingPeople=[:];typing = [:]; typingSince = [:]; applied = 0; selected = nil; isHome=false; onChange?() }
+    func resetReplica() { employees=[];groups=[:];groupThreadStarts=[:];messages = [:]; typingPeople=[:];typing = [:]; typingSince = [:]; applied = 0; selected = nil; isHome=false; onChange?() }
     private func decode<T: Decodable>(_ value: Any, as type: T.Type) throws -> T {
         try JSONDecoder().decode(type, from: JSONSerialization.data(withJSONObject: value))
     }
@@ -431,6 +480,9 @@ struct ConversationThread: Identifiable, Equatable {
                 let message = ConversationMessage(id: id, key: ConversationKey(employee: frame["room"] as? String ?? employee, thread: thread), role: role, text: text,
                     files: try decode(frame["files"] ?? [], as: [MessageFile].self), buttons: try decode(frame["buttons"] ?? [], as: [MessageButton].self),
                     replyState: frame["reply_state"] as? String, seq: seq, latestSeq: seq, timestamp: ts, clientMessageID: frame["client_msg_id"] as? String)
+                if frame["room"] is String, groupThreadStarts[message.key] == nil {
+                    groupThreadStarts[message.key] = seq
+                }
                 messages[id] = message
                 messages[id]?.employee=employee
                 messages[id]?.answerTo=frame["answer_to"] as? String
@@ -448,6 +500,7 @@ struct ConversationThread: Identifiable, Equatable {
             case "delete":
                 if frame["scope"] as? String == "thread",let room=frame["room"] as? String,let thread=frame["thread"] as? String {
                     let key=ConversationKey(employee:room,thread:thread)
+                    groupThreadStarts[key] = nil
                     messages=messages.filter { $0.value.key != key };typing[key]=nil;typingSince[key]=nil;typingPeople[key]=nil
                     if selected==key { selected=nil }
                 } else if let id = frame["msg_id"] as? String { messages[id] = nil }
@@ -473,7 +526,7 @@ struct ConversationThread: Identifiable, Equatable {
         }
         if !loadingRecords && !replaying && ["roster","room"].contains(type) {seedUnseenRooms()}
         if selected == nil, !employees.isEmpty {
-            if let last=store.settings.lastRoom, last != HomeRoom.id, rooms.contains(where:{$0.id==last && !hidden.contains(last) && $0.archived != true}) {select(employee:last,notify:false,markRead:false)}
+            if let last=store.settings.lastRoom, last != HomeRoom.id, rooms.contains(where:{$0.id==last && !hidden.contains(last) && $0.archived != true && ($0.kind == .direct || projectRoomAllowed(last))}) {select(employee:last,notify:false,markRead:false)}
             else {selectHome(notify:false)}
         }
         if type=="sync_done",frame["more"] as? Bool==false {seedUnseenRooms();replaying=false}
@@ -488,6 +541,7 @@ struct ConversationThread: Identifiable, Equatable {
     }
     func clearArchivedPins(){for room in groups.values where room.archived==true && pinned.contains(room.id) {pin(room.id,slot:nil)}}
     private func removeRoom(_ id:String){
+        groupThreadStarts = groupThreadStarts.filter { $0.key.employee != id }
         groups[id]=nil;typingPeople=typingPeople.filter{$0.key.employee != id};messages=messages.filter{$0.value.key.employee != id};typing=typing.filter{$0.key.employee != id};typingSince=typingSince.filter{$0.key.employee != id}
         if selected?.employee==id {selected=nil}
         if pinned.contains(id) {pin(id,slot:nil)}
@@ -630,7 +684,8 @@ struct ConversationThread: Identifiable, Equatable {
     func name(_ employee: String) -> String { if employee==HomeRoom.id {return store.settings.petName};return groups[employee]?.title ?? person(matching:employee)?.name ?? employee }
     func select(employee: String, notify: Bool = true,markRead:Bool=true) {
         guard rooms.contains(where: { $0.id == employee }) else { return }
-        select(threads(employee: employee).first?.key ?? ConversationKey(employee: employee, thread: UUID().uuidString.lowercased()), notify: notify,markRead:markRead)
+        let available = groups[employee] == nil ? threads(employee: employee) : projectThreads(employee)
+        select(available.first?.key ?? ConversationKey(employee: employee, thread: UUID().uuidString.lowercased()), notify: notify,markRead:markRead)
     }
     func select(_ key: ConversationKey, notify: Bool = true,inHome:Bool=false,markRead:Bool=true) {
         let changed=selected != key || isHome != inHome
