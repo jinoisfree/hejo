@@ -42,7 +42,14 @@ final class MemoryCredentials: GateCredentialStore {
                     NSApp.terminate(nil); return
                 }
                 #endif
-                if args.contains("--hejo-typing-boundaries") || args.contains("--hejo-typing-manual") {
+                if args.count == 3 && args[1] == "--room-thread-list" {
+                    NSApp.appearance = NSAppearance(named: .aqua)
+                    try await roomThreadListTests(outputDirectory: URL(fileURLWithPath: args[2]))
+                } else if args.count == 3 && args[1] == "--room-thread-regressions" {
+                    try await sidebarTests()
+                    try await composerTargetTests()
+                    try await roomsTests(resourceDirectory: URL(fileURLWithPath: args[2]))
+                } else if args.contains("--hejo-typing-boundaries") || args.contains("--hejo-typing-manual") {
                     try await hejoTypingBoundaryTests(manual:args.contains("--hejo-typing-manual"))
                 } else if args.count == 5 && args[1] == "--hejo-typing" {
                     try await hejoPerf(input: URL(fileURLWithPath: args[2]), output: URL(fileURLWithPath: args[3]), measure: true, typingMode: args[4])
@@ -326,6 +333,7 @@ final class MemoryCredentials: GateCredentialStore {
         try await progressLayoutTests()
         try await threeTapTests(resourceDirectory: URL(fileURLWithPath: CommandLine.arguments.last!))
         try await roomsTests(resourceDirectory:URL(fileURLWithPath:CommandLine.arguments.last!))
+        try await roomThreadListTests()
         try await bubbleReplyTests(resourceDirectory:URL(fileURLWithPath:CommandLine.arguments.last!))
         try await petNotificationTests(resourceDirectory:URL(fileURLWithPath:CommandLine.arguments.last!))
         try picturesSidebarTests()

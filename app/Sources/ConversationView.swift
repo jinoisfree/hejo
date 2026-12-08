@@ -46,6 +46,17 @@ import UniformTypeIdentifiers
     private let employeeScroll=EmployeeMenuScroll()
     let employeeSearch=NSSearchField(), search=NSSearchField()
     let searchResults=WorkspaceResults(frame:.zero)
+    let roomThreadList = RoomThreadList(frame: .zero)
+    private var groupID: String? {
+        let model = controller.model
+        let id = model.selectionIdentity
+        return model.groups[id] == nil ? nil : id
+    }
+    private var roomThreadListWidth: CGFloat {
+        guard groupID != nil else { return 0 }
+        let left = min(sidebarWidth, max(0, bounds.width - 100))
+        return min(216, floor(max(0, bounds.width - left - drawerShownWidth) * 0.36))
+    }
     let noticeBar=WorkspaceDocumentStack(), failureBar=NSStackView()
     private(set) var searchGroups:[WorkspaceSearch.Group]=[]
     private(set) var searchSelection=0
@@ -131,7 +142,7 @@ import UniformTypeIdentifiers
         employeeScroll.onBlankDoubleClick={ [weak self] in self?.cycleSidebarWidth() }
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
-        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,noticeIcon] { addSubview(view) }
+        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,noticeIcon,roomThreadList] { addSubview(view) }
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
         composerFaces.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
         composerFaceScroll.documentView=composerFaces;composerFaceScroll.drawsBackground=false
@@ -150,6 +161,11 @@ import UniformTypeIdentifiers
         findRow.onClose={ [weak self] in _=self?.closeSearchIfOpen() }
         noticeScroll.documentView=noticeBar;noticeScroll.drawsBackground=false;noticeScroll.hasHorizontalScroller=true;noticeScroll.autohidesScrollers=true;noticeScroll.scrollerStyle = .overlay;noticeScroll.wantsLayer=true;noticeScroll.layer?.masksToBounds=true
         searchResults.onChoose={ [weak self] _,line in self?.revealSearch(line) }
+        roomThreadList.onSearch = { [weak self] in self?.refresh() }
+        roomThreadList.onChoose = { [weak self] key in
+            guard let self, key.employee == self.groupID else { return }
+            self.chooseThread(key)
+        }
         sidebarSearch.onClear={ [weak self] in self?.employeeSearch.stringValue="";self?.refresh() }
         sidebarBlank.toggle={ [weak self] in self?.cycleSidebarWidth() }
         for stack in [noticeBar,failureBar] {stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=6}
@@ -350,7 +366,7 @@ import UniformTypeIdentifiers
         menu.addItem(RoomActionItem(employee.map{model.muted.contains($0) ? "이 대화의 알림 켜기":"이 대화의 알림 끄기"} ?? "이 대화의 알림 끄기") {if let employee {model.toggleMute(employee)}})
         menu.addItem(RoomActionItem("방 목록 보이기 / 숨기기") { [weak self] in self?.toggleSidebar() })
         menu.addItem(RoomActionItem("방 목록 너비 전환") { [weak self] in self?.cycleSidebarWidth() })
-        menu.addItem(RoomActionItem("전체 검색 (⌘F)") { [weak self] in self?.openSearch() })
+        menu.addItem(RoomActionItem(groupID == nil ? "전체 검색 (⌘F)" : "이 방에서 검색 (⌘F)") { [weak self] in self?.openSearch() })
         menu.addItem(RoomActionItem("모두 읽음") {if let employee {model.markAllRead(employee)}})
         menu.addItem(.separator());menu.addItem(RoomActionItem("펫으로 접기") { [weak self] in self?.onCollapse?() });return menu
     }
@@ -375,7 +391,7 @@ import UniformTypeIdentifiers
         rememberPlace();controller.cancelFollowup();openThread=nil;searchHighlight=nil;searchHighlightThread=nil;enteredPlace=""
         let namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
         writingPlace=namespace;identity=employee;windowed.reset()
-        if let saved=lastPlaces[namespace],!controller.draft(for:saved).isEmpty {
+        if let saved=restorablePlace(namespace, employee:employee, home:home) {
             automatic=autoKeys[namespace]==saved
             if automatic {controller.composeKey=saved;selectAutomatic(employee,home:home)}
             else if controller.model.timeline(saved).isEmpty,newKeys[namespace] != saved {
@@ -385,6 +401,12 @@ import UniformTypeIdentifiers
             return
         }
         automatic=true;controller.composeKey=autoKey(namespace,employee:employee);selectAutomatic(employee,home:home)
+    }
+    private func restorablePlace(_ place: String, employee: String, home: Bool) -> ConversationKey? {
+        guard let saved = lastPlaces[place], !controller.draft(for: saved).isEmpty else { return nil }
+        if !home, controller.model.groups[employee] != nil,
+           saved != autoKeys[place], saved != newKeys[place] { return nil }
+        return saved
     }
     private func autoKey(_ place:String,employee:String)->ConversationKey {
         if let key=autoKeys[place] {return key}
@@ -403,7 +425,7 @@ import UniformTypeIdentifiers
     }
     private func selectAutomatic(_ employee:String,home:Bool) {
         let model=controller.model,namespace=controller.client.store.settings.address+"\u{1}"+employee+(home ? controller.model.homeChannel.map{"/"+$0.id} ?? "":"")
-        let latest=home ? nil:newest(employee)
+        let latest=home || model.groups[employee] != nil ? nil:newest(employee)
         let target=latest.flatMap{model.timeline($0).first?.role=="employee" ? $0:nil}
         replyMode=target != nil
         let key=target ?? autoKey(namespace,employee:employee)
@@ -412,6 +434,7 @@ import UniformTypeIdentifiers
     }
     func chooseEmployee(_ employee:String) {
         if employee==HomeRoom.id {chooseHome();return}
+        if employee == groupID { return }
         if controller.model.visible {controller.model.enterRoom(employee)}
         entry(employee,home:false);refresh()
     }
@@ -421,7 +444,7 @@ import UniformTypeIdentifiers
     }
     func chooseThread(_ key:ConversationKey) {
         controller.cancelFollowup()
-        controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;replyMode=true; openThread=openThread == key ? nil : key
+        controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key);automatic=false;replyMode=true; openThread=groupID == nil && openThread == key ? nil : key
         if openThread != key,searchHighlightThread==key {searchHighlight=nil;searchHighlightThread=nil}
         controller.model.select(key,inHome:controller.model.isHome);controller.model.markAlertSeen(key)
         if openThread==key {history.scrollTo(key.thread,bottom:true)}
@@ -448,16 +471,29 @@ import UniformTypeIdentifiers
         if !controller.isUpdating && !preparingOpening { history.scrollTo(key.thread) }
     }
     @discardableResult func closeSearchIfOpen() -> Bool {
+        if groupID != nil { return roomThreadList.clearSearch() }
         guard searchOpen else { return false }
-        searchOpen=false; searchGeneration=UUID();searchWork?.cancel();search.stringValue="";searchGroups=[];refresh(); return true
+        resetWorkspaceSearch()
+        refresh()
+        return true
+    }
+    private func resetWorkspaceSearch() {
+        searchOpen=false;searchGeneration=UUID();searchWork?.cancel();search.stringValue="";searchGroups=[]
     }
     var isSearchOpen: Bool { searchOpen }
     func toggleSearch() {if searchOpen {_=closeSearchIfOpen()} else {openSearch()} }
-    func openSearch() {searchHighlight=nil;searchHighlightThread=nil;searchOpen=true;refresh();window?.makeFirstResponder(search)}
+    func openSearch() {
+        if groupID != nil {
+            window?.makeFirstResponder(roomThreadList.search)
+            return
+        }
+        searchHighlight=nil;searchHighlightThread=nil;searchOpen=true;refresh();window?.makeFirstResponder(search)
+    }
     func handleWorkspaceKey(_ event:NSEvent)->Bool {
         if event.modifierFlags.contains(.command),["f","ㄹ"].contains(event.charactersIgnoringModifiers?.lowercased() ?? "") {openSearch();return true}
-        guard searchOpen else{return false}
         if let input=window?.firstResponder as? NSTextView,input.hasMarkedText() {return false}
+        if groupID != nil { return event.keyCode == 53 && roomThreadList.clearSearch() }
+        guard searchOpen else{return false}
         switch event.keyCode {
         case 53:return closeSearchIfOpen()
         case 125:moveSearch(1)
@@ -619,7 +655,7 @@ import UniformTypeIdentifiers
             else {
             if identity != model.selectionIdentity || writingPlace != placeNamespace {
                 identity=model.selectionIdentity;windowed.reset();openThread=nil;automatic=true
-                if let saved=lastPlaces[placeNamespace],!controller.draft(for:saved).isEmpty,autoKeys[placeNamespace] != saved {
+                if let saved=restorablePlace(placeNamespace, employee:identity, home:model.isHome),autoKeys[placeNamespace] != saved {
                     automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
                 } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
             } else if automatic {selectAutomatic(identity,home:model.isHome)}
@@ -630,6 +666,8 @@ import UniformTypeIdentifiers
             }
             ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
             let selected=model.selected
+            if groupID != nil, searchOpen { resetWorkspaceSearch() }
+            roomThreadList.setScope(groupID.map { _ in placeNamespace })
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar
             let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=ConversationSidebar.isList(sidebarWidth),searching=list && !query.isEmpty
@@ -637,7 +675,8 @@ import UniformTypeIdentifiers
             if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
             if searching {
                 let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
-                let hits=WorkspaceSearch.sidebar(query,messages:Array(model.messages.values),names:names,hidden:model.hidden)
+                let posts = model.messages.values.filter { groupID == nil || $0.key.employee == groupID }
+                let hits=WorkspaceSearch.sidebar(query,messages:posts,names:names,hidden:model.hidden)
                 sidebarRows.append(.init(kind:.hitHeading,id:"hits-heading",name:hits.isEmpty ? "찾는 글이 없어요":"글 \(hits.count)건"))
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
@@ -651,7 +690,10 @@ import UniformTypeIdentifiers
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
             updateSidebarRows()
             ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
-            if let selected {
+            if let room = groupID, let selected {
+                showRoomThreads(room, selected: selected)
+                ThreeTapDiagnostics.endSpan("refresh_cards", phase); phase = ThreeTapDiagnostics.startSpan()
+            } else if let selected {
                 let current=model.selectionIdentity
                 threads=model.isHome ? model.homeThreads:(model.room(for:current).map { model.threads(room:$0,query:"") } ?? []).sorted { (model.timeline($0.key).first?.seq ?? 0) < (model.timeline($1.key).first?.seq ?? 0) }
                 if identity != current { windowed.reset(); identity=current; openThread=nil }
@@ -719,6 +761,26 @@ import UniformTypeIdentifiers
             ThreeTapDiagnostics.endSpan("refresh_finish", phase)
         }
     }
+    private func showRoomThreads(_ room: String, selected: ConversationKey) {
+        let model = controller.model
+        threads = controller.includingPending(model.threads(employee: room), scope: [room])
+        let bodyKey = openThread.flatMap { $0.employee == room ? $0 : nil } ?? selected
+        let body = threads.first { $0.key == bodyKey }
+        let query = roomThreadList.search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = query.isEmpty ? threads : model.threads(employee: room, query: query)
+        roomThreadList.show(rows, selected: body?.key)
+        if let body {
+            for line in controller.timeline(body.key) where line.streaming && line.role != "owner" && history.followsAnswer {
+                expandedMessages.insert(line.id)
+            }
+            history.show([threadContent(body)], identity: body.key.readKey, entry: body.id)
+            enteredPlace = body.key.readKey
+        } else {
+            let prompt = controller.client.replayComplete ? "목록에서 채팅을 선택하세요." : "불러오는 중…"
+            history.show([lineContent(id: "room-thread-empty", title: prompt, top: 20)], identity: room)
+            enteredPlace = room
+        }
+    }
     override func layout() {
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_layout", span) }
@@ -749,7 +811,10 @@ import UniformTypeIdentifiers
         CATransaction.begin();CATransaction.setDisableActions(true);noticeBar.layer?.setAffineTransform(CGAffineTransform(translationX:0,y:-38*(1-bannerFraction)));CATransaction.commit()
         if !noticeScroll.isHidden {y+=38*bannerFraction}
         let bottom=max(y,h-composerHeight-noticeHeight-failureHeight)
-        history.frame=CGRect(x:x,y:y,width:right,height:max(1,bottom-y)); notice.frame=CGRect(x:x+28,y:bottom+7,width:right-38,height:max(0,noticeHeight-10));noticeIcon.isHidden=noticeHeight==0;noticeIcon.frame=CGRect(x:x+10,y:bottom+9,width:13,height:13)
+        let threadWidth = roomThreadListWidth
+        roomThreadList.isHidden = groupID == nil
+        roomThreadList.frame = CGRect(x: x, y: y, width: threadWidth, height: max(0, bottom - y))
+        history.frame=CGRect(x:x+threadWidth,y:y,width:max(1,right-threadWidth),height:max(1,bottom-y)); notice.frame=CGRect(x:x+28,y:bottom+7,width:right-38,height:max(0,noticeHeight-10));noticeIcon.isHidden=noticeHeight==0;noticeIcon.frame=CGRect(x:x+10,y:bottom+9,width:13,height:13)
         failureBar.frame=CGRect(x:x+10,y:bottom+noticeHeight+10+38,width:right-20,height:failureHeight)
         let top=bottom+noticeHeight+10
         let faceHeight:CGFloat=32,rowHeight:CGFloat=32
@@ -785,6 +850,13 @@ import UniformTypeIdentifiers
         SidebarTone.column(dark:dark).setFill();CGRect(x:0,y:44,width:left,height:max(0,bounds.height-44)).fill()
         CGRect(x:left,y:44,width:drawerShownWidth,height:max(0,bounds.height-44)).fill()
         if drawerShownWidth>0 {SidebarTone.primary(0.1).setFill();CGRect(x:x-1,y:0,width:1,height:bounds.height).fill()}
+        if roomThreadListWidth > 0 {
+            SidebarTone.column(dark: dark).setFill()
+            roomThreadList.frame.fill()
+            SidebarTone.primary(0.1).setFill()
+            CGRect(x: roomThreadList.frame.maxX - 1, y: roomThreadList.frame.minY,
+                   width: 1, height: roomThreadList.frame.height).fill()
+        }
         if !noticeScroll.isHidden {NSColor.labelColor.withAlphaComponent(0.04).setFill();CGRect(x:x,y:noticeScroll.frame.minY,width:max(0,bounds.width-x),height:noticeScroll.frame.height).fill();NSColor.labelColor.withAlphaComponent(0.1).setFill();CGRect(x:x,y:noticeScroll.frame.maxY-1,width:max(0,bounds.width-x),height:1).fill()}
         let divideY=modeBackground.frame.minY-10
         SidebarTone.primary(0.1).setFill();CGRect(x:x,y:divideY,width:max(0,bounds.width-x),height:1).fill()
@@ -939,6 +1011,8 @@ import UniformTypeIdentifiers
         streamReveal=source.streamReveal;openThread=source.openThread;expandedMessages=source.expandedMessages
         searchHighlight=source.searchHighlight;searchHighlightThread=source.searchHighlightThread
         searchOpen=source.searchOpen;searchGroups=source.searchGroups;search.stringValue=source.search.stringValue
+        roomThreadList.setScope(groupID.map { _ in placeNamespace })
+        roomThreadList.search.stringValue = source.roomThreadList.search.stringValue
         highlightedMessageID=source.highlightedMessageID;highlightUntil=source.highlightUntil;drawerSelectedID=source.drawerSelectedID
         windowed=source.windowed;identity=source.identity;enteredPlace=source.enteredPlace
         automatic=source.automatic;replyMode=source.replyMode;autoKeys=source.autoKeys;newKeys=source.newKeys;lastPlaces=source.lastPlaces
@@ -1043,7 +1117,7 @@ import UniformTypeIdentifiers
                     answer.append(.accessory(id:thread.id+":typing:"+person,height:34,view:{[weak controller] in TypingBubbleView(name:model.name(person),avatar:controller?.avatar(person) ?? ProfileAvatar(),nameColor:controller?.palette(person,dark:dark).name.nsColor,activity:"답변을 준비하고 있습니다")}))
                 }
                 let activity=messages.last(where:{$0.role != "owner" && controller.model.thinking($0)})?.text.components(separatedBy:"\n").dropFirst().first ?? (messages.contains(where:{$0.streaming}) ? "답변을 작성하고 있습니다":"답변을 준비하고 있습니다")
-                answer.append(.accessory(id:thread.id+":work",height:WorkingControlRow.height(activity,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-36),seconds:max(0,Int(controller.clock().timeIntervalSince(since)))),view:{ [weak self] in
+                answer.append(.accessory(id:thread.id+":work",height:WorkingControlRow.height(activity,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth-36),seconds:max(0,Int(controller.clock().timeIntervalSince(since)))),view:{ [weak self] in
                     let control=WorkingControlRow(since:since,activity:activity,clock:{self?.islandModel.now ?? Date()},animationTime:{self?.motionTime() ?? 0},reduceMotion:{self?.reduceMotion() ?? true},stop:{ [weak self] in Task {await self?.controller.stop(thread.key)} });control.button.isEnabled=self?.controller.canSend==true;control.alphaValue=self?.controller.canSend==true ? 1:0.4;return control
                 }))
             }
@@ -1064,7 +1138,7 @@ import UniformTypeIdentifiers
         return .init(id:thread.id,top:top,replies:answer.isEmpty ? nil:answer,rail:nil,actions:actions,deleting:controller.deleting.contains(thread.key) ? "삭제 중…":nil,
             style:.init(inset:ThreadAppearance.inset,fill:0,stroke:highlighted ? .controlAccentColor:target ? .controlAccentColor:NSColor.labelColor.withAlphaComponent(dark ? 0.16:0.12),lineWidth:highlighted ? 2:target ? 1.5:1,background:ThreadAppearance.surface(dark:dark),status:tone,replyBackground:ThreadAppearance.replySurface(dark:dark)),
             bell:model.bell(thread.key),onBell:{ [weak self] in self?.controller.model.toggleBell(thread.key) },clickCard:pick,textClick:!expanded && foldable ? pick:nil,
-            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(bounds.width-sidebarWidth-drawerShownWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
+            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
     }
     static let unavailableReply="정해진 버튼이 아니라 누를 수 없어요. 이 스레드에 글로 답해 주세요."
     private func postPieces(_ message:ConversationMessage,conversational:Bool,edge:NSColor?,extras:Bool=true,continuation:Bool=false)->[NativeThreadCard.Piece] {
@@ -1168,7 +1242,7 @@ import UniformTypeIdentifiers
         }
         let pending=controller.model.assessment(message.key).buttons.contains(message.id)
         if let checklist=controller.checklistSelection(message),pending {
-            pieces.append(.accessory(id:message.id+":checklist",height:ReplyChecklistView.height(checklist.items,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-36-43),selected:Set(checklist.selected)),view:{ [weak self] in
+            pieces.append(.accessory(id:message.id+":checklist",height:ReplyChecklistView.height(checklist.items,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth-36-43),selected:Set(checklist.selected)),view:{ [weak self] in
                 let choices=ReplyChecklistView(checklist,changed:{ [weak self] selected in self?.controller.selectChecklist(message,selected:selected) }) { [weak self] text in Task {await self?.controller.sendText(text,key:message.key,recipient:message.speaker)} }
                 return MessageAccessory(choices,limit:10000)
             }))

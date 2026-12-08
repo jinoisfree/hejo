@@ -72,7 +72,7 @@ struct ReplyChecklist: Codable, Equatable {
     var canSkip: Bool
     enum CodingKeys:String,CodingKey { case items,selected;case canSkip="can_skip" }
 }
-struct ConversationThread: Identifiable {
+struct ConversationThread: Identifiable, Equatable {
     var key: ConversationKey
     var title: String
     var preview: String
