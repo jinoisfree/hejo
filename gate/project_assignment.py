@@ -146,6 +146,14 @@ def _reservation(message, employee, replayed):
             "employee": employee, "replayed": replayed}
 
 
+def _decision_message(turn, message_id, text):
+    return {
+        "type": "message", "msg_id": message_id, "employee": "default", "thread": turn.thread,
+        "role": "employee", "text": text, "files": [], "buttons": [], "reply_state": None,
+        "ts": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 async def assign(turn, args):
     if not isinstance(args, dict) or set(args) != {"employee", "instruction"}:
         return {"error": "invalid_project_assignment"}
@@ -164,13 +172,23 @@ async def assign(turn, args):
         async with primary._publish_lock:
             if not turn.original():
                 return {"error": UNAVAILABLE}
-            prior = next((row for row in turn.journal.records if row.get("_meta", {}).get("project_assignment_for")
-                          == turn.request_id), None)
-            if prior is not None:
-                if prior["_meta"]["project_assignee"] != employee:
+            for prior in turn.journal.records:
+                meta = prior.get("_meta", {})
+                failed = meta.get("project_assignment_failed_for") == turn.request_id
+                if not failed and meta.get("project_assignment_for") != turn.request_id:
+                    continue
+                if meta["project_assignee"] != employee:
                     return {"error": "project_assignment_conflict"}
+                if failed:
+                    return {"error": "project_assignee_unavailable"}
                 return _reservation(prior, employee, replayed=True)
-            if employee not in _eligible(primary) or (target := assignment_target(primary, employee)) is None:
+            if employee not in _eligible(primary):
+                return {"error": "project_assignee_unavailable"}
+            target = assignment_target(primary, employee)
+            if target is None:
+                await primary._record_locked(
+                    _decision_message(turn, str(uuid.uuid4()), f"{employee} 직원이 연결되어 있지 않아 배정하지 못했어요."),
+                    {"project_assignment_failed_for": turn.request_id, "project_assignee": employee})
                 return {"error": "project_assignee_unavailable"}
             assignment_id = str(uuid.uuid4())
             source = target.build_source(chat_id=employee, chat_type="dm", user_id="owner",
@@ -180,13 +198,10 @@ async def assign(turn, args):
             event = MessageEvent(text=instruction, source=source, user_id="owner", message_id=assignment_id,
                                  allow_gateway_control=False,
                                  metadata={CHIEF_EVENT: turn.request_id, ASSIGNMENT_EVENT: assignment_id})
-            saved = await primary._record_locked({
-                "type": "message", "msg_id": assignment_id, "employee": "default", "thread": turn.thread,
-                "role": "employee", "text": f"{employee} 직원에게 배정을 기록했어요.",
-                "files": [], "buttons": [], "reply_state": None,
-                "ts": datetime.now(timezone.utc).isoformat(),
-            }, {"project_assignment_for": turn.request_id, "project_assignee": employee,
-                "project_assignment_instruction": instruction},
+            saved = await primary._record_locked(
+                _decision_message(turn, assignment_id, f"{employee} 직원에게 배정을 기록했어요."),
+                {"project_assignment_for": turn.request_id, "project_assignee": employee,
+                 "project_assignment_instruction": instruction},
                 project_assignment=(turn.request_id, employee, turn.member_scope))
     except HejoJournalError:
         return {"error": "journal_write_failed"}

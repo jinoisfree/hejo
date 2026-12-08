@@ -1,5 +1,6 @@
 """Project destinations from a member layout and its gate's recorded request."""
 import asyncio
+from contextvars import copy_context
 import json
 import subprocess
 import uuid
@@ -10,6 +11,7 @@ from jsonschema import Draft202012Validator
 import pytest
 
 from gate.hub import HubLink, ProjectLayoutUnavailable
+from gate.project_assignment import AssignmentTurn, assign
 from gate.project_turn import ProjectTurn
 from gate.tests.support import wait_for_turns
 from hub.state import PROJECT_CUTOVER, PROJECT_ROOM_PREFIX
@@ -97,6 +99,29 @@ async def test_chief_request_requires_negotiated_member_and_keeps_ordinary_dm_se
         assert "project_member_scope" not in plain["_meta"] and plain["msg_id"] == ordinary["msg_id"]
     finally:
         await asyncio.gather(scoped.close(), local.close())
+
+
+async def test_offline_assignment_retries_preserve_one_failure_in_the_chief_thread(gate, airport):
+    policy = airport / "owner" / "policy.yaml"
+    policy.parent.mkdir(exist_ok=True)
+    policy.write_text("routing:\n  project_direct_profiles: [alpha, beta]\n")
+    request_id, thread, scope = identifier(), identifier(), identifier()
+    await gate._record({
+        "type": "message", "msg_id": request_id, "employee": "default", "thread": thread,
+        "role": "owner", "text": "fixture request", "files": [], "buttons": [], "reply_state": None,
+        "ts": "2026-01-01T00:00:00Z",
+    }, {"project_chief_request": True, "project_member_scope": scope})
+    turn = AssignmentTurn(gate, gate.journal, gate.hub, request_id, thread, scope,
+                          frozenset({"alpha", "beta"}), asyncio.get_running_loop(), copy_context())
+    args = {"employee": "beta", "instruction": "fixture task"}
+    results = await asyncio.gather(assign(turn, args), assign(turn, args))
+    assert results == [{"error": "project_assignee_unavailable"}] * 2
+    assert await assign(turn, {**args, "employee": "alpha"}) == {"error": "project_assignment_conflict"}
+    owner, failure = gate.journal.records
+    assert failure["_meta"] == {"project_assignment_failed_for": owner["msg_id"], "project_assignee": "beta"}
+    assert failure["employee"] == owner["employee"] and failure["thread"] == owner["thread"]
+    assert failure["role"] == "employee" and "room" not in failure
+    assert "_meta" not in gate.journal.page(0)[-1]
 
 
 async def test_project_followup_uses_reporter_and_replays_only_the_matching_scoped_send(

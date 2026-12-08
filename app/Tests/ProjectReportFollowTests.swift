@@ -87,6 +87,30 @@ import AppKit
     view.send()
     try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == requestText } }
     try check(model.selected == source && controller.composeKey == inputKey, "receipt alone keeps the source")
+    if scenario == "offline-assignee" {
+        // Inspect the chief's actual DM after its complete model response has arrived.
+        try await waitFor { model.messages.values.contains { $0.text == "일반 직원 답변" } }
+        let owner = try homeRequire(model.messages.values.first { $0.role == "owner" && $0.text == requestText }, "original request")
+        view.chooseEmployee(owner.key.employee)
+        view.chooseThread(owner.key)
+        view.layoutSubtreeIfNeeded()
+        let posts = view.history.contents.flatMap { $0.top + ($0.replies ?? []) }.compactMap { piece -> String? in
+            if case .post(let post) = piece { return post.text.string }
+            return nil
+        }
+        try check(posts.contains { $0.contains(requestText) }, "original request remains visible in chief DM")
+        try check(posts.filter { $0.contains("offline") && $0.contains("배정하지 못") }.count == 1,
+                  "chief DM shows the offline employee's assignment failure once")
+        if let path = ids["capture"] {
+            view.displayIfNeeded()
+            let image = try homeRequire(view.bitmapImageRepForCachingDisplay(in: view.bounds), "failure capture")
+            view.cacheDisplay(in: view.bounds, to: image)
+            try homeRequire(image.representation(using: .png, properties: [:]), "failure PNG")
+                .write(to: URL(fileURLWithPath: path))
+        }
+        print("OFFLINE_ASSIGNMENT_APPKIT_PASS original_visible=1 failure_visible=1")
+        return
+    }
     try await step("ordinary")
     try await waitFor { model.messages.values.contains { $0.text == "일반 직원 답변" } }
     try check(model.selected == source && controller.composeKey == inputKey, "ordinary response does not follow")
