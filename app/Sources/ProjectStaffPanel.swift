@@ -82,6 +82,7 @@ import AppKit
 
     private static let limit = 7
     private let surface = Document()
+    let deliveryView = ProjectDeliveryView()
     private let workRoute = WorkRoute()
     private let chiefImage = NSImageView()
     private let chiefLabel = NSTextField(labelWithString: "실장")
@@ -107,7 +108,7 @@ import AppKit
     var onHeightChange: (() -> Void)?
     var onPreview: ((String?) -> Void)?
     var previewedEmployee: String? { selected }
-    private var waiting: [Portrait] { roster.filter { $0.id != selected } }
+    private var waiting: [Portrait] { roster.filter { person in person.id != selected && deliveryView.delivery?.nodes.contains(.employee(person.id)) != true } }
     private var visible: ArraySlice<Portrait> {
         let people = waiting
         return people.prefix(expanded ? people.count : Self.limit)
@@ -145,7 +146,11 @@ import AppKit
         cancel.panel = self
         more.invoke = { [weak self] in self?.toggleExpansion() }
         cancel.invoke = { [weak self] in _ = self?.cancelPreview() }
-        for view in [workRoute, chiefImage, chiefLabel, previewLabel, ownerImage, staffImage, cancel, more] {
+        deliveryView.isHidden = true
+        deliveryView.wantsLayer = true
+        deliveryView.setAccessibilityElement(true)
+        deliveryView.setAccessibilityRole(.image)
+        for view in [workRoute, deliveryView, chiefImage, chiefLabel, previewLabel, ownerImage, staffImage, cancel, more] {
             surface.addSubview(view)
         }
     }
@@ -185,6 +190,22 @@ import AppKit
         if restoreFocus { window?.makeFirstResponder(buttons[previous] ?? more) }
         if notify { onPreview?(nil) }
         return true
+    }
+
+    func showDelivery(_ flow: ProjectDelivery?, reducedMotion: Bool) {
+        let people = roster + [chief].compactMap { $0 }
+        let displayed = flow.flatMap { candidate in
+            candidate.nodes.allSatisfy { node in
+                if case .employee(let id) = node { return people.contains { $0.id == id } }
+                return true
+            } ? candidate : nil
+        }
+        let changed = deliveryView.delivery != displayed
+        deliveryView.update(displayed, portraits: people, reducedMotion: reducedMotion)
+        if changed {
+            deliveryView.isHidden = displayed == nil
+            updateControls()
+        }
     }
 
     func restorePreview(_ id: String) {
@@ -330,6 +351,7 @@ import AppKit
 
     private var workHeight: CGFloat {
         guard scope != nil else { return 0 }
+        if deliveryView.delivery != nil { return deliveryView.diagramHeight }
         if selected != nil { return 62 }
         return chief == nil ? 22 : 48
     }
@@ -343,6 +365,11 @@ import AppKit
     }
 
     private func layoutWorkArea(width: CGFloat) {
+        if deliveryView.delivery != nil {
+            for view in [chiefImage, chiefLabel, ownerImage, staffImage, previewLabel, workRoute, cancel] { view.isHidden = true }
+            deliveryView.frame = CGRect(x: 0, y: inset, width: width, height: workHeight)
+            return
+        }
         let preview = selected != nil
         let faceSize: CGFloat = 18
         let faceX = (width - faceSize) / 2

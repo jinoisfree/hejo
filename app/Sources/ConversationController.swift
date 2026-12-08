@@ -438,6 +438,7 @@ struct ConversationFailedSend: Identifiable {
         var chief = false
         var assignmentID: String?
         var assignee: String?
+        var delivery: ProjectDelivery?
     }
     private var projectReportFollow: ProjectReportFollow?
     private var currentProjectReportFollow: ProjectReportFollow? {
@@ -455,7 +456,42 @@ struct ConversationFailedSend: Identifiable {
         } else { projectReportFollow = nil }
         return ticket
     }
-    func cancelProjectReportFollow() { projectReportFollow = nil }
+    private var reportedDelivery: (flow: ProjectDelivery, connection: Int, navigation: Int)?
+    var visibleProjectDelivery: ProjectDelivery? {
+        if let active = currentProjectReportFollow { return active.delivery }
+        guard let reportedDelivery, client.isConnected, client.replayComplete,
+              reportedDelivery.connection == client.connectionEpoch,
+              reportedDelivery.navigation == model.navigationRevision else { return nil }
+        return reportedDelivery.flow
+    }
+    func cancelProjectReportFollow() { projectReportFollow = nil; reportedDelivery = nil }
+    private func receiveProjectDelivery(_ frame: [String: Any]) {
+        guard client.supportsProjectDelivery, let follow = currentProjectReportFollow, follow.chief,
+              let owner = follow.ownerID, owner == frame["request_id"] as? String,
+              let assignment = follow.assignmentID, assignment == frame["assignment_id"] as? String,
+              let worker = follow.assignee, worker == frame["employee"] as? String,
+              var flow = follow.delivery else { return }
+        switch frame["stage"] as? String {
+        case "assigned":
+            flow.worker = worker
+            flow.record(.employee("default"), .employee(worker))
+        case "assisting", "assisted":
+            guard flow.worker == worker, let helper = frame["helper"] as? String,
+                  helper != worker, helper != "default", let id = frame["assist_id"] as? String,
+                  UUID(uuidString: id) != nil else { return }
+            if frame["stage"] as? String == "assisting" {
+                guard flow.assistID == nil else { return }
+                flow.helper = helper
+                flow.assistID = id
+                flow.record(.employee(worker), .employee(helper))
+            } else {
+                guard flow.assistID == id, flow.helper == helper else { return }
+                flow.record(.employee(helper), .employee(worker))
+            }
+        default: return
+        }
+        if flow != follow.delivery { projectReportFollow?.delivery = flow; notifyChange() }
+    }
     private func followProjectReport(_ frame: [String: Any], hidden: Bool) {
         guard let follow = currentProjectReportFollow,
               let source = frame["project_report_for"] as? String, source == follow.ownerID else { return }
@@ -472,6 +508,14 @@ struct ConversationFailedSend: Identifiable {
               report.key.employee == room, frame["thread"] as? String == report.key.thread,
               model.allowsChatNavigation(report.key) else { return }
         follow.reveal(report)
+        if client.supportsProjectDelivery, model.selected == report.key {
+            var flow = follow.delivery ?? ProjectDelivery(chief: follow.chief)
+            flow.worker = report.speaker
+            if !follow.chief { flow.record(.user, .employee(report.speaker)) }
+            flow.record(.employee(report.speaker), .user)
+            reportedDelivery = (flow, client.connectionEpoch, model.navigationRevision)
+            notifyChange()
+        }
         if client.supportsProjectFollowup, model.selected == report.key, composeKey == report.key {
             reportReply = .init(id: report.id, employee: report.speaker, key: report.key,
                                 connection: client.connectionEpoch, navigation: model.navigationRevision)
@@ -694,6 +738,7 @@ struct ConversationFailedSend: Identifiable {
     }
     private func receiveFrame(_ frame: [String: Any]) {
         let kind=frame["type"] as? String
+        if kind == "project_delivery" { if !paused { receiveProjectDelivery(frame) }; return }
         if kind=="deadline_close_status" || (kind=="error" && (frame["ref"] as? String).map{card(forCloseRef:$0) != nil} == true) {
             receiveClose(frame);return
         }
@@ -790,6 +835,11 @@ struct ConversationFailedSend: Identifiable {
                frame["room"] == nil, frame["employee"] as? String == entry.key.employee,
                frame["thread"] as? String == entry.key.thread, let ownerID = frame["msg_id"] as? String {
                 projectReportFollow?.ownerID = ownerID
+                if client.supportsProjectDelivery, projectReportFollow?.chief == true {
+                    var flow = ProjectDelivery(chief: true)
+                    flow.record(.user, .employee("default"))
+                    projectReportFollow?.delivery = flow
+                }
             }
             entry.onDirectReceipt?()
             if newPostIDs.remove(id) != nil,entry.revision==composeRevision {followup=entry.key}

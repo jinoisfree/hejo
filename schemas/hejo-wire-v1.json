@@ -45,6 +45,7 @@
     {
       "$ref": "#/$defs/delete"
     },
+    { "$ref": "#/$defs/project_delivery" },
     {
       "$ref": "#/$defs/typing"
     },
@@ -393,6 +394,7 @@
           "type": "boolean",
           "description": "Advertised only to clients requesting correlated project draft replies in hello.features."
         },
+        "project_delivery": { "type": "boolean" },
         "project_assignment_follow": { "type": "boolean" },
         "project_report_follow": {
           "type": "boolean",
@@ -1184,6 +1186,21 @@
         }
       ]
     },
+    "project_delivery": {
+      "type": "object",
+      "properties": {
+        "v": { "const": 1 }, "type": { "const": "project_delivery" },
+        "stage": { "enum": ["assigned", "assisting", "assisted"] },
+        "request_id": { "$ref": "#/$defs/thread" }, "assignment_id": { "$ref": "#/$defs/thread" },
+        "employee": { "type": "string", "minLength": 1 }, "helper": { "type": "string", "minLength": 1 },
+        "assist_id": { "$ref": "#/$defs/thread" }
+      },
+      "required": ["v", "type", "stage", "request_id", "assignment_id", "employee"],
+      "if": { "properties": { "stage": { "const": "assigned" } } },
+      "then": { "not": { "anyOf": [{"required":["helper"]},{"required":["assist_id"]}] } },
+      "else": { "required": ["helper", "assist_id"] },
+      "additionalProperties": false
+    },
     "serverFrame": {
       "oneOf": [
         {
@@ -1210,6 +1227,7 @@
         {
           "$ref": "#/$defs/delete"
         },
+        { "$ref": "#/$defs/project_delivery" },
         {
           "$ref": "#/$defs/typing"
         },

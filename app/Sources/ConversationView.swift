@@ -937,6 +937,7 @@ import UniformTypeIdentifiers
             if let direct = projectDirectInput, !controller.projectDirectAvailable(direct.key.employee) {
                 projectStaff.clearDirectReceipt()
             }
+            projectStaff.showDelivery(projectScope == nil ? nil : controller.visibleProjectDelivery, reducedMotion: reduceMotion())
             updatePreviewWritingTarget()
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar

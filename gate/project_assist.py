@@ -25,6 +25,8 @@ class HelperReply:
     employee: str
     result: asyncio.Future | None
     text: str = ""
+    on_delivery: object = None
+    returned: bool = False
 
 
 def start_helper(adapter, event):
@@ -104,6 +106,9 @@ async def consult(primary, turn, args, *, source):
                 if not target:
                     return {"error": UNAVAILABLE, "assist_id": event_id}
                 reply = HelperReply(event_id, employee, asyncio.get_running_loop().create_future())
+                loop = asyncio.get_running_loop()
+                reply.on_delivery = lambda: loop.call_soon_threadsafe(
+                    primary.server.project_delivery, turn.request_id, turn.assignment_id, "assisting", event_id)
                 turn.helper_reply = reply
                 target.helper_replies[event_id] = reply
         unconfirmed = {"assist_id": event_id, "status": "unconfirmed"}
@@ -132,6 +137,9 @@ async def consult(primary, turn, args, *, source):
                     or primary._project_report_employee(journal, current_request, turn.assignment_id) != turn.employee
                     or employee not in eligible_peers(primary, turn.employee)):
                 return {"error": UNAVAILABLE, "assist_id": event_id}
+            if not reply.returned:
+                reply.returned = True
+                primary.server.project_delivery(turn.request_id, turn.assignment_id, "assisted", event_id)
             return {"assist_id": event_id, "result": reply.result.result()}
         return unconfirmed
     except ProjectLayoutUnavailable:

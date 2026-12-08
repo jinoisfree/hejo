@@ -31,10 +31,11 @@ struct ReconnectDelay {
     private static let projectFollowupFeature = "project_followup_for"
     private static let projectChiefFeature = "project_chief_request"
     static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature,
-                           projectReportFollowFeature, projectFollowupFeature, projectChiefFeature, "project_assignment_follow"]
+                           projectReportFollowFeature, projectFollowupFeature, projectChiefFeature, "project_assignment_follow", "project_delivery"]
     private(set) var supportsProjectDirectDM = false
     private(set) var supportsProjectReportFollow = false
     private(set) var supportsProjectFollowup = false
+    private(set) var supportsProjectDelivery = false
     private(set) var supportsAssignmentFollow = false
     private(set) var supportsProjectChiefRequest = false
     private(set) var projectDirectProfiles = Set<String>()
@@ -87,6 +88,7 @@ struct ReconnectDelay {
                 supportsProjectDirectDM = false
                 supportsProjectReportFollow = false
                 supportsProjectFollowup = false
+                supportsProjectDelivery = false
                 supportsAssignmentFollow = false
                 supportsProjectChiefRequest = false
                 projectDirectProfiles = []
@@ -244,6 +246,7 @@ struct ReconnectDelay {
             supportsProjectFollowup = supportsProjectReportFollow && advertised(Self.projectFollowupFeature)
             supportsProjectChiefRequest = advertised(Self.projectChiefFeature)
             supportsAssignmentFollow = supportsProjectChiefRequest && supportsProjectFollowup && advertised("project_assignment_follow")
+            supportsProjectDelivery = supportsAssignmentFollow && advertised("project_delivery")
             updateProjectDirectProfiles(frame)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
@@ -264,6 +267,8 @@ struct ReconnectDelay {
             if more || through > store.settings.applied { syncing = true; try await sync() }
         case "roster":
             if supportsProjectDirectDM { updateProjectDirectProfiles(frame) }
+        case "project_delivery":
+            guard supportsProjectDelivery, replayComplete, frame["seq"] == nil else { return true }
         case "ping": try await send(["v": 1, "type": "pong"])
         case "error": if frame["code"] as? String == "too_large" { status = .tooLarge }
         default:

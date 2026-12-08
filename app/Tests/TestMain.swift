@@ -155,6 +155,10 @@ final class MemoryCredentials: GateCredentialStore {
                     try await projectActionTests(args)
                 } else if args.count == 4 && args[1] == "--project-direct" {
                     try await projectDirectTests(args)
+                } else if args.count == 4 && args[1] == "--project-delivery" {
+                    try await projectDeliveryTests(args)
+                } else if args.count == 5 && args[1] == "--project-opacity" {
+                    try projectOpacityRestart(args)
                 } else if args.count == 4 && args[1] == "--project-report-follow" {
                     try await projectReportFollowTests(args)
                 } else if args.count == 5 && args[1] == "--project-staff" {

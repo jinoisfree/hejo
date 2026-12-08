@@ -738,6 +738,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         consult_peer = partial(consult, primary, source=event.source) if peers else None
         project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id, choices,
                                      offered=offered, loop=asyncio.get_running_loop(),
+                                     on_delivery=partial(asyncio.get_running_loop().call_soon_threadsafe,
+                                                         primary.server.project_delivery, request_id, assignment_id,
+                                                         "assigned") if assignment_id and status in {"empty", "ready"} else None,
                                      gateway_context=copy_context(), submit=submit, peers=peers, consult=consult_peer, assignment_id=assignment_id))
 
     async def on_processing_complete(self, event, outcome):

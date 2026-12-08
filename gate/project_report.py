@@ -4,7 +4,7 @@ import json
 from functools import partial
 from threading import local
 
-from .project_assist import ASSIST_TOOL, UNAVAILABLE
+from .project_assist import ASSIST_TOOL, UNAVAILABLE, helper_turn
 from .project_turn import REPORT_TOOL, current_project_turn, strip_project_tool
 
 # Hermes restores the authorized worker's context before dispatching the handler.
@@ -58,6 +58,15 @@ def submit_report_tool(args, *, tool_name=REPORT_TOOL, **_):
 
 
 def add_assist_choice(*, request, platform, session_id, turn_id, api_mode, **_):
+    helper = helper_turn.get() if platform == "hejo" else None
+    if helper and helper.on_delivery:
+        from gateway.session_context import get_session_env
+        if (get_session_env("HERMES_SESSION_PROFILE") == helper.employee
+                and get_session_env("HERMES_SESSION_CHAT_ID") == helper.employee
+                and get_session_env("HERMES_SESSION_THREAD_ID") == helper.event_id
+                and get_session_env("HERMES_SESSION_MESSAGE_ID") == helper.event_id):
+            helper.on_delivery()
+            helper.on_delivery = None
     turn = current_project_turn() if platform == "hejo" else None
     if not turn or not turn.consult or turn.model_turn not in (None, (session_id, turn_id)):
         return strip_project_tool(request, ASSIST_TOOL)

@@ -350,6 +350,32 @@ class GateServer:
         else:
             await self.broadcast(frame)
 
+    def project_delivery(self, request_id, assignment_id, stage, helper_id=None):
+        journal = self.adapter.journal
+        if not self.adapter.is_connected or journal is None:
+            return
+        original, assignment = journal.message(request_id), journal.message(assignment_id)
+        if (not original or not original.get("_meta", {}).get("project_chief_request") or not assignment
+                or assignment.get("_meta", {}).get("project_assignment_for") != request_id):
+            return
+        scope = original["_meta"].get("project_member_scope")
+        if not scope:
+            return
+        worker = assignment["_meta"]["project_assignee"]
+        frame = dict(v=1, type="project_delivery", request_id=request_id, assignment_id=assignment_id,
+                     stage=stage, employee=worker)
+        if helper_id:
+            row = journal.message(helper_id)
+            meta = row.get("_meta", {}) if row else {}
+            if (meta.get("project_assist_for") != request_id or meta.get("project_assignment_id") != assignment_id
+                    or meta.get("project_member_scope") != scope or meta.get("unavailable") or row["employee"] != worker):
+                return
+            frame.update(helper=meta["helper"], assist_id=helper_id)
+        for conn in tuple(self.connections):
+            if (not conn.replaying and conn.member_scope == scope and conn.assignment_follow
+                    and "project_delivery" in conn.features):
+                conn.enqueue(frame)
+
     async def broadcast(self, frame, *, project_report=None, project_assignment=None):
         # All queue transitions are synchronous on the server loop. Socket backpressure
         # belongs to each connection, outside the journal's publication lane.
@@ -517,6 +543,8 @@ class GateServer:
                 welcome["project_followup_for"] = True
             if conn.assignment_follow:
                 welcome["project_assignment_follow"] = True
+                if "project_delivery" in conn.features:
+                    welcome["project_delivery"] = True
             if conn.project_chief_request:
                 welcome["project_chief_request"] = True
             if paired:

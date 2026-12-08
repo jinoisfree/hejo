@@ -42,6 +42,7 @@ class ProjectTurn:
     peers: frozenset = frozenset()
     consult: object = None
     helper_reply: object = None
+    on_delivery: object = None
 
     @property
     def event_id(self):
@@ -211,6 +212,8 @@ def add_project_choices(*, request, platform, session_id, turn_id, api_mode, **_
                         + instructions)
     result = add_to_user_input(request, api_mode, instructions)
     if result is not None:
+        if choice.model_turn is None and choice.on_delivery:
+            choice.on_delivery()
         choice.model_turn = model_turn
     return result
 
