@@ -318,6 +318,7 @@ struct ConversationFailedSend: Identifiable {
     var composeKey:ConversationKey?
     static let projectChiefID = "default"
     static let projectChiefUnavailable = "비서실장 기본 프로필이 없어요."
+    static let projectChiefUpgrade = "비서실장에게 프로젝트 배정을 요청하려면 서버를 업데이트해 주세요."
     let projectRequestDraftKey = ConversationKey(employee: ConversationController.projectChiefID, thread: UUID().uuidString.lowercased())
     static let projectDirectUnavailable = "선택한 직원에게 직접 보낼 수 없어요."
     private var projectDirectDraftKeys: [String: ConversationKey] = [:]
@@ -333,6 +334,11 @@ struct ConversationFailedSend: Identifiable {
             && client.projectDirectProfiles.contains(employee) && model.employees.contains { $0.id == employee }
     }
     var projectChiefAvailable: Bool { model.employees.contains { $0.id == Self.projectChiefID } }
+    var projectChiefBlock: String? {
+        if !projectChiefAvailable { return Self.projectChiefUnavailable }
+        if client.isConnected && !client.supportsProjectChiefRequest { return Self.projectChiefUpgrade }
+        return nil
+    }
     private var newPostPlaces=Set<ConversationKey>()
     func registerNewPlace(_ key:ConversationKey){newPostPlaces.insert(key)}
     private var draftAddress:String
@@ -795,6 +801,7 @@ struct ConversationFailedSend: Identifiable {
             case "room_not_found":message="방을 찾지 못했어요."
             case "invalid_room":message="방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
             case "project_direct_unavailable":message=Self.projectDirectUnavailable
+            case "project_chief_unavailable":message=Self.projectChiefUpgrade
             case "project_followup_unavailable":message=Self.projectFollowupUnavailable
             case "unknown_employee":message="직원 명부를 확인해 주세요."
             case "journal_write_failed":message="서버에 저장하지 못했어요. 다시 시도해 주세요."
@@ -930,7 +937,11 @@ struct ConversationFailedSend: Identifiable {
         if chiefRequest || directRequest {
             let room = shown ?? model.selectionIdentity
             guard model.projectRoomAllowed(room), let project = model.groups[room], project.archived != true else { return }
-            guard chiefRequest ? projectChiefAvailable : projectDirectAvailable(source.employee) else { return }
+            if chiefRequest, let blocked = projectChiefBlock {
+                notice = blocked
+                return
+            }
+            guard chiefRequest || projectDirectAvailable(source.employee) else { return }
             target = ConversationKey(employee: source.employee, thread: UUID().uuidString.lowercased())
         } else if let id = draft.answerTo {
             guard let request = projectReply(id, in: key) else { return }
@@ -974,8 +985,10 @@ struct ConversationFailedSend: Identifiable {
                           onDirectReceipt: (() -> Void)? = nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
         let direct = place.map(isProjectDirectDraft) == true
+        let chief = place == projectRequestDraftKey
         var destination=sendFields(key,recipient:recipient ?? (bubble ? controlRecipient(key,working:true):nil))
         if direct { destination = ["employee": key.employee, "project_direct_dm": true] }
+        if chief { destination = ["employee": Self.projectChiefID, "project_chief_request": true] }
         if let reportReply {
             destination = ["room": key.employee, "employee": reportReply.employee, "project_followup_for": reportReply.id]
         }
@@ -986,6 +999,7 @@ struct ConversationFailedSend: Identifiable {
         defer {if activeUploads[key]==id,address==replicaAddress {uploads[key]=nil;activeUploads[key]=nil}}
         do {
             var uploaded: [MessageFile] = []
+            if chief && !client.supportsProjectChiefRequest { throw GateFailure.projectChiefUnavailable }
             if let reportReply { try validateReportReply(reportReply) }
             if direct {
                 guard await client.refreshProjectDirectProfiles(), projectDirectAvailable(key.employee),
@@ -1004,9 +1018,9 @@ struct ConversationFailedSend: Identifiable {
             guard address == client.store.settings.address, epoch == client.connectionEpoch, canSend else { throw GateFailure.notConnected }
             if direct && !projectDirectAvailable(key.employee) { throw GateFailure.projectDirectUnavailable }
             if let reportReply { try validateReportReply(reportReply) }
-            if place == projectRequestDraftKey, !projectChiefAvailable {
+            if chief, let blocked = projectChiefBlock {
                 pending[id] = nil
-                failPending(attempt, reason: Self.projectChiefUnavailable)
+                failPending(attempt, reason: blocked)
                 notifyChange()
                 return false
             }
@@ -1066,6 +1080,7 @@ struct ConversationFailedSend: Identifiable {
         switch error {
         case GateFailure.projectDirectUnavailable:return Self.projectDirectUnavailable
         case GateFailure.projectFollowupUnavailable:return Self.projectFollowupUnavailable
+        case GateFailure.projectChiefUnavailable:return Self.projectChiefUpgrade
         case GateFailure.notConnected:return "연결이 복구된 뒤 다시 보내 주세요."
         case FileTransferFailure.tooLarge,GateFailure.tooLarge:return "너무 큼 · 첨부는 50 MiB까지 보낼 수 있어요."
         case FileTransferFailure.unauthorized:return "출입증을 확인하지 못했어요. 다시 연결해 주세요."

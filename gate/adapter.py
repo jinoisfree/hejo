@@ -23,6 +23,9 @@ from .files import FileStore, ID, UnknownFile, RETENTION_SECONDS
 from .server import GateServer, LIMITS
 from .context import conversation_lines, thinking, with_context, split_text
 from .rooms import RoomCommands, recipients
+from .project_assignment import (
+    CHIEF_EVENT, CHIEF_FEATURE, finish_assignment_turn, intake_connected, intake_disconnected, start_assignment_turn,
+)
 from .project_turn import PROJECT_REQUEST, ProjectTurn, describe_destinations, project_turn, turn_choices
 
 log = logging.getLogger(__name__)
@@ -53,8 +56,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     splits_long_messages = True
     supports_code_blocks = True
 
-    def __init__(self, config):
+    def __init__(self, config, *, project_assignment_enabled=False):
         super().__init__(config, Platform("hejo"))
+        self.project_assignment_enabled = project_assignment_enabled
         self.telegram = None
         self.journal = None
         self.files = None
@@ -119,6 +123,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         global _primary
         if self.forwarder:
             self._mark_connected()
+            intake_connected(self._owner_profile, self)
             return True
         self.journal = Journal(get_hermes_home())
         try:
@@ -177,6 +182,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         if _primary is self:
             _primary = None
         if self.forwarder:
+            intake_disconnected(self._owner_profile, self)
             self._mark_disconnected()
             return
         if self.telegram:
@@ -673,6 +679,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return _project_report_result(row, "reported")
 
     async def on_processing_start(self, event):
+        start_assignment_turn(self, event)
         project_turn.set(None)
         request_id = event.metadata.get(PROJECT_REQUEST)
         if event.internal or not request_id or event.message_id != request_id:
@@ -696,6 +703,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                                      gateway_context=copy_context(), submit=submit))
 
     async def on_processing_complete(self, event, outcome):
+        finish_assignment_turn(event)
         turn = project_turn.get()
         if turn is not None and turn.request_id == event.message_id:
             turn.active = False
@@ -878,8 +886,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         employee = frame["employee"]
         thread = frame.get("thread") or str(uuid.uuid4())
         project_direct = frame.get("project_direct_dm") is True
+        chief = frame.get(CHIEF_FEATURE) is True
+        scoped_dm = CHIEF_FEATURE if chief else "project_direct_dm"
         followup = frame.get("project_followup_for")
         async with self.files.lock, AsyncExitStack() as admission:
+            if chief and (not conn.project_chief_request or employee != "default" or room_id is not None):
+                await self.server.error("project_chief_unavailable", frame.get("id"), conn)
+                return
             if followup:
                 saved = next((row for row in self.journal.records if row.get("role") == "owner"
                               and row.get("client_msg_id") == frame["client_msg_id"]), None)
@@ -901,17 +914,20 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 except (ValueError, ProjectLayoutUnavailable):
                     await self.server.error("project_followup_unavailable", frame.get("id"), conn)
                     return
-            if project_direct:
+            if project_direct or chief:
                 saved = next((row for row in self.journal.records if row.get("role") == "owner"
                               and row.get("client_msg_id") == frame["client_msg_id"]), None)
                 if saved is not None:
-                    if (saved.get("_meta", {}).get("project_direct_dm") is True
+                    meta = saved.get("_meta", {})
+                    if (meta.get(scoped_dm) is True
+                            and (not chief or meta.get("project_member_scope") == conn.member_scope)
                             and saved["employee"] == employee and saved["thread"] == thread
                             and saved["text"] == frame["text"]
                             and [file["file_id"] for file in saved.get("files", [])] == frame.get("files", [])):
                         await conn.send(self.server.project(saved, conn))
                         return True
-                    await self.server.error("project_direct_unavailable", frame.get("id"), conn)
+                    await self.server.error("project_chief_unavailable" if chief else "project_direct_unavailable",
+                                            frame.get("id"), conn)
                     return
             if room_id in self.journal.deleted_rooms:
                 await self.server.error("room_deleted", frame.get("id"), conn)
@@ -944,6 +960,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     if row.get("_meta", {}).get("project_followup_for"):
                         await self.server.error("project_followup_unavailable", frame.get("id"), conn)
                         return
+                    if row.get("_meta", {}).get(CHIEF_FEATURE):
+                        await self.server.error("project_chief_unavailable", frame.get("id"), conn)
+                        return
                     await conn.send(self.server.project(row, conn))
                     return True
                 if answer_to and row.get("answer_to") == answer_to:
@@ -975,8 +994,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             try:
                 registrations = self.files.registration(employee, "owner", attachments)
                 internal = {"files":registrations, **({"recipients":targets} if room else {})}
-                if project_direct:
-                    internal["project_direct_dm"] = True
+                if project_direct or chief:
+                    internal[scoped_dm] = True
                     if conn.member_scope is not None:
                         internal["project_member_scope"] = conn.member_scope
                 if followup:
@@ -1012,7 +1031,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             try:
                 await self.handle_message(MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
                     channel_context=restored,
-                    metadata={PROJECT_REQUEST: msg_id} if project_direct else {},
+                    metadata={CHIEF_EVENT: msg_id} if chief else {PROJECT_REQUEST: msg_id} if project_direct else {},
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))
             finally:

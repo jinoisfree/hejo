@@ -13,7 +13,7 @@ from legacy_feature_fixture import reject_telegram
 from project_room_creation_fixture import validator
 
 
-async def main(binary, captures):
+async def main(binary, captures, legacy=False):
     root = Path(__file__).resolve().parents[2]
     schema = json.loads((root / "schemas/hejo-wire-v1.json").read_text())
     input_frame = validator(schema, "client")
@@ -59,8 +59,10 @@ async def main(binary, captures):
         try:
             hello = await ws.receive_json()
             input_frame.validate(hello)
+            assert "project_chief_request" in hello["features"]
             await emit(dict(v=1, type="welcome", device_id="fixture-device", token=token,
-                            gate_version="fixture", employees=roster, head_seq=len(records), rooms=rooms))
+                            gate_version="fixture", employees=roster, head_seq=len(records), rooms=rooms,
+                            **({} if legacy else {"project_chief_request": True})))
             for row in records[hello["since"]:]:
                 await emit(row)
             await emit(dict(v=1, type="sync_done", ref="fixture", through=len(records),
@@ -122,7 +124,8 @@ async def main(binary, captures):
         address = f"127.0.0.1:{runner.addresses[0][1]}"
         with tempfile.TemporaryDirectory(prefix="hejo-project-composer-") as directory:
             home = Path(directory)
-            (home / "fixture.json").write_text(json.dumps(dict(room=room, other=other, a=thread_a, b=thread_b)))
+            (home / "fixture.json").write_text(json.dumps(dict(room=room, other=other, a=thread_a, b=thread_b,
+                                                              legacy="1" if legacy else "0")))
             process = await asyncio.create_subprocess_exec(
                 str(binary.resolve()), "--project-composer", str(home), address, str(captures.resolve()),
                 env=dict(os.environ, HERMES_HOME=str(home / "hermes")))
@@ -133,11 +136,15 @@ async def main(binary, captures):
                 await process.wait()
                 raise
         assert code == 0 and not errors, (code, errors)
+        if legacy:
+            assert not sent and not uploads
+            return
         assert len(sent) == 5 and len(uploads) == 4
         chief, reply, rejected, retried, new_post = sent
         assert [item["text"] for item in sent] == [
             "@비서실장 요청 원문", "첫 답글 초안", "실장 실패 시험", "실장 실패 시험", "방의 새 글"]
-        assert all("room" not in item and item["employee"] == "default" for item in (chief, rejected, retried))
+        assert all("room" not in item and item["employee"] == "default" and item["project_chief_request"]
+                   for item in (chief, rejected, retried))
         assert len({item["thread"] for item in (chief, rejected, retried)}) == 3
         assert reply["room"] == room and reply["thread"] == thread_a and reply["employee"] == "beta"
         assert new_post["room"] == room and new_post["thread"] not in {thread_a, thread_b}
@@ -154,4 +161,4 @@ async def main(binary, captures):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2])))
+    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2]), "--legacy" in sys.argv[3:]))

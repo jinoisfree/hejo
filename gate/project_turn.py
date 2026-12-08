@@ -146,27 +146,29 @@ def turn_choices(status, rooms, request_text):
 
 def current_project_turn():
     choice = project_turn.get()
+    return choice if matches_project_session(choice) else None
+
+
+def matches_project_session(choice):
     if choice is None or not choice.active:
-        return None
+        return False
     from gateway.session_context import get_session_env
 
-    if (get_session_env("HERMES_SESSION_PLATFORM") == "hejo"
+    return (get_session_env("HERMES_SESSION_PLATFORM") == "hejo"
             and get_session_env("HERMES_SESSION_MESSAGE_ID") == choice.request_id
             and get_session_env("HERMES_SESSION_PROFILE") == choice.employee
             and get_session_env("HERMES_SESSION_CHAT_ID") == choice.employee
-            and get_session_env("HERMES_SESSION_THREAD_ID") == choice.thread):
-        return choice
-    return None
+            and get_session_env("HERMES_SESSION_THREAD_ID") == choice.thread)
 
 
-def _strip_report_tool(request):
+def strip_project_tool(request, name):
     config = request.get("toolConfig")
     holder = config if isinstance(config, dict) else request
     tools = holder.get("tools")
     if not isinstance(tools, list):
         return None
     remaining = [tool for tool in tools if
-                 (tool.get("function") or tool.get("toolSpec") or tool).get("name") != REPORT_TOOL]
+                 (tool.get("function") or tool.get("toolSpec") or tool).get("name") != name]
     if len(remaining) == len(tools):
         return None
     updated = dict(request)
@@ -187,12 +189,19 @@ def add_project_choices(*, request, platform, session_id, turn_id, api_mode, **_
     choice = current_project_turn() if platform == "hejo" else None
     model_turn = (session_id, turn_id)
     if choice is None or (choice.model_turn is not None and choice.model_turn != model_turn):
-        return _strip_report_tool(request)
+        return strip_project_tool(request, REPORT_TOOL)
     if not choice.offered:
-        filtered = _strip_report_tool(request)
+        filtered = strip_project_tool(request, REPORT_TOOL)
         if filtered is not None:
             request = filtered["request"]
 
+    result = add_to_user_input(request, api_mode, choice.choices)
+    if result is not None:
+        choice.model_turn = model_turn
+    return result
+
+
+def add_to_user_input(request, api_mode, text):
     response_input = api_mode == "codex_responses"
     key = "input" if response_input else "messages"
     messages = request.get(key)
@@ -204,15 +213,14 @@ def add_project_choices(*, request, platform, session_id, turn_id, api_mode, **_
             continue
         content = message.get("content")
         if isinstance(content, str):
-            content += choice.choices
+            content += text
         elif isinstance(content, list):
-            part = {"text": choice.choices}
+            part = {"text": text}
             if api_mode != "bedrock_converse":
                 part["type"] = "input_text" if response_input else "text"
             content = [*content, part]
         else:
             return None
-        choice.model_turn = model_turn
         copied = list(messages)
         copied[index] = {**message, "content": content}
         return {"request": {**request, key: copied}}

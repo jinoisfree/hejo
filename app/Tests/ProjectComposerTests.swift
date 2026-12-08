@@ -71,6 +71,19 @@ import AppKit
     }
 
     let chief = try button("비서실장 요청"), reply = try button("답글"), send = try button("보내기")
+    if ids["legacy"] == "1" {
+        try check(chief.chosen && !client.supportsProjectChiefRequest && view.sendTarget == nil
+                  && view.notice.stringValue.contains("서버를 업데이트"), "legacy gate explains unsupported assignment")
+        type("구판 실장 의뢰 초안")
+        let file = try attachment("legacy.txt", text: "never uploaded")
+        view.editor.editor.onSubmit?()
+        await pause(0.15)
+        let counts = try await metric()
+        try check(counts == ["sends": 0, "uploads": 0] && controller.draft.text == "구판 실장 의뢰 초안"
+                  && controller.draft.attachments == [file], "legacy gate preserves draft and never falls back to DM")
+        print("PROJECT_COMPOSER_LEGACY_PASS sends=0 uploads=0")
+        return
+    }
     try check(chief.chosen && !reply.isEnabled && view.sendTarget?.employee == "default"
               && view.history.contents.map(\.id) == ["line:room-thread-empty"], "room entry defaults to chief")
     type("@비서실장 요청 원문")

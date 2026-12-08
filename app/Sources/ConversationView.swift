@@ -844,7 +844,7 @@ import UniformTypeIdentifiers
             return controller.projectDirectAvailable(direct.key.employee) ? direct.key : nil
         }
         if groupID != nil, projectRequestMode {
-            return controller.projectChiefAvailable ? controller.projectRequestDraftKey : nil
+            return controller.projectChiefBlock == nil ? controller.projectRequestDraftKey : nil
         }
         let key = replyMode ? controller.model.selected : interruptible ?? controller.model.selected
         return key.flatMap { controller.model.allowsChatNavigation($0, allowDraft: true) ? $0 : nil }
@@ -1037,8 +1037,8 @@ import UniformTypeIdentifiers
                     ? "받는 직원 · " + name : name + " · " + ConversationController.projectDirectUnavailable
             } else if blockedProjectPreview {
                 notice.stringValue = ConversationController.projectDirectUnavailable
-            } else if projectRequestMode && !controller.projectChiefAvailable {
-                notice.stringValue = ConversationController.projectChiefUnavailable
+            } else if projectRequestMode, let blocked = controller.projectChiefBlock {
+                notice.stringValue = blocked
             } else if let id = draft.answerTo, controller.notice.isEmpty {
                 if controller.canSend && !controller.client.supportsProjectReply { notice.stringValue = ConversationController.projectReplyUpgrade }
                 else if let target = model.messages[id] {

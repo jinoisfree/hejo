@@ -50,6 +50,54 @@ async def patch_layout(http, hub, token, values, at=10):
     return document["rev"]
 
 
+async def test_chief_request_requires_negotiated_member_and_keeps_ordinary_dm_separate(
+    gate, client, runner, airport, hub, http, monkeypatch,
+):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    gate.project_assignment_enabled = True  # This test exercises ingress independently of Hermes tool loading.
+    token, gate_key = await member(http, hub, "fixture-chief")
+    (airport / "hejo" / "hub.json").write_text(
+        json.dumps({"url": f"http://127.0.0.1:{hub.port}", "gate_key": gate_key}))
+    gate.hub = HubLink(airport)
+    features = ["rooms", "project_chief_request"]
+    scoped, welcome = await client.open(token=token, features=features)
+    local, local_welcome = await client.pair(features=features)
+    assert welcome["project_chief_request"] is True and "project_chief_request" not in local_welcome
+
+    def frame(**fields):
+        ref = identifier()
+        return {"v": 1, "type": "send", "id": ref, "client_msg_id": ref, "thread": identifier(),
+                "employee": "default", "text": "fixture chief request", "files": [], **fields}
+
+    async def response(ws, request):
+        await ws.send_json(request)
+        while True:
+            row = await client.read(ws)
+            if request["id"] in (row.get("client_msg_id"), row.get("ref")):
+                return row
+
+    try:
+        request = frame(project_chief_request=True)
+        assert (await response(local, request))["code"] == "invalid_frame"
+        for selector in ({"employee": "beta"}, {"room": identifier()}, {"targeted": True},
+                         {"project_direct_dm": True}, {"project_chief_request": False}):
+            assert (await response(scoped, {**request, **selector}))["code"] == "invalid_frame"
+        assert gate.journal.head == 0 and runner.events == []
+        owner = await response(scoped, request)
+        assert owner["role"] == "owner" and "project_chief_request" not in owner and "_meta" not in owner
+        replay = await response(scoped, request)
+        assert replay == owner and gate.journal.head == 1
+        assert (await response(scoped, {**request, "text": "fixture changed"}))["code"] == "project_chief_unavailable"
+        ordinary = await response(scoped, frame())
+        await wait_for_turns(runner, 2)
+        assert [event.metadata for event in runner.events] == [{"hejo_project_chief_request": owner["msg_id"]}, {}]
+        chief, plain = gate.journal.records
+        assert chief["_meta"]["project_chief_request"] is True and chief["_meta"]["project_member_scope"]
+        assert "project_member_scope" not in plain["_meta"] and plain["msg_id"] == ordinary["msg_id"]
+    finally:
+        await asyncio.gather(scoped.close(), local.close())
+
+
 async def test_project_followup_uses_reporter_and_replays_only_the_matching_scoped_send(
     gate, client, runner, airport, hub, http, monkeypatch,
 ):

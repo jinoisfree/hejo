@@ -67,6 +67,7 @@ class Connection:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hub_token: str = None  # set for hub-issued sign-ins; re-checked with the hub while connected
     member_scope: str | None = None  # internal proof from the connection's initial hub verification
+    project_chief_request: bool = False
     features: set = field(default_factory=set)
 
     deadline_waiters: set = field(default_factory=set)
@@ -475,7 +476,8 @@ class GateServer:
                 else:
                     device_id, hub_token, member_scope = await self.authenticate(
                         hello["token"], fresh=True,
-                        include_member_scope=bool({"project_direct_dm", "project_report_follow"} & features))
+                        include_member_scope=bool({"project_direct_dm", "project_report_follow",
+                                                   "project_chief_request"} & features))
             except AuthRejected as exc:
                 if exc.reason == 'hub_unavailable':
                     # Old apps treat unknown pre-welcome frames as retryable protocol
@@ -486,6 +488,8 @@ class GateServer:
                                     "reason": exc.reason})
                 return ws
             conn = Connection(ws, device_id, replaying=True, hub_token=hub_token,
+                              project_chief_request=(self.adapter.project_assignment_enabled
+                                                     and member_scope is not None and "project_chief_request" in features),
                               member_scope=member_scope, features=features)
             welcome = {"v": 1, "type": "welcome", "device_id": device_id,
                        "gate_version": "1.0.0", **self.roster_fields(conn),
@@ -500,6 +504,8 @@ class GateServer:
                 welcome["project_report_follow"] = True
             if conn.project_followup:
                 welcome["project_followup_for"] = True
+            if conn.project_chief_request:
+                welcome["project_chief_request"] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)
@@ -557,6 +563,7 @@ class GateServer:
                     elif frame["type"] == "send":
                         if ("answer_to" in frame and "project_reply_to" not in conn.features
                                 or "project_direct_dm" in frame and "project_direct_dm" not in conn.features
+                                or "project_chief_request" in frame and not conn.project_chief_request
                                 or "project_followup_for" in frame and not conn.project_followup):
                             await self.error("invalid_frame", frame.get("id"), conn)
                         else:

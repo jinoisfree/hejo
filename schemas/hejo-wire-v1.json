@@ -401,6 +401,10 @@
           "type": "boolean",
           "description": "Advertised to clients requesting report replies on an authenticated report-follow connection."
         },
+        "project_chief_request": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting project assignments on a hub-authenticated member connection."
+        },
         "project_direct_profiles": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
@@ -627,6 +631,9 @@
         "project_direct_dm": {
           "const": true
         },
+        "project_chief_request": {
+          "const": true
+        },
         "targeted": {
           "type": "boolean"
         },
@@ -676,6 +683,13 @@
         "project_followup_for": ["id", "room", "thread"]
       },
       "dependentSchemas": {
+        "project_chief_request": {
+          "required": ["id", "thread"],
+          "properties": { "employee": { "const": "default" } },
+          "not": { "anyOf": [{ "required": ["room"] }, { "required": ["targeted"] },
+                             { "required": ["project_direct_dm"] }, { "required": ["project_followup_for"] },
+                             { "required": ["answer_to"] }] }
+        },
         "project_followup_for": {
           "not": { "anyOf": [{ "required": ["answer_to"] }, { "required": ["project_direct_dm"] }, { "required": ["targeted"] }] }
         }
