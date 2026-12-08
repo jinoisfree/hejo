@@ -315,7 +315,7 @@ struct ConversationFailedSend: Identifiable {
     private(set) var drafts: [ConversationKey: ConversationDraft] = [:]
     /// The current composer's auto/new/thread place; bubbles use their real thread directly.
     var composeKey:ConversationKey?
-    private static let projectChiefID = "default"
+    static let projectChiefID = "default"
     static let projectChiefUnavailable = "비서실장 기본 프로필이 없어요."
     let projectRequestDraftKey = ConversationKey(employee: ConversationController.projectChiefID, thread: UUID().uuidString.lowercased())
     var projectChiefAvailable: Bool { model.employees.contains { $0.id == Self.projectChiefID } }

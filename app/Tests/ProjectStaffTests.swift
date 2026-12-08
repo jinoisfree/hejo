@@ -1,0 +1,186 @@
+import AppKit
+
+@MainActor func projectStaffTests(_ args: [String]) async throws {
+    let root = URL(fileURLWithPath: args[2]), address = args[3], output = URL(fileURLWithPath: args[4])
+    let data = try Data(contentsOf: root.appendingPathComponent("fixture.json"))
+    let ids = try homeRequire(JSONSerialization.jsonObject(with: data) as? [String: String], "fixture IDs")
+    let room = try homeRequire(ids["room"], "project room"), other = try homeRequire(ids["other"], "other room")
+    let key = ConversationKey(employee: room, thread: try homeRequire(ids["thread"], "selected thread"))
+    let store = try LocalStore(directory: root.appendingPathComponent("app"))
+    let client = GateClient(store: store, credentials: MemoryCredentials())
+    let controller = try testConversation(client: client), model = controller.model
+    let view = ConversationView(controller: controller, clipboardArea: root.appendingPathComponent("clipboard"))
+    let panel = view.projectStaff
+    view.reduceMotion = { true }
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
+                          styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    window.makeKeyAndOrderFront(nil)
+    defer { window.orderOut(nil); client.stop(); model.memberState.disconnect() }
+    try client.pair(address: address, code: "test_code-12", device: "project staff fixture")
+    try await waitFor { controller.canSend && model.groups.count == 2 && model.messages.count == 1 }
+    try await seedProjectLayout(model, room: room, more: [other])
+    view.setSidebarWidth(ConversationSidebar.expandedWidth)
+    let section = model.sidebar.zone(room)
+    if model.sidebar.sections.first(where: { $0.id == section })?.open != true { model.toggleSection(section) }
+    let roomRow = try homeRequire(view.rowIndex(for: room), "existing project room row")
+    view.employeeTable.selectRowIndexes(IndexSet(integer: roomRow), byExtendingSelection: false)
+    let threadRow = try homeRequire(view.roomThreadList.rows.firstIndex { $0.key == key }, "existing project thread row")
+    view.roomThreadList.table.selectRowIndexes(IndexSet(integer: threadRow), byExtendingSelection: false)
+
+    func layout() {
+        view.layoutSubtreeIfNeeded()
+        panel.layoutSubtreeIfNeeded()
+    }
+    func names(_ range: ClosedRange<Int>) -> [String] { range.map { "시험 직원 \($0)" } }
+    func queue() -> [NSButton] {
+        layout()
+        return homeDescendants(panel, NSButton.self).filter {
+            !$0.isHidden && $0.accessibilityLabel()?.hasPrefix("시험 직원 ") == true
+        }.sorted { $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY }
+    }
+    func queueNames() -> [String] { queue().compactMap { $0.accessibilityLabel() } }
+    func button(_ label: String) -> NSButton? {
+        homeDescendants(panel, NSButton.self).first { !$0.isHidden && $0.accessibilityLabel() == label }
+    }
+    func figure(_ label: String) -> [NSImageView] {
+        homeDescendants(panel, NSImageView.self).filter { !$0.isHidden && $0.isAccessibilityElement() && $0.accessibilityLabel() == label }
+    }
+    func controlsFit() -> Bool {
+        let controls = homeDescendants(panel, NSButton.self).filter { !$0.isHidden }
+        return controls.allSatisfy {
+            let rect = $0.convert($0.bounds, to: panel.contentView)
+            return panel.contentView.bounds.contains(rect) && $0.isEnabled
+        }
+    }
+    func keyEvent(_ code: UInt16, _ characters: String) throws -> NSEvent {
+        try homeRequire(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: window.windowNumber, context: nil, characters: characters,
+                                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code),
+                        "native key event")
+    }
+    func metric(_ step: String = "counts") async throws -> [String: Int] {
+        let url = try homeRequire(URL(string: "http://" + address + "/fixture/" + step), "metric URL")
+        let (data, _) = try await URLSession.shared.data(from: url)
+        return try homeRequire(JSONSerialization.jsonObject(with: data) as? [String: Int], "fixture counts")
+    }
+    func capture(_ name: String) throws {
+        layout()
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        let bitmap = try homeRequire(view.bitmapImageRepForCachingDisplay(in: view.bounds), "native capture")
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let source = NSImage(size: view.bounds.size)
+        source.addRepresentation(bitmap)
+        let flat = NSImage(size: view.bounds.size, flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            source.draw(in: rect)
+            return true
+        }
+        let tiff = try homeRequire(flat.tiffRepresentation, "capture TIFF")
+        let png = try homeRequire(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]), "PNG capture")
+        try png.write(to: output.appendingPathComponent(name))
+    }
+
+    let replyDraft = "작성 중인 답글 초안", chiefDraft = "실장에게 쓸 별도 초안"
+    view.editor.editor.insertText(replyDraft, replacementRange: NSRange(location: 0, length: 0))
+    let file = root.appendingPathComponent("draft.txt")
+    try Data("fixture attachment".utf8).write(to: file)
+    controller.addAttachments([file])
+    controller.setText(chiefDraft, for: controller.projectRequestDraftKey)
+    func checkWorkspace() throws {
+        try check(model.selectionIdentity == room && model.selected == key
+                  && view.rowIndex(for: room) == view.employeeTable.selectedRow
+                  && view.sendTarget == key && view.replyMode && view.history.contents.map(\.id) == [key.thread]
+                  && view.roomThreadList.rows.firstIndex(where: { $0.key == key }) == view.roomThreadList.table.selectedRow,
+                  "room, selected chat row, body, and reply destination stay unchanged")
+        try check(controller.draft.text == replyDraft && view.editor.editor.string == replyDraft
+                  && controller.draft.attachments == [file]
+                  && controller.draft(for: controller.projectRequestDraftKey).text == chiefDraft, "both drafts and reply attachment stay unchanged")
+    }
+
+    try await waitFor { controller.avatar("alpha").image != nil }
+    layout()
+    let roomScroll = try homeRequire(view.employeeTable.enclosingScrollView, "room list scroll")
+    try check(panel.frame.maxY <= roomScroll.frame.minY && panel.frame.minX == roomScroll.frame.minX
+              && panel.frame.width == roomScroll.frame.width, "panel is above the existing room table in the same column")
+    try check(queueNames() == names(1...1) && button("대기 직원 더보기") == nil, "one waiting employee has no overflow")
+    let chiefLabel = "비서실장 · 시험 기본 프로필"
+    try check(figure(chiefLabel).count == 1, "the single chief portrait has an accessibility name")
+    try check(queue().allSatisfy { $0.title.isEmpty && $0.toolTip == $0.accessibilityLabel() },
+              "waiting portraits expose names through tooltip and accessibility")
+    let portraitData = try homeRequire(queue().first?.image?.tiffRepresentation, "rendered roster picture")
+    let portraitBitmap = try homeRequire(NSBitmapImageRep(data: portraitData), "roster bitmap")
+    let center = try homeRequire(portraitBitmap.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB), "picture color")
+    try check(center.blueComponent > 0.65 && center.redComponent < 0.35, "panel renders the decoded server picture: \(center)")
+    try capture("waiting-1.png")
+    try homeRequire(queue().first, "only waiting portrait").performClick(nil)
+    try check(queue().isEmpty && figure("사용자").count == 1 && figure("시험 직원 1").count == 1,
+              "one waiting employee can be previewed with an empty queue")
+    try homeRequire(button("미리보기 취소"), "single-employee cancel").performClick(nil)
+    try check(queueNames() == names(1...1), "single-employee cancellation restores the portrait")
+    try checkWorkspace()
+
+    _ = try await metric("7")
+    try await waitFor { model.employees.count == 8 && controller.avatar("alpha").image != nil }
+    try check(queueNames() == names(1...7) && button("대기 직원 더보기") == nil, "seven visible in roster order, without overflow")
+    try capture("waiting-7.png")
+
+    _ = try await metric("8")
+    try await waitFor { model.employees.count == 9 && controller.avatar("alpha").image != nil }
+    try check(queueNames() == names(1...7) && button("대기 직원 더보기") != nil, "eight waiting have seven portraits and an overflow control")
+    try capture("waiting-8.png")
+    let more = try homeRequire(button("대기 직원 더보기"), "overflow button")
+    try check(window.makeFirstResponder(more) && window.firstResponder === more, "overflow is keyboard focusable")
+    try more.keyDown(with: keyEvent(49, " "))
+    try check(queueNames() == names(1...8) && button("대기 직원 접기") === more, "Space expands all staff in roster order")
+    let eighth = try homeRequire(queue().last, "expanded eighth employee")
+    try more.keyDown(with: keyEvent(48, "\t"))
+    try check(window.firstResponder === eighth, "tab order proceeds from overflow to its revealed employee")
+    try capture("waiting-expanded.png")
+    try eighth.keyDown(with: keyEvent(36, "\r"))
+    try check(figure("시험 직원 8").count == 1 && figure("사용자").count == 1, "Return previews the chosen employee and one user")
+    let cancel = try homeRequire(button("미리보기 취소"), "cancel button")
+    try cancel.keyDown(with: keyEvent(49, " "))
+    try check(queueNames() == names(1...7) && button("대기 직원 더보기") != nil && figure("사용자").isEmpty,
+              "cancelling the overflow choice restores the initial queue and more control")
+    try checkWorkspace()
+
+    window.setContentSize(NSSize(width: PetLayout.minimumChatSize.width, height: 430))
+    try check(queueNames() == names(1...7) && controlsFit(), "normal height at minimum width fits all collapsed controls")
+    let first = try homeRequire(queue().first, "first waiting portrait")
+    let firstSlotX = first.frame.minX
+    first.performClick(nil)
+    try check(queueNames() == names(2...8) && queue().first?.frame.minX == firstSlotX
+              && button("대기 직원 더보기") == nil && controlsFit(),
+              "a promoted employee leaves a compact queue with the eighth person filling in")
+    let user = try homeRequire(figure("사용자").first, "one user symbol")
+    let preview = try homeRequire(figure("시험 직원 1").first, "chosen staff portrait")
+    try check(figure("사용자").count == 1 && figure(chiefLabel).count == 1
+                  && user.frame.midX == preview.frame.midX && user.frame.minY < preview.frame.minY,
+              "preview centers one user above the selected staff, with a single chief slot")
+    try checkWorkspace()
+    try capture("minimum-preview.png")
+
+    window.setContentSize(PetLayout.minimumChatSize)
+    layout()
+    try check(view.bounds.contains(panel.frame) && roomScroll.frame.height >= 44
+              && panel.frame.maxY <= roomScroll.frame.minY, "shortest window preserves a scrollable room list")
+    let threadList = view.roomThreadList
+    threadList.search.stringValue = "선택한"
+    threadList.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: threadList.search))
+    let last = try homeRequire(queue().last, "last visible queue button")
+    try check(window.makeFirstResponder(last)
+              && panel.contentView.bounds.contains(last.convert(last.bounds, to: panel.contentView)),
+              "keyboard focus scrolls the queue into view in the shortest window")
+    try check(view.handleWorkspaceKey(keyEvent(53, "\u{1b}")), "Escape cancels the preview")
+    try check(queueNames() == names(1...7) && figure("사용자").isEmpty && threadList.search.stringValue == "선택한",
+              "Escape restores the original roster order and leaves the thread search alone")
+    try checkWorkspace()
+
+    let counts = try await metric()
+    try check(counts["sends"] == 0 && counts["uploads"] == 0 && (counts["pictures"] ?? 0) > 0,
+              "staff UI reads a portrait without sending or uploading a draft")
+    print("AT-PD-04A APPKIT PASS roster=1,7,8 minimum=360x180 focus_and_preview=preserved")
+}

@@ -44,6 +44,7 @@ import UniformTypeIdentifiers
     var onOpenURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var homePetImage:NSImage?
     private let employeeScroll=EmployeeMenuScroll()
+    let projectStaff = ProjectStaffPanel(frame: .zero)
     let employeeSearch=NSSearchField(), search=NSSearchField()
     let searchResults=WorkspaceResults(frame:.zero)
     let roomThreadList = RoomThreadList(frame: .zero)
@@ -167,7 +168,8 @@ import UniformTypeIdentifiers
         employeeScroll.onBlankDoubleClick={ [weak self] in self?.cycleSidebarWidth() }
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
-        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList] { addSubview(view) }
+        for view in [headerDrag,brandDrag,island,employeeScroll,projectStaff,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList] { addSubview(view) }
+        projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
         composerFaces.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
         composerFaceScroll.documentView=composerFaces;composerFaceScroll.drawsBackground=false
@@ -577,7 +579,10 @@ import UniformTypeIdentifiers
         if event.modifierFlags.contains(.command),["f","ㄹ"].contains(event.charactersIgnoringModifiers?.lowercased() ?? "") {openSearch();return true}
         if let input=window?.firstResponder as? NSTextView,input.hasMarkedText() {return false}
         if groupID != nil {
-            return event.keyCode == 53 && (roomThreadList.clearSearch() || controller.cancelProjectOpinion())
+            guard event.keyCode == 53 else { return false }
+            if let focus = window?.firstResponder as? NSView, focus.isDescendant(of: projectStaff),
+               projectStaff.cancelPreview() { return true }
+            return roomThreadList.clearSearch() || controller.cancelProjectOpinion() || projectStaff.cancelPreview()
         }
         guard searchOpen else{return false}
         switch event.keyCode {
@@ -823,7 +828,14 @@ import UniformTypeIdentifiers
             ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
             let selected=model.selected
             if groupID != nil, searchOpen { resetWorkspaceSearch() }
-            roomThreadList.setScope(groupID.map { _ in placeNamespace })
+            let projectScope = groupID.map { _ in placeNamespace }
+            roomThreadList.setScope(projectScope)
+            let people = projectScope == nil ? [] : model.employees.map {
+                ProjectStaffPanel.Portrait(id: $0.id, name: $0.name, avatar: controller.avatar($0.id))
+            }
+            let chiefID = ConversationController.projectChiefID
+            projectStaff.show(scope: projectScope, portraits: people.filter { $0.id != chiefID },
+                              chief: people.first { $0.id == chiefID })
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar
             let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=sidebarUsesList,searching=list && !query.isEmpty
@@ -975,7 +987,13 @@ import UniformTypeIdentifiers
         let islandWidth=island.fittedWidth(limit:max(0,workspaceWidth-24))
         island.frame=CGRect(x:workspaceX+12,y:7,width:islandWidth,height:30);island.layoutSubtreeIfNeeded()
         if employeeSearch.superview !== sidebarSearch {sidebarSearch.addSubview(employeeSearch)}
-        employeeScroll.frame=CGRect(x:0,y:44,width:left,height:max(1,h-72))
+        let navigationHeight = max(0, h - 72)
+        // Leave room navigation scrollable even when the preview or queue needs extra rows.
+        let staffBudget = max(0, min(navigationHeight - 44, max(64, navigationHeight * 0.42)))
+        let staffHeight = grouped && left > 0 ? min(projectStaff.fittingHeight(width: left), staffBudget) : 0
+        projectStaff.isHidden = staffHeight == 0
+        projectStaff.frame = CGRect(x: 0, y: 44, width: left, height: staffHeight)
+        employeeScroll.frame = CGRect(x: 0, y: 44 + staffHeight, width: left, height: max(1, navigationHeight - staffHeight))
         employeeTable.tableColumns.first?.width=employeeScroll.contentSize.width; employeeTable.frame.size.width=employeeScroll.contentSize.width
         brandDrag.isHidden=left==0; brand.isHidden=left==0; version.isHidden=left==0; employeeScroll.isHidden=left==0
         handle.isHidden=left==0;handle.frame=CGRect(x:max(0,workspaceX-4),y:0,width:8,height:h)
