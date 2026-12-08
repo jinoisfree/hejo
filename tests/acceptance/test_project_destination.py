@@ -227,8 +227,8 @@ async def test_project_destination_rechecks_live_room_thread_and_employee(gate, 
         # Participation can change while the gate waits for the hub.
         get_layout = gate.hub.project_layout
 
-        async def read_then_revoke():
-            response = await get_layout()
+        async def read_then_revoke(**options):
+            response = await get_layout(**options)
             policy.write_text("routing:\n  project_direct_profiles: []\n")
             return response
 
@@ -265,6 +265,7 @@ async def test_project_destination_rechecks_live_room_thread_and_employee(gate, 
                     {**valid, "cutover": cutover(rooms["keep"], True)},
                     {**valid, "cutover": {"version": 2, "room": rooms["keep"], "seq": boundary}},
                     {**valid, "rooms": ["not-a-uuid"]},
+                    {**valid, "member_scope": "not-a-uuid"},
                     {**valid, "rooms": [rooms["keep"], rooms["keep"]]},
                 ):
                     responses.put_nowait(malformed)

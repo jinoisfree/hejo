@@ -213,13 +213,19 @@ class Hub:
         device_id, owner = self.store.device((await self.body(request))["token"])
         if owner != member:
             raise Rejected("unknown")  # another member's device must never open this member's Hermes
-        return web.json_response({"device_id": device_id})
+        result = {"device_id": device_id}
+        if request.headers.get("X-Hejo-Member-Scope") == "1":
+            result["member_scope"] = member
+        return web.json_response(result)
 
     async def project_layout(self, request):
         member = self.gate_member(request)
         if request.query or await self.body(request) != {}:
             raise Rejected("bad_request")
-        return web.json_response(self.state.project_layout(member))
+        result = self.state.project_layout(member)
+        if request.headers.get("X-Hejo-Member-Scope") == "1":
+            result["member_scope"] = member
+        return web.json_response(result)
 
     async def reset(self, request):
         member = self.gate_member(request)

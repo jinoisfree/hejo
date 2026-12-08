@@ -13,7 +13,7 @@ from gateway.config import Platform
 from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent
 from .auth import AuthStore
-from .hub import HubLink
+from .hub import HubLink, valid_member_scope
 from .journal import Journal, HejoJournalError
 from . import roster
 from . import buttons as native_buttons
@@ -555,15 +555,18 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         journal, hub = self.journal, self.hub
         request = next((row for row in journal.records
                         if row["type"] == "message" and row["msg_id"] == request_id), None)
+        metadata = request.get("_meta", {}) if request else {}
+        member_scope = metadata.get("project_member_scope")
         if (request is None or request["role"] != "owner" or "room" in request
-                or request.get("_meta", {}).get("project_direct_dm") is not True
+                or metadata.get("project_direct_dm") is not True or not valid_member_scope(member_scope)
                 or not self._project_request_active(request)):
             raise ValueError("project_direct_unavailable")
 
-        layout = await hub.project_layout()
+        layout = await hub.project_layout(include_member_scope=True)
         # Re-read local admission rules after awaiting the hub and take the journal view
         # without yielding again. The result is scoped to this journal and hub link.
-        if self.journal is not journal or self.hub is not hub or not self._project_request_active(request):
+        if (layout.get("member_scope") != member_scope or self.journal is not journal
+                or self.hub is not hub or not self._project_request_active(request)):
             raise ValueError("project_direct_unavailable")
         employee, cutover = request["employee"], layout["cutover"]["seq"]
         threads = {
@@ -813,6 +816,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 internal = {"files":registrations, **({"recipients":targets} if room else {})}
                 if project_direct:
                     internal["project_direct_dm"] = True
+                    if conn.member_scope is not None:
+                        internal["project_member_scope"] = conn.member_scope
                 msg_id = str(uuid.uuid4())
                 await self._record({"type":"message", "msg_id":msg_id, "employee":employee,
                     "thread":thread, "role":"owner", "text":frame["text"], "files":attachments,

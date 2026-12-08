@@ -66,6 +66,7 @@ class Connection:
     overflow: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hub_token: str = None  # set for hub-issued sign-ins; re-checked with the hub while connected
+    member_scope: str | None = None  # internal proof from the connection's initial hub verification
     features: set = field(default_factory=set)
 
     deadline_waiters: set = field(default_factory=set)
@@ -408,14 +409,17 @@ class GateServer:
             raise FrameError("too_large", ref)
         return frame
 
-    async def authenticate(self, token, *, fresh=False):
-        """(device id, hub token or None): this gate's own devices first, then the member's hub sign-ins."""
+    async def authenticate(self, token, *, fresh=False, include_member_scope=False):
+        """Authenticate a local device or a hub sign-in, with optional member proof for a new connection."""
         try:
-            return self.adapter.auth.authenticate(token), None
+            return self.adapter.auth.authenticate(token), None, None
         except AuthRejected as exc:
             if exc.reason != "unknown" or not self.adapter.hub.enabled:
                 raise
-        return await self.adapter.hub.verify(token, fresh=fresh), token
+        if include_member_scope:
+            device_id, member_scope = await self.adapter.hub.verify(token, fresh=True, include_member_scope=True)
+            return device_id, token, member_scope
+        return await self.adapter.hub.verify(token, fresh=fresh), token, None
 
     @staticmethod
     def peer(request):
@@ -446,6 +450,8 @@ class GateServer:
             paired = "token" not in hello
             peer = self.peer(request)
             auth, name, hub_token = self.adapter.auth, hello["device_name"], None
+            features = set(hello.get("features", []))
+            member_scope = None
             try:
                 if "local" in hello:
                     # Password reset without the old password: only on the Mac that runs this member's Hermes.
@@ -457,7 +463,8 @@ class GateServer:
                 elif "pair_code" in hello:
                     device_id, token = auth.pair(hello["pair_code"], name)
                 else:
-                    device_id, hub_token = await self.authenticate(hello["token"], fresh=True)
+                    device_id, hub_token, member_scope = await self.authenticate(
+                        hello["token"], fresh=True, include_member_scope="project_direct_dm" in features)
             except AuthRejected as exc:
                 if exc.reason == 'hub_unavailable':
                     # Old apps treat unknown pre-welcome frames as retryable protocol
@@ -467,7 +474,8 @@ class GateServer:
                 await ws.send_json({"v": 1, "type": "pair_rejected" if paired else "auth_rejected",
                                     "reason": exc.reason})
                 return ws
-            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=set(hello.get("features", [])))
+            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token,
+                              member_scope=member_scope, features=features)
             welcome = {"v": 1, "type": "welcome", "device_id": device_id,
                        "gate_version": "1.0.0", **self.roster_fields(conn),
                        "head_seq": self.adapter.journal.head}
