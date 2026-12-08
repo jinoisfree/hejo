@@ -52,12 +52,25 @@ import UniformTypeIdentifiers
         let id = model.selectionIdentity
         return model.groups[id] == nil ? nil : id
     }
-    private var roomThreadListWidth: CGFloat {
-        guard groupID != nil else { return 0 }
-        let left = min(sidebarWidth, max(0, bounds.width - 100))
-        return min(216, floor(max(0, bounds.width - left - drawerShownWidth) * 0.36))
+    private var chatColumns: (sidebar: CGFloat, drawer: CGFloat, threads: CGFloat, contentX: CGFloat, contentWidth: CGFloat) {
+        let width = bounds.width
+        let grouped = groupID != nil
+        let drawer = grouped ? min(drawerShownWidth, max(0, width - PetLayout.minimumChatSize.width)) : drawerShownWidth
+        var sidebar = min(sidebarWidth, max(0, width - 100))
+        // Keep space for both a readable list and the editor at the supported minimum.
+        if grouped, width - drawer - sidebar < 268 {
+            sidebar = min(sidebar, ConversationSidebar.width)
+        }
+        let workspaceWidth = max(0, width - sidebar - drawer)
+        let threads = grouped ? min(216, floor(workspaceWidth * 0.36)) : 0
+        return (sidebar, drawer, threads, sidebar + drawer + threads, workspaceWidth - threads)
     }
-    let noticeBar=WorkspaceDocumentStack(), failureBar=NSStackView()
+    private var sidebarUsesList: Bool {
+        ConversationSidebar.isList(groupID == nil ? sidebarWidth : chatColumns.sidebar)
+    }
+    private var renderedSidebarUsesList = false
+    let noticeBar=WorkspaceDocumentStack(), failureBar=WorkspaceDocumentStack()
+    private let failureScroll = NSScrollView()
     private(set) var searchGroups:[WorkspaceSearch.Group]=[]
     private(set) var searchSelection=0
     private var searchGeneration=UUID(), searchInput="", searchSeq = -1
@@ -142,7 +155,7 @@ import UniformTypeIdentifiers
         employeeScroll.onBlankDoubleClick={ [weak self] in self?.cycleSidebarWidth() }
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
-        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,noticeIcon,roomThreadList] { addSubview(view) }
+        for view in [headerDrag,brandDrag,island,employeeScroll,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList] { addSubview(view) }
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
         composerFaces.reduceMotion={ [weak self] in self?.reduceMotion() ?? true }
         composerFaceScroll.documentView=composerFaces;composerFaceScroll.drawsBackground=false
@@ -159,6 +172,10 @@ import UniformTypeIdentifiers
         employeeSearch.placeholderString="검색"; employeeSearch.delegate=self; employeeSearch.font = .systemFont(ofSize:12)
         search.placeholderString="단어나 문장으로 검색"; search.delegate=self
         findRow.onClose={ [weak self] in _=self?.closeSearchIfOpen() }
+        failureScroll.drawsBackground = false
+        failureScroll.hasVerticalScroller = true
+        failureScroll.autohidesScrollers = true
+        failureScroll.scrollerStyle = .overlay
         noticeScroll.documentView=noticeBar;noticeScroll.drawsBackground=false;noticeScroll.hasHorizontalScroller=true;noticeScroll.autohidesScrollers=true;noticeScroll.scrollerStyle = .overlay;noticeScroll.wantsLayer=true;noticeScroll.layer?.masksToBounds=true
         searchResults.onChoose={ [weak self] _,line in self?.revealSearch(line) }
         roomThreadList.onSearch = { [weak self] in self?.refresh() }
@@ -548,6 +565,16 @@ import UniformTypeIdentifiers
         let alerts=next.filter{!$0.questions}.flatMap(\.messages).count
         if alerts>0 {let button=FileChip(title:"모두 읽음");button.isBordered=false;button.font = .systemFont(ofSize:11,weight:.medium);button.image=NSImage(systemSymbolName:"checkmark.circle",accessibilityDescription:nil);button.imagePosition = .imageLeading;button.contentTintColor = .secondaryLabelColor;button.toolTip="이 방의 알림 \(alerts)건을 모두 읽음으로";button.setAccessibilityLabel("알림 \(alerts)건 모두 읽음");button.invoke={model.readAllNotices(employee)};noticeBar.addArrangedSubview(button)}
         bannerMotion.target(shownNotices.isEmpty || controller.drawerOpen ? 0:1,now:motionTime(),immediate:reduceMotion())
+        let grouped = groupID != nil
+        func addFailureRow(_ row: NSStackView, label: NSTextField) {
+            failureBar.addArrangedSubview(row)
+            if grouped {
+                label.maximumNumberOfLines = 1
+                label.lineBreakMode = .byTruncatingTail
+                label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                row.widthAnchor.constraint(lessThanOrEqualTo: failureBar.widthAnchor).isActive = true
+            }
+        }
         let shownFailures=controller.shownFailures
         for failure in shownFailures {
             let row=NSStackView();row.spacing=6;row.toolTip=failure.reason
@@ -557,7 +584,7 @@ import UniformTypeIdentifiers
             let what=words.isEmpty ? "파일 \(failure.draft.attachments.count)개":String(words.prefix(40))+(failure.draft.attachments.isEmpty ? "":" · 파일 \(failure.draft.attachments.count)개")
             let title=NSTextField(labelWithString:"보내지 못함 · "+place+" · "+what);title.font = .systemFont(ofSize:11);title.lineBreakMode = .byTruncatingTail;row.addArrangedSubview(title)
             let restore=FileChip(title:"되살리기");restore.isBordered=false;restore.font = .systemFont(ofSize:11);restore.toolTip="보내지 못한 글을 원래 보내려던 곳의 입력창으로 되돌려요. 다시 보내기 전에는 보내지 않아요.";restore.invoke={ [weak controller] in controller?.restoreFailure(failure.id) };row.addArrangedSubview(restore)
-            let discard=FileChip(title:"지우기");discard.isBordered=false;discard.font = .systemFont(ofSize:11);discard.invoke={ [weak controller] in controller?.discardFailure(failure.id) };row.addArrangedSubview(discard);failureBar.addArrangedSubview(row)
+            let discard=FileChip(title:"지우기");discard.isBordered=false;discard.font = .systemFont(ofSize:11);discard.invoke={ [weak controller] in controller?.discardFailure(failure.id) };row.addArrangedSubview(discard);addFailureRow(row, label: title)
         }
         failureBar.wantsLayer=true;failureBar.layer?.cornerRadius=8;failureBar.layer?.backgroundColor=NSColor.systemRed.withAlphaComponent(0.08).cgColor
         let elsewhere=controller.elsewhereFailures
@@ -565,7 +592,7 @@ import UniformTypeIdentifiers
             let row=NSStackView();row.spacing=6
             let warning=NSImageView();warning.image=NSImage(systemSymbolName:"exclamationmark.circle",accessibilityDescription:nil);warning.contentTintColor = .systemRed;row.addArrangedSubview(warning)
             let label=NSTextField(labelWithString:"다른 방에서 보내지 못한 글 \(elsewhere.count)개");label.font = .systemFont(ofSize:11);row.addArrangedSubview(label)
-            let button=FileChip(title:"보러 가기");button.isBordered=false;button.font = .systemFont(ofSize:11);button.invoke={ [weak self] in self?.chooseEmployee(first.shown) };row.addArrangedSubview(button);failureBar.addArrangedSubview(row)
+            let button=FileChip(title:"보러 가기");button.isBordered=false;button.font = .systemFont(ofSize:11);button.invoke={ [weak self] in self?.chooseEmployee(first.shown) };row.addArrangedSubview(button);addFailureRow(row, label: label)
         }
         failureBar.isHidden=failureBar.arrangedSubviews.isEmpty
     }
@@ -670,7 +697,8 @@ import UniformTypeIdentifiers
             roomThreadList.setScope(groupID.map { _ in placeNamespace })
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar
-            let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=ConversationSidebar.isList(sidebarWidth),searching=list && !query.isEmpty
+            let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=sidebarUsesList,searching=list && !query.isEmpty
+            renderedSidebarUsesList = list
             sidebarRows=searching ? layout.items.filter{$0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
             if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
             if searching {
@@ -686,7 +714,7 @@ import UniformTypeIdentifiers
             composerFaces.homeStyle=model.isHome
             editor.editor.mentions=(model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
             addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
-            let rowHeight = ConversationSidebar.isList(sidebarWidth) ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
+            let rowHeight = sidebarUsesList ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
             updateSidebarRows()
             ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
@@ -785,72 +813,138 @@ import UniformTypeIdentifiers
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_layout", span) }
         super.layout()
-        let w=bounds.width,h=bounds.height,left=min(sidebarWidth,max(0,w-100)), x=left+drawerShownWidth, right=max(1,w-x), list=ConversationSidebar.isList(sidebarWidth)
-        todoDrawer.frame=CGRect(x:left,y:0,width:drawerShownWidth,height:h)
+        if renderedSidebarUsesList != sidebarUsesList { refresh() }
+        let columns = chatColumns
+        let w = bounds.width, h = bounds.height
+        let grouped = groupID != nil, list = sidebarUsesList
+        let left = columns.sidebar, workspaceX = left + columns.drawer
+        let workspaceWidth = max(0, w - workspaceX)
+        let x = columns.contentX, right = columns.contentWidth
+        todoDrawer.isHidden = columns.drawer <= 0
+        todoDrawer.frame=CGRect(x:left,y:0,width:columns.drawer,height:h)
         brandDrag.frame=CGRect(x:0,y:0,width:left,height:44); brand.frame=CGRect(x:0,y:7,width:left,height:18); version.frame=CGRect(x:0,y:26,width:left,height:12)
-        headerDrag.frame=CGRect(x:x,y:0,width:right,height:44)
-        let islandWidth=island.fittedWidth(limit:max(0,right-24))
-        island.frame=CGRect(x:x+12,y:7,width:islandWidth,height:30);island.layoutSubtreeIfNeeded()
+        headerDrag.frame=CGRect(x:workspaceX,y:0,width:workspaceWidth,height:44)
+        let islandWidth=island.fittedWidth(limit:max(0,workspaceWidth-24))
+        island.frame=CGRect(x:workspaceX+12,y:7,width:islandWidth,height:30);island.layoutSubtreeIfNeeded()
         if employeeSearch.superview !== sidebarSearch {sidebarSearch.addSubview(employeeSearch)}
         employeeScroll.frame=CGRect(x:0,y:44,width:left,height:max(1,h-72))
         employeeTable.tableColumns.first?.width=employeeScroll.contentSize.width; employeeTable.frame.size.width=employeeScroll.contentSize.width
         brandDrag.isHidden=left==0; brand.isHidden=left==0; version.isHidden=left==0; employeeScroll.isHidden=left==0
-        handle.isHidden=left==0;handle.frame=CGRect(x:max(0,x-4),y:0,width:8,height:h)
+        handle.isHidden=left==0;handle.frame=CGRect(x:max(0,workspaceX-4),y:0,width:8,height:h)
         sidebarBlank.isHidden=left==0;sidebarBlank.frame=CGRect(x:0,y:max(44,h-28),width:left,height:28)
         addRow.list=list;addRoom.isHidden=left==0 || (list && !employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
         addRoom.title=controller.model.hidden.isEmpty ? "방 추가":"방 추가 (\(controller.model.hidden.count))"
         addRoom.image=NSImage(systemSymbolName:"plus.circle",accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:list ? 12:17,weight:.medium))
         addRoom.imagePosition=list ? .imageLeading:.imageOnly;addRoom.alignment=list ? .left:.center
-        var y:CGFloat=44
-        findRow.isHidden = !searchOpen;findRow.frame=CGRect(x:x,y:y,width:right,height:40); if searchOpen { y+=40 }
-        let noticeHeight:CGFloat=notice.stringValue.isEmpty ? 0 : 38, attachmentsHeight:CGFloat=30*chipFraction
-        let inputHeight=max(42,editorHeight+22), composerHeight=10+32+6+attachmentsHeight+inputHeight+10
-        let failureHeight=CGFloat(failureBar.arrangedSubviews.count)*28
-        noticeScroll.isHidden=bannerFraction<=0 || searchOpen || controller.drawerOpen;noticeBar.isHidden=noticeScroll.isHidden;noticeScroll.frame=CGRect(x:x,y:y,width:right,height:38*bannerFraction);noticeScroll.alphaValue=bannerFraction
-        noticeBar.frame=CGRect(x:0,y:0,width:max(right,noticeBar.fittingSize.width),height:37)
-        CATransaction.begin();CATransaction.setDisableActions(true);noticeBar.layer?.setAffineTransform(CGAffineTransform(translationX:0,y:-38*(1-bannerFraction)));CATransaction.commit()
-        if !noticeScroll.isHidden {y+=38*bannerFraction}
-        let bottom=max(y,h-composerHeight-noticeHeight-failureHeight)
-        let threadWidth = roomThreadListWidth
-        roomThreadList.isHidden = groupID == nil
-        roomThreadList.frame = CGRect(x: x, y: y, width: threadWidth, height: max(0, bottom - y))
-        history.frame=CGRect(x:x+threadWidth,y:y,width:max(1,right-threadWidth),height:max(1,bottom-y)); notice.frame=CGRect(x:x+28,y:bottom+7,width:right-38,height:max(0,noticeHeight-10));noticeIcon.isHidden=noticeHeight==0;noticeIcon.frame=CGRect(x:x+10,y:bottom+9,width:13,height:13)
-        failureBar.frame=CGRect(x:x+10,y:bottom+noticeHeight+10+38,width:right-20,height:failureHeight)
-        let top=bottom+noticeHeight+10
-        let faceHeight:CGFloat=32,rowHeight:CGFloat=32
-        let replyWidth=(replyButton.title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:ComposerModeTrack.point,weight:replyMode ? .semibold:.regular)]).width+20
-        let newWidth=(newButton.title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:ComposerModeTrack.point,weight:replyMode ? .regular:.semibold)]).width+20
-        let modeHeight=ComposerModeTrack.height,modeWidth=replyWidth+newWidth+2*ComposerModeTrack.inset,modeY=top+(rowHeight-modeHeight)/2
-        modeBackground.frame=CGRect(x:x+10,y:modeY,width:modeWidth,height:modeHeight)
-        replyButton.frame=ComposerModeTrack.segment(in:modeBackground.frame,offset:0,width:replyWidth)
-        newButton.frame=ComposerModeTrack.segment(in:modeBackground.frame,offset:replyWidth,width:newWidth)
-        let natural=CGFloat(composerMembers.count)*34,faceWidth=min(natural,max(0,right-20-modeWidth-8-4))
-        composerFaceScroll.frame=CGRect(x:w-10-faceWidth,y:top+(rowHeight-faceHeight)/2,width:faceWidth,height:faceHeight)
-        composerFaces.frame=CGRect(x:0,y:0,width:natural,height:faceHeight)
-        attachmentScroll.frame=CGRect(x:x+10,y:top+38+failureHeight,width:right-20,height:attachmentsHeight); attachments.frame=CGRect(x:0,y:0,width:max(right-20,attachments.fittingSize.width),height:attachmentsHeight)
-        let line=top+38+failureHeight+attachmentsHeight
-        attachButton.frame=CGRect(x:x+10,y:line+inputHeight-38,width:38,height:38)
-        inputBackground.frame=CGRect(x:x+56,y:line,width:max(1,right-118),height:inputHeight); inputBackground.layer?.cornerRadius=inputHeight/2
-        editor.frame=CGRect(x:x+70,y:line+11,width:max(1,right-146),height:max(17,inputHeight-22))
-        draftHint.frame=CGRect(x:x+70,y:line+11,width:max(1,right-146),height:20)
-        sendButton.frame=CGRect(x:w-52,y:line+inputHeight-42,width:42,height:42)
+        let header: CGFloat = 44
+        let top = header + (searchOpen ? 40 : 0)
+        findRow.isHidden = !searchOpen
+        findRow.frame = CGRect(x: x, y: header, width: right, height: 40)
+        let wantedBanner = searchOpen || controller.drawerOpen ? 0 : 38 * bannerFraction
+        let wantedNotice: CGFloat = notice.stringValue.isEmpty ? 0 : 38
+        let wantedFailure = CGFloat(failureBar.arrangedSubviews.count) * 28
+        let wantedInput = max(42, editorHeight + 22)
+        let compact = grouped && h - top - wantedBanner - wantedNotice - wantedFailure - wantedInput - 58 - 30 * chipFraction < 44
+        let padding: CGFloat = compact ? 4 : 10
+        let rowHeight: CGFloat = compact ? 24 : 32
+        let modeBlock = rowHeight + (compact ? 2 : 6)
+        let attachmentHeight = (compact ? 26 : 30) * chipFraction
+        let fixedComposer = padding * 2 + modeBlock + attachmentHeight
+        let remaining = max(0, h - top - fixedComposer - 42)
+        let compactHistory: CGFloat = wantedNotice > 0 || wantedFailure > 0 ? 24 : 40
+        let historyReserve = compact ? min(compactHistory, remaining) : 0
+        let statusBudget = compact ? remaining - historyReserve : CGFloat.greatestFiniteMagnitude
+        let noticeBudget = compact ? max(0, statusBudget - min(28, wantedFailure)) : statusBudget
+        let noticeHeight = noticeBudget >= 13 ? min(wantedNotice, compact ? 18 : 38, noticeBudget) : 0
+        let failureHeight = min(wantedFailure, max(0, statusBudget - noticeHeight))
+        let bannerHeight = min(wantedBanner, max(0, statusBudget - noticeHeight - failureHeight))
+        let inputHeight = compact ? min(wantedInput, max(42, h - top - fixedComposer - noticeHeight - failureHeight - bannerHeight - historyReserve)) : wantedInput
+        let bottom = max(top + bannerHeight, h - fixedComposer - inputHeight - noticeHeight - failureHeight)
+
+        noticeScroll.isHidden = bannerHeight <= 0
+        noticeBar.isHidden = noticeScroll.isHidden
+        noticeScroll.frame = CGRect(x: x, y: top, width: right, height: bannerHeight)
+        noticeScroll.alphaValue = bannerFraction
+        noticeBar.frame = CGRect(x: 0, y: 0, width: max(right, noticeBar.fittingSize.width), height: 37)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        noticeBar.layer?.setAffineTransform(CGAffineTransform(translationX: 0, y: bannerHeight - 38))
+        CATransaction.commit()
+        roomThreadList.isHidden = !grouped
+        roomThreadList.frame = CGRect(x: workspaceX, y: header, width: columns.threads, height: max(0, h - header))
+        history.frame = CGRect(x: x, y: top + bannerHeight, width: right, height: max(0, bottom - top - bannerHeight))
+
+        let narrow = grouped && right < 240
+        let inset: CGFloat = narrow ? 8 : 10
+        let innerWidth = max(0, right - 2 * inset)
+        let noticeInset: CGFloat = compact ? 1 : 7
+        notice.maximumNumberOfLines = compact ? 1 : 0
+        notice.frame = CGRect(x: x + 28, y: bottom + noticeInset, width: max(0, right - 38), height: max(0, noticeHeight - (compact ? 2 : 10)))
+        noticeIcon.isHidden = noticeHeight < 13
+        noticeIcon.frame = CGRect(x: x + inset, y: bottom + (compact ? 2 : 9), width: 13, height: 13)
+
+        let modeTop = bottom + noticeHeight + padding
+        let failureFrame = CGRect(x: x + inset, y: modeTop + modeBlock, width: innerWidth, height: failureHeight)
+        placeFailureBar(failureFrame, documentHeight: wantedFailure, inRoom: grouped)
+
+        let replyWidth = (replyButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: ComposerModeTrack.point, weight: replyMode ? .semibold : .regular)]).width + 20
+        let newWidth = (newButton.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: ComposerModeTrack.point, weight: replyMode ? .regular : .semibold)]).width + 20
+        let modeHeight = ComposerModeTrack.height, modeWidth = replyWidth + newWidth + 2 * ComposerModeTrack.inset
+        modeBackground.frame = CGRect(x: x + inset, y: modeTop + (rowHeight - modeHeight) / 2, width: modeWidth, height: modeHeight)
+        replyButton.frame = ComposerModeTrack.segment(in: modeBackground.frame, offset: 0, width: replyWidth)
+        newButton.frame = ComposerModeTrack.segment(in: modeBackground.frame, offset: replyWidth, width: newWidth)
+        let natural = CGFloat(composerMembers.count) * 34
+        let faceHeight: CGFloat = 32
+        let faceWidth = min(natural, max(0, innerWidth - modeWidth - 12))
+        composerFaceScroll.frame = CGRect(x: x + right - inset - faceWidth, y: modeTop + (rowHeight - faceHeight) / 2, width: faceWidth, height: faceHeight)
+        composerFaces.frame = CGRect(x: 0, y: 0, width: natural, height: faceHeight)
+        attachmentScroll.frame = CGRect(x: x + inset, y: failureFrame.maxY, width: innerWidth, height: attachmentHeight)
+        attachments.frame = CGRect(x: 0, y: 0, width: max(innerWidth, attachments.fittingSize.width), height: attachmentHeight)
+        let line = attachmentScroll.frame.maxY
+        let attachSize: CGFloat = narrow ? 32 : 38
+        let sendSize: CGFloat = narrow ? 34 : 42
+        let inputGap: CGFloat = narrow ? 5 : 8
+        let textInset: CGFloat = narrow ? 9 : 14
+        attachButton.frame = CGRect(x: x + inset, y: line + inputHeight - attachSize, width: attachSize, height: attachSize)
+        sendButton.frame = CGRect(x: x + right - inset - sendSize, y: line + inputHeight - sendSize, width: sendSize, height: sendSize)
+        let fieldX = attachButton.frame.maxX + inputGap
+        let trailingGap: CGFloat = narrow ? 5 : 10
+        let fieldWidth = max(1, sendButton.frame.minX - fieldX - trailingGap)
+        inputBackground.frame = CGRect(x: fieldX, y: line, width: fieldWidth, height: inputHeight)
+        inputBackground.layer?.cornerRadius = inputHeight / 2
+        editor.frame = CGRect(x: fieldX + textInset, y: line + 11, width: max(1, fieldWidth - 2 * textInset), height: max(17, inputHeight - 22))
+        draftHint.frame = CGRect(x: editor.frame.minX, y: line + 11, width: editor.frame.width, height: 20)
         history.isHidden=searchOpen;searchResults.isHidden = !searchOpen
         searchResults.frame=history.frame
         layoutSidebarRails()
         drop.frame=CGRect(x:x,y:0,width:right,height:h)
         inputBackground.layer?.backgroundColor=NSColor.labelColor.withAlphaComponent(0.04).cgColor; inputBackground.layer?.borderColor=NSColor.labelColor.withAlphaComponent(0.18).cgColor
     }
+    private func placeFailureBar(_ frame: CGRect, documentHeight: CGFloat, inRoom: Bool) {
+        failureScroll.isHidden = !inRoom || frame.height == 0
+        if inRoom {
+            if failureScroll.documentView !== failureBar { failureScroll.documentView = failureBar }
+            failureScroll.frame = frame
+            failureBar.frame = CGRect(x: 0, y: 0, width: frame.width, height: documentHeight)
+        } else {
+            if failureScroll.documentView === failureBar {
+                failureScroll.documentView = nil
+                addSubview(failureBar, positioned: .above, relativeTo: failureScroll)
+            }
+            failureBar.frame = frame
+        }
+    }
     override func draw(_ dirtyRect:NSRect) {
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_draw", span) }
         let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
         (dark ? NSColor(white:0.07,alpha:0.4) : .clear).setFill(); bounds.fill()
-        let left=min(sidebarWidth,max(0,bounds.width-100)), x=left+drawerShownWidth
-        NSColor.labelColor.withAlphaComponent(0.035).setFill(); CGRect(x:x,y:0,width:max(0,bounds.width-x),height:44).fill()
+        let columns = chatColumns
+        let left = columns.sidebar, x = columns.contentX, workspaceX = left + columns.drawer
+        NSColor.labelColor.withAlphaComponent(0.035).setFill(); CGRect(x:workspaceX,y:0,width:max(0,bounds.width-workspaceX),height:44).fill()
         SidebarTone.column(dark:dark).setFill();CGRect(x:0,y:44,width:left,height:max(0,bounds.height-44)).fill()
-        CGRect(x:left,y:44,width:drawerShownWidth,height:max(0,bounds.height-44)).fill()
-        if drawerShownWidth>0 {SidebarTone.primary(0.1).setFill();CGRect(x:x-1,y:0,width:1,height:bounds.height).fill()}
-        if roomThreadListWidth > 0 {
+        CGRect(x:left,y:44,width:columns.drawer,height:max(0,bounds.height-44)).fill()
+        if columns.drawer>0 {SidebarTone.primary(0.1).setFill();CGRect(x:workspaceX-1,y:0,width:1,height:bounds.height).fill()}
+        if columns.threads > 0 {
             SidebarTone.column(dark: dark).setFill()
             roomThreadList.frame.fill()
             SidebarTone.primary(0.1).setFill()
@@ -858,7 +952,7 @@ import UniformTypeIdentifiers
                    width: 1, height: roomThreadList.frame.height).fill()
         }
         if !noticeScroll.isHidden {NSColor.labelColor.withAlphaComponent(0.04).setFill();CGRect(x:x,y:noticeScroll.frame.minY,width:max(0,bounds.width-x),height:noticeScroll.frame.height).fill();NSColor.labelColor.withAlphaComponent(0.1).setFill();CGRect(x:x,y:noticeScroll.frame.maxY-1,width:max(0,bounds.width-x),height:1).fill()}
-        let divideY=modeBackground.frame.minY-10
+        let divideY = groupID == nil ? modeBackground.frame.minY - 10 : history.frame.maxY
         SidebarTone.primary(0.1).setFill();CGRect(x:x,y:divideY,width:max(0,bounds.width-x),height:1).fill()
         if !notice.stringValue.isEmpty {SidebarTone.primary(0.06).setFill();CGRect(x:x,y:notice.frame.minY-7,width:bounds.width-x,height:notice.frame.height+10).fill()}
         SidebarTone.primary(0.1).setFill(); CGRect(x:left-1,y:0,width:1,height:bounds.height).fill(); CGRect(x:0,y:43,width:bounds.width,height:1).fill()
@@ -870,10 +964,10 @@ import UniformTypeIdentifiers
         case .search:return 52
         case .gap:return 4
         case .hitHeading:return 26
-        case .hit:if let line=controller.model.messages[sidebarRows[row].name] {return SidebarHitCell.height(line.text,query:employeeSearch.stringValue,width:sidebarWidth)};return 44
+        case .hit:if let line=controller.model.messages[sidebarRows[row].name] {return SidebarHitCell.height(line.text,query:employeeSearch.stringValue,width:chatColumns.sidebar)};return 44
         case .divider:return 19
-        case .section,.stack:return ConversationSidebar.isList(sidebarWidth) ? 29:36
-        default:return ConversationSidebar.isList(sidebarWidth) ? 58:72
+        case .section,.stack:return sidebarUsesList ? 29:36
+        default:return sidebarUsesList ? 58:72
         }
     }
     func tableView(_ tableView:NSTableView,rowViewForRow row:Int)->NSTableRowView? {
@@ -899,12 +993,12 @@ import UniformTypeIdentifiers
         cell.row=row;cell.name=row.name;cell.faces=header ? []:row.items.flatMap(\.members).map{(model.name($0),controller.avatar($0))}
         cell.picture=header ? nil:controller.pictures.image(row.picture) ?? (row.kind == .home && model.homeChannel==nil ? homePetImage:nil)
         cell.chosen=row.kind == .home ? model.isHome:!model.isHome && row.kind == .room && row.id==model.selected?.employee
-        cell.unread=row.unread;cell.muted=row.kind == .home ? model.home.settings.muted==true:model.muted.contains(row.id);cell.list=ConversationSidebar.isList(sidebarWidth);cell.pinned=model.pinned.contains(row.id);cell.dropTarget=dropSection != nil && row.zone==dropSection
+        cell.unread=row.unread;cell.muted=row.kind == .home ? model.home.settings.muted==true:model.muted.contains(row.id);cell.list=sidebarUsesList;cell.pinned=model.pinned.contains(row.id);cell.dropTarget=dropSection != nil && row.zone==dropSection
         cell.duration=reduceMotion() || window==nil ? 0:SidebarMotion.duration;cell.refreshChrome()
     }
     private func updateSidebarRows(){
         guard !sidebarUpdating else{return};sidebarUpdating=true;defer{sidebarUpdating=false}
-        let ids=sidebarRows.map(\.stableID)+(employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !ConversationSidebar.isList(sidebarWidth) ? ["add"]:[])
+        let ids=sidebarRows.map(\.stableID)+(employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !sidebarUsesList ? ["add"]:[])
         let old=renderedSidebarIDs;renderedSidebarIDs=ids
         let heights = ids.indices.map { tableView(employeeTable,heightOfRow:$0) }
         // Ordinary rows have fixed heights. Keep content/selection updates below, but
@@ -935,7 +1029,7 @@ import UniformTypeIdentifiers
             let header=sidebarRows[index],id=header.stableID;var last=index
             while last+1<sidebarRows.count && sidebarRows[last+1].kind == .room && sidebarRows[last+1].zone==header.zone {last+=1}
             let first=employeeTable.rect(ofRow:index),bottom=employeeTable.rect(ofRow:last),top=first.midY-9,end=last==index ? top+18:bottom.maxY-10
-            let path=CGPath(roundedRect:CGRect(x:ConversationSidebar.isList(sidebarWidth) ? 14:2,y:top,width:2,height:max(18,end-top)),cornerWidth:1,cornerHeight:1,transform:nil)
+            let path=CGPath(roundedRect:CGRect(x:sidebarUsesList ? 14:2,y:top,width:2,height:max(18,end-top)),cornerWidth:1,cornerHeight:1,transform:nil)
             let rail:CAShapeLayer
             if let old=sidebarRails[id]{rail=old}else{rail=CAShapeLayer();rail.name="section-rail-"+id;sidebarRails[id]=rail;employeeTable.layer?.addSublayer(rail)}
             let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
@@ -1117,7 +1211,7 @@ import UniformTypeIdentifiers
                     answer.append(.accessory(id:thread.id+":typing:"+person,height:34,view:{[weak controller] in TypingBubbleView(name:model.name(person),avatar:controller?.avatar(person) ?? ProfileAvatar(),nameColor:controller?.palette(person,dark:dark).name.nsColor,activity:"답변을 준비하고 있습니다")}))
                 }
                 let activity=messages.last(where:{$0.role != "owner" && controller.model.thinking($0)})?.text.components(separatedBy:"\n").dropFirst().first ?? (messages.contains(where:{$0.streaming}) ? "답변을 작성하고 있습니다":"답변을 준비하고 있습니다")
-                answer.append(.accessory(id:thread.id+":work",height:WorkingControlRow.height(activity,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth-36),seconds:max(0,Int(controller.clock().timeIntervalSince(since)))),view:{ [weak self] in
+                answer.append(.accessory(id:thread.id+":work",height:WorkingControlRow.height(activity,width:max(1,chatColumns.contentWidth-36),seconds:max(0,Int(controller.clock().timeIntervalSince(since)))),view:{ [weak self] in
                     let control=WorkingControlRow(since:since,activity:activity,clock:{self?.islandModel.now ?? Date()},animationTime:{self?.motionTime() ?? 0},reduceMotion:{self?.reduceMotion() ?? true},stop:{ [weak self] in Task {await self?.controller.stop(thread.key)} });control.button.isEnabled=self?.controller.canSend==true;control.alphaValue=self?.controller.canSend==true ? 1:0.4;return control
                 }))
             }
@@ -1138,7 +1232,7 @@ import UniformTypeIdentifiers
         return .init(id:thread.id,top:top,replies:answer.isEmpty ? nil:answer,rail:nil,actions:actions,deleting:controller.deleting.contains(thread.key) ? "삭제 중…":nil,
             style:.init(inset:ThreadAppearance.inset,fill:0,stroke:highlighted ? .controlAccentColor:target ? .controlAccentColor:NSColor.labelColor.withAlphaComponent(dark ? 0.16:0.12),lineWidth:highlighted ? 2:target ? 1.5:1,background:ThreadAppearance.surface(dark:dark),status:tone,replyBackground:ThreadAppearance.replySurface(dark:dark)),
             bell:model.bell(thread.key),onBell:{ [weak self] in self?.controller.model.toggleBell(thread.key) },clickCard:pick,textClick:!expanded && foldable ? pick:nil,
-            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
+            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(chatColumns.contentWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
     }
     static let unavailableReply="정해진 버튼이 아니라 누를 수 없어요. 이 스레드에 글로 답해 주세요."
     private func postPieces(_ message:ConversationMessage,conversational:Bool,edge:NSColor?,extras:Bool=true,continuation:Bool=false)->[NativeThreadCard.Piece] {
@@ -1242,7 +1336,7 @@ import UniformTypeIdentifiers
         }
         let pending=controller.model.assessment(message.key).buttons.contains(message.id)
         if let checklist=controller.checklistSelection(message),pending {
-            pieces.append(.accessory(id:message.id+":checklist",height:ReplyChecklistView.height(checklist.items,width:max(1,bounds.width-sidebarWidth-drawerShownWidth-roomThreadListWidth-36-43),selected:Set(checklist.selected)),view:{ [weak self] in
+            pieces.append(.accessory(id:message.id+":checklist",height:ReplyChecklistView.height(checklist.items,width:max(1,chatColumns.contentWidth-36-43),selected:Set(checklist.selected)),view:{ [weak self] in
                 let choices=ReplyChecklistView(checklist,changed:{ [weak self] selected in self?.controller.selectChecklist(message,selected:selected) }) { [weak self] text in Task {await self?.controller.sendText(text,key:message.key,recipient:message.speaker)} }
                 return MessageAccessory(choices,limit:10000)
             }))

@@ -151,5 +151,95 @@ import AppKit
               "returning to the room does not silently select the prior thread")
     try selectThread(key(1))
     try check(controller.draft.text == "분리된 답글 초안", "explicit selection finds the original reply draft")
+    let attachment = temporary.appendingPathComponent("검증.txt")
+    try Data("격리 시험 파일".utf8).write(to: attachment)
+    let buttons = view.subviews.compactMap { $0 as? ComposerButton }
+    let attach = try homeRequire(buttons.first { $0.title == "첨부" }, "attach button")
+    let send = try homeRequire(buttons.first { $0.title == "보내기" }, "send button")
+    let mode = try homeRequire(view.subviews.compactMap { $0 as? ComposerModeTrack }.first, "composer modes")
+    let faces = try homeRequire(homeDescendants(view, ComposerFaces.self).first?.enclosingScrollView, "mentions scroll")
+
+    func resize(_ width: CGFloat, _ height: CGFloat, drawer: Bool) {
+        let drawerWidth = drawer ? PetController.drawerWidth : 0
+        window.setContentSize(CGSize(width: width + drawerWidth, height: height))
+        view.drawerShownWidth = drawerWidth
+        view.setDrawerState(open: drawer, chatExpanded: true)
+        layout()
+    }
+    func checkLayout(_ label: String, attached: Bool, failure: Bool = false) throws {
+        let body = view.history.frame
+        try check(list.frame.maxX == body.minX && list.frame.maxY == view.bounds.maxY,
+                  "\(label): separate list extends the full height of its own column")
+        try check(list.frame.width >= 80 && body.width >= 160 && body.height >= 30 && view.editor.frame.width >= 70,
+                  "\(label): both columns are usable")
+        let composerFrames = [mode.frame, faces.frame, attach.frame, view.editor.frame, send.frame]
+        try check(composerFrames.allSatisfy {
+            $0.width >= 0 && $0.height >= 0 && $0.minX >= body.minX && $0.maxX <= body.maxX
+                && $0.minY >= body.maxY && $0.maxY <= view.bounds.maxY
+        }, "\(label): composer frames stay within and below the body column")
+        try check(attach.frame.maxX <= view.editor.frame.minX && view.editor.frame.maxX <= send.frame.minX
+                  && mode.frame.maxX <= faces.frame.minX, "\(label): input controls do not overlap")
+        try check(view.drawerShownWidth == 0 || view.todoDrawer.frame.maxX == list.frame.minX,
+                  "\(label): drawer ends at the list column")
+        if attached {
+            let chip = try homeRequire(homeDescendants(view, AttachmentChip.self).first, "attachment chip")
+            let scroll = try homeRequire(chip.enclosingScrollView, "attachment scroll")
+            try check(scroll.frame.minX >= body.minX && scroll.frame.maxX <= body.maxX
+                      && scroll.frame.height >= 25 && scroll.frame.minY >= mode.frame.maxY
+                      && scroll.frame.maxY <= min(attach.frame.minY, send.frame.minY),
+                      "\(label): attachment fits between modes and editor")
+        }
+        if failure {
+            let scroll = try homeRequire(view.failureBar.enclosingScrollView, "failure scroll")
+            try check(!view.notice.stringValue.isEmpty && !scroll.isHidden && scroll.frame.height >= 28,
+                      "\(label): failure and status are visible")
+            try check(view.notice.frame.minX >= body.minX && view.notice.frame.maxX <= body.maxX
+                      && view.notice.frame.minY >= body.maxY && view.notice.frame.maxY <= mode.frame.minY
+                      && scroll.frame.minX >= body.minX && scroll.frame.maxX <= body.maxX
+                      && scroll.frame.minY >= mode.frame.maxY && scroll.frame.maxY <= view.editor.frame.minY,
+                      "\(label): status and failure use the body column without overlap")
+        }
+        try check(model.selected == key(1) && view.history.contents.map(\.id) == [key(1).thread]
+                  && controller.draft.text == "분리된 답글 초안",
+                  "\(label): resize preserves the selection and draft")
+        print("TASK-02c layout \(label): list=\(list.frame) body=\(body) editor=\(view.editor.frame)")
+    }
+
+    view.setSidebarWidth(ConversationSidebar.expandedWidth)
+    for width in [CGFloat(900), PetLayout.minimumChatSize.width] {
+        for drawer in [false, true] {
+            resize(width, 620, drawer: drawer)
+            try checkLayout("\(Int(width)) drawer=\(drawer) plain", attached: false)
+            controller.addAttachments([attachment])
+            layout()
+            try checkLayout("\(Int(width)) drawer=\(drawer) attached", attached: true)
+            if drawer { try capture("room-layout-\(Int(width))-drawer.png") }
+            controller.removeAttachment(attachment)
+        }
+    }
+    resize(PetLayout.minimumChatSize.width, PetLayout.minimumChatSize.height, drawer: true)
+    controller.addAttachments([attachment])
+    layout()
+    try checkLayout("minimum height with drawer and attachment", attached: true)
+    try capture("room-layout-minimum.png")
+    controller.removeAttachment(attachment)
+
+    controller.setText(String(repeating: "x", count: 66_000))
+    await controller.sendCurrent()
+    try check(controller.shownFailures.count == 1, "local validation failure populates the real failure view")
+    controller.setText("분리된 답글 초안")
+    controller.addAttachments([attachment])
+    resize(PetLayout.minimumChatSize.width, 620, drawer: true)
+    try checkLayout("minimum width with status, failure and attachment", attached: true, failure: true)
+    try capture("room-layout-failure.png")
+
+    view.chooseEmployee("alpha")
+    layout()
+    try check(list.isHidden && mode.frame.minX == view.history.frame.minX + 10 &&
+              view.editor.frame.minX == view.history.frame.minX + 70, "DM keeps its unsplit composer offsets")
+    view.chooseHome()
+    layout()
+    try check(list.isHidden && mode.frame.minX == view.history.frame.minX + 10 &&
+              view.editor.frame.minX == view.history.frame.minX + 70, "home keeps its unsplit composer offsets")
     print("AT-PD-01C APPKIT PASS: rooms=2 uniqueThreads=1000 duplicateTitles=2 selectedKey=matched emptyResults=0")
 }
