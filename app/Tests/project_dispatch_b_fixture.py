@@ -14,6 +14,7 @@ import sys
 import tempfile
 
 MODEL = {"provider": "fake-provider", "model": "fake-model-1", "effort": "high"}
+CHIEF = {"provider": "fake-provider", "model": "fake-model-chief", "effort": "medium"}
 TEXT = {"easy": True, "what": "설명", "when": "필요할 때요."}
 SHELF = {
     "version": 1,
@@ -36,9 +37,10 @@ class FakeBrains:
 
     def snapshot(self):
         self.calls += 1
-        return {"can_create": False, "models": [MODEL],
+        return {"can_create": False, "models": [MODEL, CHIEF],
                 "agents": [{"id": "alpha", "revision": "1", "brain": MODEL},
-                           {"id": "beta", "revision": "1", "brain": None}]}
+                           {"id": "beta", "revision": "1", "brain": None},
+                           {"id": "default", "revision": "1", "brain": CHIEF}]}
 
 
 def write_shelf(home):
@@ -75,6 +77,26 @@ async def run_app(binary, gate, app_home, server_home, output, mode):
     sys.stdout.write(text)
     assert process.returncode == 0, (mode, process.returncode)
     return text
+
+
+async def other_connection(gate, server_home):
+    """A second, real paired connection. When the app asks (a request file), it renames the app's room."""
+    from aiohttp import ClientSession
+    request = server_home / "rename-request"
+    while not request.exists():
+        await asyncio.sleep(0.05)
+    request.unlink()
+    async with ClientSession(trust_env=False) as session:
+        ws = await session.ws_connect(f"http://127.0.0.1:{gate.server.port}/v1/ws")
+        await ws.send_json({"v": 1, "type": "hello", "device_name": "fake other device", "app_version": "fixture",
+                            "pair_code": gate.auth.pair_code(), "features": ["rooms"]})
+        while (await ws.receive_json(timeout=5))["type"] != "sync_done":
+            pass
+        room = next(iter(gate.journal.rooms.values()))
+        await ws.send_json({"v": 1, "type": "room_save", "id": room["id"], "title": "다른 연결 이름",
+                            "description": room["description"], "members": room["members"], "lead": room["lead"]})
+        while (await ws.receive_json(timeout=5))["type"] != "room":
+            pass
 
 
 async def main():
@@ -125,14 +147,17 @@ async def main():
         try:
             brains = FakeBrains()
             gate.server.agent_management.service = brains
+            other = asyncio.create_task(other_connection(gate, server_home))
             text = await run_app(binary, gate, str(Path(directory) / "app-brains"), server_home, output, "brains")
+            await asyncio.wait_for(other, 5)
             assert "PDB_NETWORK_PASS brains" in text
             assert brains.calls >= 1
             # 03E: nothing the app did changed access passes or shelves (the parked/mode files are test controls).
             assert {"owner": tree(server_home / "owner"), "bin": tree(server_home / "bin")} == guarded
-            # 03F: only the create, the valid save and the emptied save reached the journal.
+            # 03F: only the create, the other connection's rename, the valid save and the emptied save reached the journal.
             rooms = [r for r in gate.journal.records if r["type"] == "room"]
-            assert len(rooms) == 3, [r["room"] for r in rooms]
+            assert len(rooms) == 4, [r["room"] for r in rooms]
+            assert rooms[1]["room"]["title"] == "다른 연결 이름" and rooms[1]["room"]["description"] == ""
             room_turns = [t for t in turns if t["chat"].startswith("room:")]
             assert len(room_turns) == 2, turns
             assert room_turns[0]["channel_context"] == "[방 역할]\n가짜 지침: 결과는 표로 정리", room_turns[0]

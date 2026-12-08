@@ -313,20 +313,34 @@ struct ConversationFailedSend: Identifiable {
         if kind=="room_save" {frame["title"]=title ?? room?.title ?? "";frame["description"]=description ?? room?.description ?? "";frame["members"]=members ?? room?.members ?? [];frame["lead"]=lead ?? room?.lead ?? ""}
         if let archived {frame["archived"]=archived}
         if kind=="room_archive",archived==false {reopeningRoom=room?.id}
-        do {try await client.send(frame)} catch {transferFailed(error);return false}
+        do {
+            if kind == "room_save", let roomSaveSender, roomSettings?.id == room?.id { try await roomSaveSender(frame) }
+            else { try await client.send(frame) }
+        } catch {transferFailed(error);return false}
         return true
     }
     /// Project settings (AC-PD-03F) save through the same `room_save` as the other room menus. The form learns the
     /// outcome: the room record coming back, or the gate's error naming this room.
-    private struct RoomSettingsSave { let id: String; let onResult: (String?) -> Void }
+    private struct RoomSettingsSave {
+        let id: String, members: [String], lead: String, description: String
+        let onResult: (String?) -> Void
+        func matches(_ room: [String: Any]) -> Bool {
+            room["members"] as? [String] == members && room["lead"] as? String == lead
+                && (room["description"] as? String ?? "") == description
+        }
+    }
+    /// Test seam for the frame the project settings form sends (nil: the gate connection).
+    var roomSaveSender: (([String: Any]) async throws -> Void)?
     private var roomSettings: RoomSettingsSave?
     static let roomSettingsUnconfirmed = "저장됐는지 확인하지 못했어요. 다시 연결되면 프로젝트 설정을 다시 열어 확인해 주세요."
     func saveProjectSettings(_ room: Room, members: [String], lead: String, description: String,
                              onResult: @escaping (String?) -> Void) async {
         guard canSend else { onResult("서버에 연결된 뒤 다시 해 주세요."); return }
         guard roomSettings == nil else { onResult("다른 프로젝트 설정의 저장을 확인하고 있어요."); return }
-        roomSettings = RoomSettingsSave(id: room.id, onResult: onResult)
-        if !(await roomCommand("room_save", room: room, description: description, members: members, lead: lead)) {
+        roomSettings = RoomSettingsSave(id: room.id, members: members, lead: lead, description: description, onResult: onResult)
+        // The title and picture follow the newest record, so a rename that arrived while the form was open stays.
+        let current = model.groups[room.id] ?? room
+        if !(await roomCommand("room_save", room: current, description: description, members: members, lead: lead)) {
             finishRoomSettings(Self.roomSettingsUnconfirmed, matching: room.id)
         }
     }
@@ -829,8 +843,10 @@ struct ConversationFailedSend: Identifiable {
             notice = "대화 기록을 읽지 못했어요. 다시 연결해 주세요."
         }
         if kind == "welcome",frame["rooms"] != nil {model.clearArchivedPins()}
+        // Only the room record carrying what this form sent ends the wait as saved; another change of the same
+        // room (the gate sends every room change to every connection) leaves the form waiting.
         if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,
-           roomSettings?.id == id {
+           let request = roomSettings, request.id == id, request.matches(data) {
             finishRoomSettings(nil)
         }
         if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,

@@ -80,8 +80,13 @@ import AppKit
         views.append(ShelfColumn.note(ShelfModel.cardNote))
         column.replace(with: views)
     }
-    /// In one employee's settings the employee is the only person, so the row's photo strip is left out.
-    private func withoutPeople(_ row: ShelfRow) -> ShelfRow { var plain = row; plain.people = []; return plain }
+    /// In one employee's settings the employee is the only person, so the row's photo strip is left out, and the
+    /// source shelf labels ("우리 선반" …) are not shown (2026-12-08 decision); the plain-words notice stays.
+    private func withoutPeople(_ row: ShelfRow) -> ShelfRow {
+        var plain = row; plain.people = []
+        plain.badges = row.badges.filter { !ShelfModel.origins.values.contains($0) }
+        return plain
+    }
 }
 
 /// The open settings windows, one per employee: opening an open one brings it forward.

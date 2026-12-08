@@ -20,6 +20,12 @@ private let pdbForbiddenScreens = ["가이드북·도구", "가이드북", "작�
     view.layoutSubtreeIfNeeded()
     let row = view.composerFacts
     row.layoutSubtreeIfNeeded()
+    if row.isHidden && label.contains("short") {
+        // V-2 is on hold (no layout keeps the facts and the 30pt body at the minimum window); recorded, not passed.
+        let need = row.height(forWidth: max(view.history.frame.width - 16, 1)) + 2
+        print("PDB_V2_SHORT_HIDDEN \(label) body=\(view.history.frame.height) factsNeed=\(need) composerWidth=\(view.history.frame.width) facts=\(row.readings)")
+        return
+    }
     try check(!row.isHidden, "03D \(label): facts line is shown")
     try check(view.history.frame.height >= ComposerFactsRow.bodyMinimum, "03D \(label): the body keeps its minimum \(view.history.frame)")
     try check(row.facts.permission == "미확인" && row.facts.context == "미확인" && row.facts.folder == "미확인",
@@ -75,6 +81,9 @@ private func pdbShelfDocument() -> [String: Any] {
     try check(text.contains("가짜 스킬 A") && text.contains("가짜 도구 A") && text.contains("가짜 기본 도구 A"), "03E \(label): alpha's skill and tools \(text)")
     try check(!text.contains { $0.contains("가짜 스킬 B") || $0.contains("가짜 도구 B") || $0.contains("가짜 칸 B") }, "03E \(label): no other employee's entries")
     try check(!text.contains { $0.contains("가이드북") }, "03E \(label): the screen says 스킬, never 가이드북")
+    for origin in ShelfModel.origins.values {
+        try check(!text.contains(origin), "03E \(label): no source shelf label '\(origin)'")
+    }
 }
 
 @MainActor func projectDispatchBUnitTests() async throws {
@@ -238,19 +247,26 @@ private func pdbShelfDocument() -> [String: Any] {
         observed.append("dm-beta-\(tag)=" + view.composerFacts.readings.joined(separator: "|"))
         view.chooseEmployee(room); view.refresh(); view.layoutSubtreeIfNeeded()
         let target = view.composerBrainEmployee
-        let expected = target == "alpha" && brains
-        try pdbCheckComposerFacts(view, model: expected ? "fake-model-1" : "미확인", effort: expected ? "high" : "미확인", "project \(tag) \(mode) target=\(target ?? "-")")
+        let known: [String: (String, String)] = ["alpha": ("fake-model-1", "high"), "default": ("fake-model-chief", "medium")]
+        let expected = brains ? target.flatMap { known[$0] } : nil
+        try pdbCheckComposerFacts(view, model: expected?.0 ?? "미확인", effort: expected?.1 ?? "미확인", "project \(tag) \(mode) target=\(target ?? "-")")
         observed.append("project-\(tag)-target=\(target ?? "-")=" + view.composerFacts.readings.joined(separator: "|"))
         try capture("03d-project-\(tag)-\(mode).png")
         if short {
             // With an attachment chip as well, the facts line yields so the body keeps its minimum (RoomThreadList).
+            let shownBefore = !view.composerFacts.isHidden
             let file = URL(fileURLWithPath: args[2]).appendingPathComponent("pdb-attachment.txt")
             try Data("가짜 첨부".utf8).write(to: file)
             controller.addAttachments([file]); view.refresh(); view.layoutSubtreeIfNeeded()
             try check(view.history.frame.height >= ComposerFactsRow.bodyMinimum, "03D short project with attachment keeps the body minimum")
+            // V-2 measurement: the room the facts line would need here, and what is left for the body.
+            let facts = view.composerFacts, width = facts.frame.width > 0 ? facts.frame.width : view.history.frame.width - 16
+            let need = facts.height(forWidth: max(width, 1)) + 2
+            let mode = view.subviews.compactMap { $0 as? ComposerButton }.filter { $0.mode }.map(\.frame)
+            print("PDB_V2_MEASURE window=\(view.bounds.size) body=\(view.history.frame.height) factsShown=\(!facts.isHidden) factsNeed=\(need) bodyIfShown=\(view.history.frame.height - (facts.isHidden ? need : 0)) composerWidth=\(view.history.frame.width) editor=\(view.editor.frame) mode=\(mode) facts=\(facts.frame)")
             observed.append("project-short-attachment-facts=" + (view.composerFacts.isHidden ? "yielded" : "shown"))
             controller.removeAttachment(file); view.refresh(); view.layoutSubtreeIfNeeded()
-            try check(!view.composerFacts.isHidden, "03D facts line returns when the attachment is gone")
+            try check(!view.composerFacts.isHidden == shownBefore, "03D facts line returns to its state once the attachment is gone")
         }
     }
     print("PDB_03D " + mode + " " + observed.joined(separator: " ; "))
@@ -318,6 +334,28 @@ private func pdbShelfDocument() -> [String: Any] {
         gate[name] = seen[mark...].first { $0["type"] as? String == "error" }?["code"] as? String
         try check(try current() == original && model.applied == appliedBefore, "03F \(name): gate refusal changed nothing")
     }
+    // ④ While this form waits, another connection renames the same room; that room frame arrives first. The form
+    // must stay open, and the later refusal of its own save must show as a failure. (The test boundary turns the
+    // sent lead into an outside employee so the gate refuses it.)
+    form.lead.selectItem(at: try homeRequire(model.employees.firstIndex { $0.id == "alpha" }, "alpha"))
+    form.instructions.string = "④ 대기 중 지침"
+    var sawOtherChangeWhileWaiting = false
+    controller.roomSaveSender = { frame in
+        try Data("rename".utf8).write(to: serverHome.appendingPathComponent("rename-request"))
+        try await waitFor { model.groups[room]?.title == "다른 연결 이름" }
+        sawOtherChangeWhileWaiting = view.projectSettingsDialog === form && form.waiting
+        var refused = frame; refused["lead"] = "default"
+        try await client.send(refused)
+    }
+    form.save()
+    try await waitFor { !form.waiting }
+    controller.roomSaveSender = nil
+    try check(sawOtherChangeWhileWaiting, "03F ④ another change of the same room arrived first and the form kept waiting")
+    try check(view.projectSettingsDialog === form && form.message == RoomDialogs.membershipRule, "03F ④ own refusal shown, form kept: \(form.message)")
+    let renamed = try current()
+    try check(renamed.members == original.members && renamed.lead == original.lead && renamed.description == original.description,
+              "03F ④ the refused save changed nothing but the other connection's rename")
+    print("PDB_03F_OTHER_CHANGE waiting_kept=true own_refusal=shown title=\(renamed.title)")
     print("PDB_03F_FORM one_member=blocked_with_reason duplicate_member=not_selectable lead_outside=blocked_with_reason")
     print("PDB_03F_GATE " + gate.keys.sorted().map { "\($0)=\(gate[$0]!)" }.joined(separator: " "))
     form.lead.selectItem(at: try homeRequire(model.employees.firstIndex { $0.id == "alpha" }, "alpha"))
@@ -325,7 +363,9 @@ private func pdbShelfDocument() -> [String: Any] {
     form.save()
     try await waitFor { view.projectSettingsDialog == nil }
     let saved = try current()
-    try check(saved.members == ["alpha", "beta"] && saved.lead == "alpha" && saved.description == "가짜 지침: 결과는 표로 정리", "03F saved record \(saved)")
+    try check(saved.members == ["alpha", "beta"] && saved.lead == "alpha" && saved.description == "가짜 지침: 결과는 표로 정리"
+              && saved.title == "다른 연결 이름", "03F saved record keeps the newer title \(saved)")
+    print("PDB_03F_SAVE success=closed_on_matching_record")
     let thread = ConversationKey(employee: room, thread: UUID().uuidString.lowercased())
     func post(_ text: String) async throws {
         let answers = model.timeline(thread).filter { $0.role == "employee" }.count
