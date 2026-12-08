@@ -42,6 +42,14 @@ final class PetController: NSObject {
         if drawerSlideActive {drawerSlideStart=shownDrawer;bubbleMotion.slideWidth(now:clock(),duration:Self.drawerDuration)}
         placePet(at:target.anchorOrigin)
     }
+    @MainActor func installProjectConversation(_ view: ConversationView) {
+        useProjectChatSize()
+        drawerOpen = false
+        view.projectWindow = true
+        pet.installConversation(view)
+        installDrawer(view)
+    }
+
     @MainActor func installDrawer(_ view:ConversationView) {
         onDrawerWidth={ [weak view] width in view?.drawerShownWidth=width }
         view.drawerShownWidth=shownDrawer
@@ -219,6 +227,11 @@ final class PetController: NSObject {
     func threeFingerTapped() {
         guard panel.isVisible, !pet.isPaused else { return }
         pet.onClick?()
+    }
+    @MainActor func openChatMenuItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "대화 열기", action: #selector(showChat as () -> Void), keyEquivalent: "")
+        item.target = self
+        return item
     }
     @objc func showChat() { setExpanded(true) }
     func showChat(preparing: @escaping () -> Void) { setExpanded(true, preparing: preparing) }

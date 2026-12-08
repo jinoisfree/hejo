@@ -13,7 +13,7 @@ from legacy_feature_fixture import reject_telegram
 from project_room_creation_fixture import validator
 
 
-async def main(binary, captures, legacy=False):
+async def main(binary, captures, legacy=False, entry=False):
     root = Path(__file__).resolve().parents[2]
     schema = json.loads((root / "schemas/hejo-wire-v1.json").read_text())
     input_frame = validator(schema, "client")
@@ -125,7 +125,7 @@ async def main(binary, captures, legacy=False):
         with tempfile.TemporaryDirectory(prefix="hejo-project-composer-") as directory:
             home = Path(directory)
             (home / "fixture.json").write_text(json.dumps(dict(room=room, other=other, a=thread_a, b=thread_b,
-                                                              legacy="1" if legacy else "0")))
+                                                              entry="1" if entry else "0", legacy="1" if legacy else "0")))
             process = await asyncio.create_subprocess_exec(
                 str(binary.resolve()), "--project-composer", str(home), address, str(captures.resolve()),
                 env=dict(os.environ, HERMES_HOME=str(home / "hermes")))
@@ -136,6 +136,12 @@ async def main(binary, captures, legacy=False):
                 await process.wait()
                 raise
         assert code == 0 and not errors, (code, errors)
+        if entry:
+            assert len(sent) == (0 if legacy else 1) and not uploads
+            if sent:
+                assert sent[0]["employee"] == "default" and sent[0]["project_chief_request"] and "room" not in sent[0]
+            print("ENTRY_WIRE_PASS", "legacy", legacy, "sends", len(sent), "uploads", len(uploads))
+            return
         if legacy:
             assert not sent and not uploads
             return
@@ -161,4 +167,4 @@ async def main(binary, captures, legacy=False):
 
 
 if __name__ == "__main__":
-    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2]), "--legacy" in sys.argv[3:]))
+    asyncio.run(main(Path(sys.argv[1]), Path(sys.argv[2]), "--legacy" in sys.argv[3:], "--entry" in sys.argv[3:]))

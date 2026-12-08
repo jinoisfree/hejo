@@ -21,6 +21,7 @@ import AppKit
         let client = GateClient(store: store, credentials: MemoryCredentials())
         let controller = try testConversation(client: client), model = controller.model
         let view = ConversationView(controller: controller, clipboardArea: directory.appendingPathComponent("clipboard"))
+        view.projectWindow = true
         view.reduceMotion = { true }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled],
                               backing: .buffered, defer: false)

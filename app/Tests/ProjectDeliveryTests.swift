@@ -9,6 +9,7 @@ import AppKit
     let client = GateClient(store: store, credentials: MemoryCredentials())
     let controller = try testConversation(client: client), model = controller.model
     let view = ConversationView(controller: controller, clipboardArea: root.appendingPathComponent("clipboard"))
+    view.projectWindow = true
     view.reduceMotion = { scenario != "direct" }
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1188, height: 829), styleMask: [.titled], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)

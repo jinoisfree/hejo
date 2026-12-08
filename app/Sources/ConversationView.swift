@@ -51,14 +51,22 @@ import UniformTypeIdentifiers
     private var groupID: String? {
         let model = controller.model
         let id = model.selectionIdentity
-        return model.groups[id] != nil && model.projectRoomAllowed(id) ? id : nil
+        guard let room = model.groups[id], room.archived != true, model.projectRoomAllowed(id) else { return nil }
+        return id
     }
     private let projectChrome = ProjectWindowChrome()
     private var chiefLanding = false
-    private var fullProjectLayout: Bool { groupID != nil && bounds.width - drawerShownWidth >= 60 + 218 + 249 + 432 && bounds.height >= 360 && sidebarWidth > 0 }
+    var projectWindow = false
+    private var projectNavigation: Bool { projectWindow || groupID != nil }
+    private var waitingForChief: Bool {
+        projectWindow && (controller.model.selected == nil || controller.model.isHome && openThread == nil && !replyMode)
+    }
+    private var showsProjectComposer: Bool { groupID != nil || waitingForChief }
+    private var chiefInput: Bool { projectRequestMode || waitingForChief && projectDirectInput == nil }
+    private var fullProjectLayout: Bool { projectNavigation && bounds.width - drawerShownWidth >= 60 + 218 + 249 + 432 && bounds.height >= 360 && sidebarWidth > 0 }
     private var chatColumns: (sidebar: CGFloat, drawer: CGFloat, threads: CGFloat, contentX: CGFloat, contentWidth: CGFloat) {
         let width = bounds.width
-        let grouped = groupID != nil
+        let grouped = projectNavigation
         let drawer = grouped ? min(drawerShownWidth, max(0, width - PetLayout.minimumChatSize.width)) : drawerShownWidth
         var sidebar = min(sidebarWidth, max(0, width - 100))
         // Keep space for both a readable list and the editor at the supported minimum.
@@ -73,7 +81,7 @@ import UniformTypeIdentifiers
         return (sidebar, drawer, threads, sidebar + drawer + threads, workspaceWidth - threads)
     }
     private var sidebarUsesList: Bool {
-        ConversationSidebar.isList(groupID == nil ? sidebarWidth : chatColumns.sidebar)
+        ConversationSidebar.isList(projectNavigation ? chatColumns.sidebar : sidebarWidth)
     }
     private var renderedFullProject = false
     private var renderedSidebarUsesList = false
@@ -194,6 +202,7 @@ import UniformTypeIdentifiers
         projectChrome.settings.invoke = { [weak self] in self?.onProjectSettings?() }
         projectChrome.chat.invoke = { [weak self] in self?.showChatNavigation() }
         projectChrome.chief.invoke = { [weak self] in
+            if let self, self.projectWindow && self.groupID == nil { self.chooseHome() }
             self?.chiefLanding = true
             self?.chooseProjectRequest()
         }
@@ -205,11 +214,11 @@ import UniformTypeIdentifiers
         }
         projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
         projectStaff.onPreview = { [weak self] employee in
-            guard let self, self.groupID != nil else { return }
+            guard let self, self.projectNavigation else { return }
             self.controller.cancelProjectReportFollow()
             self.controller.cancelProjectReportReply()
             self.finishMarkedDraft()
-            if let employee, self.controller.projectDirectAvailable(employee) {
+            if let employee, self.groupID != nil, self.controller.projectDirectAvailable(employee) {
                 self.useProjectDirect(self.controller.projectDirectDraftKey(for: employee))
             } else { self.leaveProjectDirect(clearPreview: false) }
             self.updatePreviewWritingTarget()
@@ -239,8 +248,9 @@ import UniformTypeIdentifiers
         searchResults.onChoose={ [weak self] _,line in self?.revealSearch(line) }
         roomThreadList.onSearch = { [weak self] in self?.refresh() }
         roomThreadList.onChoose = { [weak self] key in
-            guard let self, key.employee == self.groupID,
+            guard let self, self.controller.model.allowsChatNavigation(key),
                   !self.replyMode || self.controller.composeKey != key else { return }
+            if self.controller.model.selectionIdentity != key.employee { self.chooseEmployee(key.employee) }
             self.chooseThread(key)
         }
         roomThreadList.newThread.invoke = { [weak self] in self?.createThread() }
@@ -258,8 +268,8 @@ import UniformTypeIdentifiers
         replyButton.mode=true;newButton.mode=true
         replyButton.invoke={ [weak self] in self?.writeReply() }; newButton.invoke={ [weak self] in
             guard let self else { return }
-            if self.groupID == nil { self.createThread() }
-            else { self.chooseProjectRequest() }
+            if self.showsProjectComposer { self.chooseProjectRequest() }
+            else { self.createThread() }
         }
         attachButton.invoke={ [weak self] in self?.attach() }; sendButton.invoke={ [weak self] in self?.send() }; sendButton.chosen=true
         inputBackground.wantsLayer=true; inputBackground.layer?.borderWidth=1
@@ -381,8 +391,9 @@ import UniformTypeIdentifiers
     /// The employee the input would reach now; its brain gives the model and effort under the input.
     var composerBrainEmployee: String? {
         let model = controller.model
+        if let projectDirectInput { return projectDirectInput.key.employee }
+        if waitingForChief { return ConversationController.projectChiefID }
         if let groupID {
-            if let projectDirectInput { return projectDirectInput.key.employee }
             if projectRequestMode { return ConversationController.projectChiefID }
             guard let room = model.groups[groupID] else { return nil }
             if let key = composerInputKey, key.employee == groupID,
@@ -842,7 +853,10 @@ import UniformTypeIdentifiers
         }
     }
     private var composerInputKey: ConversationKey? {
-        guard !blockedProjectPreview, let selected = controller.model.selected else { return nil }
+        guard !blockedProjectPreview else { return nil }
+        if let projectDirectInput { return projectDirectInput.key }
+        if waitingForChief { return controller.projectRequestDraftKey }
+        guard let selected = controller.model.selected else { return nil }
         return controller.composeKey ?? selected
     }
     private var composerDraft: ConversationDraft {
@@ -852,7 +866,7 @@ import UniformTypeIdentifiers
         controller.model.employees.first { $0.id == direct.key.employee }?.name ?? direct.name
     }
     private var blockedProjectPreview: Bool {
-        groupID != nil && projectDirectInput == nil && projectStaff.previewedEmployee != nil
+        projectNavigation && projectDirectInput == nil && projectStaff.previewedEmployee != nil
     }
     private func useProjectRequest() {
         leaveProjectDirect()
@@ -863,7 +877,7 @@ import UniformTypeIdentifiers
         controller.composeKey = controller.projectRequestDraftKey
     }
     private func chooseProjectRequest() {
-        guard groupID != nil else { return }
+        guard showsProjectComposer else { return }
         finishMarkedDraft()
         controller.cancelFollowup()
         useProjectRequest()
@@ -913,11 +927,11 @@ import UniformTypeIdentifiers
     }
     var sendTarget:ConversationKey? {
         guard !blockedProjectPreview else { return nil }
-        if groupID != nil, let direct = projectDirectInput {
+        if let direct = projectDirectInput {
             return controller.projectDirectAvailable(direct.key.employee) ? direct.key : nil
         }
-        if groupID != nil, projectRequestMode {
-            return controller.projectChiefBlock == nil ? controller.projectRequestDraftKey : nil
+        if showsProjectComposer, chiefInput {
+            return groupID != nil && controller.projectChiefBlock == nil ? controller.projectRequestDraftKey : nil
         }
         let key = replyMode ? controller.model.selected : interruptible ?? controller.model.selected
         return key.flatMap { controller.model.allowsChatNavigation($0, allowDraft: true) ? $0 : nil }
@@ -925,8 +939,8 @@ import UniformTypeIdentifiers
     var composerPrompt:String {
         let model=controller.model
         if blockedProjectPreview { return "직원 미리보기" }
-        if groupID != nil, let direct = projectDirectInput { return directRecipientName(direct) + "에게 직접 보내기" }
-        if groupID != nil, projectRequestMode { return projectRequestTitle }
+        if let direct = projectDirectInput { return directRecipientName(direct) + "에게 직접 보내기" }
+        if showsProjectComposer, chiefInput { return projectRequestTitle }
         if let id = controller.draft.answerTo, let request = model.messages[id] {
             return "의견 · " + model.name(request.speaker)
         }
@@ -999,7 +1013,7 @@ import UniformTypeIdentifiers
             ThreeTapDiagnostics.endSpan("refresh_selection", phase); phase = ThreeTapDiagnostics.startSpan()
             let selected=model.selected
             if groupID != nil, searchOpen { resetWorkspaceSearch() }
-            let projectScope = groupID.map { _ in placeNamespace }
+            let projectScope = projectNavigation ? placeNamespace : nil
             roomThreadList.setScope(projectScope)
             let people = projectScope == nil ? [] : model.employees.map {
                 ProjectStaffPanel.Portrait(id: $0.id, name: $0.name, avatar: controller.avatar($0.id))
@@ -1017,16 +1031,16 @@ import UniformTypeIdentifiers
             let layout=model.sidebar
             let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=sidebarUsesList,searching=list && !query.isEmpty
             renderedSidebarUsesList = list
-            sidebarRows=searching ? layout.items.filter{$0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
+            sidebarRows=searching ? layout.items.filter{(!projectWindow || $0.kind != .group || model.projectRoomAllowed($0.id)) && $0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
             renderedFullProject = fullProjectLayout
-            if fullProjectLayout && !searching {
+            if (projectWindow || fullProjectLayout) && !searching {
                 sidebarRows = layout.items.filter { model.groups[$0.id] != nil && model.projectRoomAllowed($0.id) }
                     .map { .init(kind: .room, id: $0.id, name: $0.name, zone: layout.zone($0.id), items: [$0], picture: $0.picture) }
             }
             if fullProjectLayout && !searching {
                 sidebarRows += layout.rows.filter { $0.kind == .room && $0.items.first?.kind == .direct }
             }
-            if list && !fullProjectLayout {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
+            if list && !projectWindow && !fullProjectLayout {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
             if searching {
                 let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
                 let posts = model.messages.values.filter {
@@ -1037,10 +1051,10 @@ import UniformTypeIdentifiers
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
             composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
-            if composerInputKey == nil || projectDirectInput != nil || projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
+            if composerInputKey == nil || projectDirectInput != nil || chiefInput || !model.isHome && composerMembers.count<2 {composerMembers=[]}
             composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
             composerFaces.homeStyle=model.isHome
-            editor.editor.mentions=composerInputKey == nil || projectDirectInput != nil || projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
+            editor.editor.mentions=composerInputKey == nil || projectDirectInput != nil || chiefInput ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
             addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
             let rowHeight = sidebarUsesList ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
@@ -1074,6 +1088,15 @@ import UniformTypeIdentifiers
 
             } else { threads=[]; history.show([],identity:"") }
             ThreeTapDiagnostics.endSpan("refresh_history", phase); phase = ThreeTapDiagnostics.startSpan()
+            if projectWindow, groupID == nil {
+                let query = roomThreadList.search.stringValue
+                let rows = waitingForChief ? model.sidebar.items.filter {
+                    $0.kind == .group && model.projectRoomAllowed($0.id)
+                }.flatMap { model.projectThreads($0.id, query: query) } : threads.filter {
+                    query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.preview.localizedCaseInsensitiveContains(query)
+                }
+                roomThreadList.show(rows, selected: selected)
+            }
             let inputKey = composerInputKey, draft = composerDraft
             if !editor.editor.hasMarkedText() && (writingKey != inputKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
                 editor.editor.breakUndoCoalescing(); editor.editor.undoManager?.removeAllActions()
@@ -1103,14 +1126,14 @@ import UniformTypeIdentifiers
             if inputKey == nil { drop.setTargeted(false) }
             let facts = controller.composerFacts(for: composerBrainEmployee)
             if composerFacts.facts != facts { composerFacts.facts = facts; needsLayout = true }
-            let isProject = groupID != nil
+            let isProject = showsProjectComposer
             let hasReply = isProject ? projectReplyTarget != nil
                 : model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
             let previewing = projectDirectInput != nil || blockedProjectPreview
             replyButton.isEnabled = hasReply && (!replyMode || previewing)
             newButton.isEnabled = isProject ? !projectRequestMode || previewing : replyMode
             replyButton.chosen = replyMode && !previewing
-            newButton.chosen = isProject ? projectRequestMode && !previewing : !replyMode
+            newButton.chosen = isProject ? chiefInput && !previewing : !replyMode
             newButton.title = isProject ? projectRequestTitle : model.isHome ? "새 대화" : "새 글"
             replyButton.setAccessibilityLabel("답글"+(replyButton.chosen ? ", 선택됨":""))
             newButton.setAccessibilityLabel(newButton.title+(newButton.chosen ? ", 선택됨":""))
@@ -1122,8 +1145,10 @@ import UniformTypeIdentifiers
                     ? "받는 직원 · " + name : name + " · " + ConversationController.projectDirectUnavailable
             } else if blockedProjectPreview {
                 notice.stringValue = ConversationController.projectDirectUnavailable
-            } else if projectRequestMode, let blocked = controller.projectChiefBlock {
+            } else if chiefInput, let blocked = controller.projectChiefBlock {
                 notice.stringValue = blocked
+            } else if waitingForChief, controller.notice.isEmpty {
+                notice.stringValue = "실장 요청을 보내려면 프로젝트를 선택하세요."
             } else if let id = draft.answerTo, controller.notice.isEmpty {
                 if controller.canSend && !controller.client.supportsProjectReply { notice.stringValue = ConversationController.projectReplyUpgrade }
                 else if let target = model.messages[id] {
@@ -1175,7 +1200,7 @@ import UniformTypeIdentifiers
             || groupID != nil && renderedProjectActionColumns != projectActionColumns { refresh() }
         let columns = chatColumns
         let w = bounds.width, h = bounds.height
-        let grouped = groupID != nil, list = sidebarUsesList
+        let grouped = projectNavigation, list = sidebarUsesList
         let left = columns.sidebar, workspaceX = left + columns.drawer
         let workspaceWidth = max(0, w - workspaceX)
         let x = columns.contentX, right = columns.contentWidth
@@ -1226,18 +1251,28 @@ import UniformTypeIdentifiers
             headerDrag.frame = CGRect(x: 122,y: 0,width: w-122,height: 37)
             version.isHidden = true
             sidebarBlank.isHidden = true
-            projectChrome.title.title = chiefLanding && projectRequestMode ? "비서실장" : threads.first { $0.key == controller.model.selected }?.title ?? controller.model.name(groupID!)
+            projectChrome.title.title = (waitingForChief || chiefLanding && projectRequestMode) ? "비서실장" : threads.first { $0.key == controller.model.selected }?.title ?? controller.model.name(controller.model.selectionIdentity)
             let titleWidth = min(right-80, max(90,projectChrome.title.intrinsicContentSize.width+30))
             projectChrome.title.frame = CGRect(x: x+32,y: 53,width: titleWidth,height: 37)
-            projectChrome.context.stringValue = chiefLanding && projectRequestMode ? "새 업무 배정" : controller.model.name(groupID!)
+            projectChrome.context.stringValue = (waitingForChief || chiefLanding && projectRequestMode) ? "새 업무 배정" : controller.model.name(controller.model.selectionIdentity)
             if let key = controller.model.selected, let reply = controller.projectReportReply(in: key) {
                 projectChrome.context.stringValue += "   /   담당 " + controller.model.name(reply.employee)
             }
-            projectChrome.chief.contentTintColor = chiefLanding && projectRequestMode ? .controlAccentColor : .labelColor
+            projectChrome.chief.contentTintColor = (waitingForChief || chiefLanding && projectRequestMode) ? .controlAccentColor : .labelColor
             projectChrome.context.frame = CGRect(x: projectChrome.title.frame.maxX+10,y: 66,width: max(0,right-titleWidth-54),height: 18)
             projectChrome.hint.frame = CGRect(x: x+40,y: 125,width: right-80,height: 26)
         }
-        island.isHidden = wide
+        if projectWindow && !wide {
+            brand.isHidden = true
+            version.isHidden = true
+            let chip: CGFloat = 40
+            projectChrome.chat.frame = CGRect(x: 2, y: 2, width: chip, height: 38)
+            projectChrome.settings.frame = CGRect(x: chip+4, y: 2, width: chip, height: 38)
+            projectChrome.title.title = waitingForChief ? "비서실장" : controller.model.header(controller.model.selectionIdentity).title
+            projectChrome.title.frame = CGRect(x: 2*chip+12, y: 4, width: min(200, max(0, w-2*chip-20)), height: 33)
+            for control in [projectChrome.chat, projectChrome.settings, projectChrome.title] { control.isHidden = false }
+        }
+        island.isHidden = wide || projectWindow
         let header: CGFloat = wide ? 104 : 44
         let top = header + (searchOpen ? 40 : 0)
         findRow.isHidden = !searchOpen
@@ -1281,8 +1316,10 @@ import UniformTypeIdentifiers
         noticeBar.layer?.setAffineTransform(CGAffineTransform(translationX: 0, y: bannerHeight - 38))
         CATransaction.commit()
         roomThreadList.isHidden = !grouped
+        roomThreadList.newThread.isHidden = projectWindow && groupID == nil
         let listTop: CGFloat = wide ? 38 : header
         roomThreadList.frame = CGRect(x: workspaceX, y: listTop, width: columns.threads, height: max(0, h - listTop))
+        roomThreadList.search.placeholderString = groupID != nil ? "이 방에서 검색" : "채팅 검색"
         roomThreadList.roomTitle = groupID.map(controller.model.name) ?? "채팅 목록"
         history.frame = CGRect(x: x, y: top + bannerHeight, width: right, height: max(0, bottom - top - bannerHeight))
 
@@ -1329,8 +1366,8 @@ import UniformTypeIdentifiers
         composerFacts.frame = CGRect(x: x + inset, y: line + inputHeight + factsGap, width: innerWidth, height: factsHeight)
         history.isHidden=searchOpen;searchResults.isHidden = !searchOpen
         searchResults.frame=history.frame
-        projectChrome.hint.isHidden = !wide || !chiefLanding || !projectRequestMode || searchOpen
-        if !projectChrome.hint.isHidden { history.isHidden = true }
+        projectChrome.hint.isHidden = !(wide && (waitingForChief || chiefLanding && projectRequestMode)) || searchOpen || projectDirectInput != nil
+        if !projectChrome.hint.isHidden || waitingForChief && !searchOpen { history.isHidden = true }
         if wide {
             let box = CGRect(x: x+32,y: modeTop-3,width: right-64,height: h-modeTop-13)
             inputBackground.frame = box
@@ -1626,7 +1663,8 @@ import UniformTypeIdentifiers
             }
             return
         }
-        if let room = groupID, projectRequestMode {
+        if chiefInput {
+            guard let room = groupID, sendTarget == controller.projectRequestDraftKey else { return }
             let key = controller.projectRequestDraftKey
             let follow = controller.client.supportsAssignmentFollow ? beginReportFollow() : nil
             Task {

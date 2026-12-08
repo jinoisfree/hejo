@@ -33,7 +33,10 @@ final class MemoryCredentials: GateCredentialStore {
             do {
                 let args = CommandLine.arguments
                 #if HEJO_PERF_TESTING
-                if args.count == 3 && args[1] == "--hejo-s3-driver" {
+                if args.count == 4 && args[1] == "--project-entry" {
+                    try await projectEntryTests(args)
+                    exit(0)
+                } else if args.count == 3 && args[1] == "--hejo-s3-driver" {
                     try await hejoTransitionClockTests(resources:URL(fileURLWithPath:args[2]))
                     NSApp.terminate(nil); return
                 }

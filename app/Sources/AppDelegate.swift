@@ -36,13 +36,6 @@ import AppKit
     private var settingsTask: Task<Void, Never>?
     private var activityMonitor: Any?
     private var pendingURLs:[URL]=[]
-    private func updateProjectWindowSizeIfSelected() {
-        let model = conversation.model
-        if model.groups[model.selectionIdentity] != nil && model.projectRoomAllowed(model.selectionIdentity) {
-            pet.useProjectChatSize()
-        }
-    }
-
     func application(_ application:NSApplication,open urls:[URL]) {
         guard conversation != nil else {pendingURLs += urls;return}
         for url in urls where url.scheme?.lowercased()=="hejo" {conversation.openLink(url);pet.showChat()}
@@ -68,8 +61,7 @@ import AppKit
             conversationView.onConnections={ [weak self] profile in self?.showConnections(profile) }
             conversationView.onStaffSettings = { [weak self] employee in self?.showStaffSettings(employee) }
             conversationView.homePetImage=pet.pet.atlas.image(row:0,frame:0)
-            pet.pet.installConversation(conversationView)
-            pet.installDrawer(conversationView)
+            pet.installProjectConversation(conversationView)
             pet.installWeb(WebPaneModel(downloads: conversation.files.downloads.root))
             pet.web?.onExternal = { url in if url.isFileURL || CardText.mayOpen(url) { NSWorkspace.shared.open(url) } }
             conversationView.onCalendar = { [weak self] in self?.showRelatedCalendar($0) }
@@ -82,13 +74,11 @@ import AppKit
             pet.panel.onWorkspaceKey = { [weak self] event in guard let self, self.pet.web?.hasFocus(in:self.pet.panel) != true else {return false}; return self.conversationView.handleWorkspaceKey(event) }
             pet.panel.onCollapse = { [weak self] in guard let self else { return }; if !self.conversationView.pickingFiles && !self.conversationView.closeSearchIfOpen() { self.pet.collapseChat() } }
             pet.pet.onBubbleOpen = { [weak self] key in guard let self else {return};self.openBubble(key) }
-            pet.pet.onClick={ [weak self] in guard let self else{return};if self.pet.chatExpanded {self.pet.collapseChat()} else {self.openBubble(self.pet.pet.bubbleTarget)} }
             pet.pet.onBubbleAction = { [weak self] action in self?.performBubbleAction(action) }
             bubbleTimer=Timer(timeInterval:0.25,repeats:true){ [weak self] _ in Task { @MainActor in self?.refreshPetActivity(); self?.calendar.refresh() } }
             RunLoop.main.add(bubbleTimer!,forMode:.common)
-            updateProjectWindowSizeIfSelected()
             let previousChange = conversation.onChange
-            conversation.onChange = { [weak self] in previousChange?(); self?.updateProjectWindowSizeIfSelected(); self?.refreshPetActivity(); if let self { self.refreshProjectSettings();self.petSettings?.telegramSection.refresh() } }
+            conversation.onChange = { [weak self] in previousChange?(); self?.refreshPetActivity(); if let self { self.refreshProjectSettings();self.petSettings?.telegramSection.refresh() } }
             conversationView.onUnread = { [weak self] count in self?.pet.pet.unreadCount = count }
             conversationView.onSidebarWidth = { [weak self] delta in
                 guard let self, let current = self.pet.placementTarget else { return }
@@ -178,7 +168,7 @@ import AppKit
     private func shelfPeople() -> ShelfPeople { conversation.shelfPeople { [weak self] in self?.showStaffSettings($0) } }
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu(); menu.delegate = self; menu.autoenablesItems = false
-        menu.addItem(withTitle: "대화 열기", action: #selector(openChat), keyEquivalent: "").target = self
+        menu.addItem(pet.openChatMenuItem())
         menu.addItem(withTitle:"작업 목록",action:#selector(showDashboard),keyEquivalent:"").target = self
         menu.addItem(withTitle:"내 캘린더",action:#selector(showCalendar),keyEquivalent:"").target = self
         menu.addItem(.separator())
@@ -355,7 +345,6 @@ import AppKit
         }
         if let calendarWindow { OptionWindows.show(calendarWindow) }
     }
-    @objc private func openChat() { pet.showChat() }
     @objc private func signOut() { conversation.model.memberState.disconnect(); currentAccount = ""; petSettings?.accountName.stringValue = "로그인 전"; Task { await client.signOut(); petSettings?.updateConnection(client.status.text); connection.present() } }
     @objc private func openAgentConnections() { showConnections() }
     private func showConnections(_ profile:String?=nil){

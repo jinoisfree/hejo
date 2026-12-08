@@ -12,6 +12,7 @@ import AppKit
     let client = GateClient(store: try LocalStore(directory: root.appendingPathComponent("app")), credentials: MemoryCredentials())
     let controller = try testConversation(client: client), model = controller.model
     let view = ConversationView(controller: controller, clipboardArea: root.appendingPathComponent("clipboard"))
+    view.projectWindow = ids["entry"] == "1"
     view.reduceMotion = { true }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620),
                           styleMask: [.borderless], backing: .buffered, defer: false)
@@ -22,9 +23,8 @@ import AppKit
 
     try client.pair(address: address, code: "test_code-12", device: "project composer fixture")
     try await waitFor { controller.canSend && model.groups.count == 2 }
-    try await seedProjectLayout(model, room: room, more: [other])
+    if ids["entry"] != "1" { try await seedProjectLayout(model, room: room, more: [other]) }
     try check(model.employees.map(\.id) == ["alpha", "beta", "default"], "default is last in roster")
-    view.chooseEmployee(room)
 
     func metric(_ step: String = "counts") async throws -> [String: Int] {
         let url = try homeRequire(URL(string: "http://" + address + "/fixture/" + step), "checkpoint URL")
@@ -70,6 +70,30 @@ import AppKit
         try png.write(to: output.appendingPathComponent(name))
     }
 
+    if ids["entry"] == "1" {
+        view.refresh()
+        let before = try await metric()
+        try check(model.isHome && view.roomThreadList.rows.isEmpty && before == ["sends":0,"uploads":0], "connected home opens without writes")
+        try check(view.sendTarget == nil, "no implicit project for a home request")
+        type("첫 화면 실장 요청")
+        view.send()
+        let unopened = try await metric()
+        try check(unopened == before, "no fallback send")
+
+        if ids["legacy"] == "1" {
+            try check(view.sendTarget == nil && view.notice.stringValue.contains("업데이트"), "legacy home refuses unsupported request")
+            view.send()
+            await pause(0.15)
+        } else {
+            try await seedProjectLayout(model, room: room)
+            view.chooseEmployee(room)
+            try check(view.sendTarget == controller.projectRequestDraftKey && view.editor.editor.string == "첫 화면 실장 요청", "explicit project keeps chief draft")
+            try button("보내기").performClick(nil)
+            try await waitFor { model.messages.values.contains { $0.text == "첫 화면 실장 요청" } }
+        }
+        return
+    }
+    view.chooseEmployee(room)
     let chief = try button("비서실장 요청"), reply = try button("답글"), send = try button("보내기")
     if ids["legacy"] == "1" {
         try check(chief.chosen && !client.supportsProjectChiefRequest && view.sendTarget == nil
