@@ -171,7 +171,14 @@ import AppKit
     let afterClose = try await counts()
     try check(afterClose == beforeClose && controller.model.messages[closed]?.replyState == "asked",
               "close writes member state without a workflow callback or message")
+    type("종결 뒤 일반 답글", in: view)
+    view.send()
+    try await waitFor { controller.model.timeline(closeThread).contains { $0.text == "종결 뒤 일반 답글" && $0.answerTo == nil } }
+    let afterReply = try place(closeThread, in: view)
+    try check(controller.model.pendingProjectDraft(open) != nil && afterReply.anchors[open + ":project-actions"] != nil,
+              "ordinary project reply leaves the other request and its buttons actionable")
     await controller.model.memberState.sync()
+    controller.client.stop()
     let (reopened, second) = try await makeDevice("second", token: id("second"))
     defer { reopened.client.stop(); reopened.model.memberState.disconnect() }
     window.contentView = second
@@ -181,11 +188,16 @@ import AppKit
               && reopened.model.timeline(closeThread).contains { $0.id == closed && $0.replyState == "asked" }
               && reopened.model.confirmed(prior) && reopened.model.pendingProjectDraft(prior) == nil,
               "separate device replay has the same close and existing confirmation")
-    type("종결 뒤 일반 답글", in: second)
-    second.send()
-    try await waitFor { reopened.model.timeline(closeThread).contains { $0.text == "종결 뒤 일반 답글" && $0.answerTo == nil } }
+    try check(reopened.model.timeline(closeThread).contains { $0.text == "종결 뒤 일반 답글" && $0.answerTo == nil },
+              "ordinary reply is present after reconnect")
+    let remainingApproval = try controls(open, in: second)[0]
+    try check(remainingApproval.isEnabled, "remaining approval is actionable after reconnect")
+    remainingApproval.performClick(nil)
+    try await waitFor { reopened.model.timeline(closeThread).contains { $0.answerTo == open && $0.text == "승인" } }
+    try check(reopened.model.pendingProjectDraft(open) == nil && reopened.model.confirmed(closed),
+              "selecting the remaining request addresses that request alone")
 
-    _ = try select("mail", in: second)
+    let mailThread = try select("mail", in: second)
     let workflowButtons = homeDescendants(second.history, FileChip.self).filter { ["메모", "메모+노션", "확인"].contains($0.title) }
     try check(workflowButtons.map(\.title) == ["메모", "메모+노션", "확인"]
               && reopened.model.pendingProjectDraft(mail) == nil, "issued mail buttons are unchanged")
@@ -199,6 +211,11 @@ import AppKit
         observed = try await counts()
     }
     try check(observed["clicks"] == 1, "issued confirmation reaches its existing callback")
+    type("업무 메일 일반 답글", in: second)
+    second.send()
+    try await waitFor { reopened.model.timeline(mailThread).contains { $0.text == "업무 메일 일반 답글" && $0.answerTo == nil } }
+    try check(!reopened.model.assessment(mailThread).buttons.contains(mail),
+              "ordinary reply still answers an issued request under the existing workflow policy")
     _ = try select("check", in: second)
     try check(!homeDescendants(second.history, ReplyChecklistView.self).isEmpty
               && reopened.model.pendingProjectDraft(checklist) == nil, "issued checklist is unchanged")
@@ -206,5 +223,9 @@ import AppKit
     let directLayout = try place(direct, in: second)
     try check(direct.thread == dmThread && directLayout.anchors[dm + ":buttons"] != nil
               && directLayout.anchors[dm + ":project-actions"] == nil, "ordinary DM keeps the legacy confirm row")
-    print("AT-PD-03C APPKIT PASS scoped_decisions_opinion_replay_body_order")
+    type("기존 DM 답글", in: second)
+    second.send()
+    try await waitFor { reopened.model.timeline(direct).contains { $0.text == "기존 DM 답글" && $0.answerTo == nil } }
+    try check(!reopened.model.assessment(direct).buttons.contains(dm), "ordinary DM reply keeps its legacy assessment")
+    print("AT-PD-03C APPKIT PASS scoped_decisions_opinion_replay_body_order ordinary_reply_keeps_request")
 }

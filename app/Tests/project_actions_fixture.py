@@ -1,5 +1,6 @@
 """AT-PD-03C against a temporary hub and real gate, with a fake turn sink."""
 import asyncio
+from contextlib import asynccontextmanager
 import json
 import os
 from pathlib import Path
@@ -32,16 +33,23 @@ class ActionHub(Hub):
         return web.json_response(dict(deliveries=len(self.deliveries), clicks=len(self.clicks)))
 
 
+@asynccontextmanager
+async def action_connection(session, address, token, features=("rooms", "project_reply_to")):
+    async with session.ws_connect(f"http://{address}/v1/ws") as ws:
+        await ws.send_json(dict(v=1, type="hello", token=token, device_name="fixture wire probe",
+                                app_version="fixture", features=features))
+        welcome = await ws.receive_json(timeout=5)
+        assert welcome["type"] == "welcome"
+        assert ("project_reply_to" in welcome) == ("project_reply_to" in features)
+        while (await ws.receive_json(timeout=5))["type"] != "sync_done":
+            pass
+        yield ws
+
+
 async def reply_probe(address, token, identifiers):
     async with aiohttp.ClientSession() as session:
-        for features in (["rooms"], ["rooms", "project_reply_to"]):
-            async with session.ws_connect(f"http://{address}/v1/ws") as ws:
-                await ws.send_json(dict(v=1, type="hello", token=token, device_name="fixture wire probe",
-                                        app_version="fixture", features=features))
-                welcome = await ws.receive_json(timeout=5)
-                assert ("project_reply_to" in welcome) == ("project_reply_to" in features)
-                while (await ws.receive_json(timeout=5))["type"] != "sync_done":
-                    pass
+        for features in (("rooms",), ("rooms", "project_reply_to")):
+            async with action_connection(session, address, token, features) as ws:
                 valid = dict(v=1, type="send", employee="beta", room=identifiers["room"],
                              thread=identifiers["approve"], text="위임되지 않은 답글",
                              answer_to=identifiers["draft_a"])
@@ -57,6 +65,83 @@ async def reply_probe(address, token, identifiers):
                     error = await ws.receive_json(timeout=5)
                     assert error["type"] == "error" and error["ref"] == ref
                     assert error["code"] == ("invalid_frame" if len(features) == 1 else "button_expired")
+
+
+async def decision_probe(gate, hub, address, first, second, ids):
+    def decision(key, text):
+        return dict(v=1, type="send", id=str(uuid.uuid4()), client_msg_id=str(uuid.uuid4()), employee="beta",
+                    room=ids["room"], thread=ids[key], text=text, answer_to=ids[key + "_draft"])
+
+    async def action_frame(ws):
+        async with asyncio.timeout(5):
+            while True:
+                frame = await ws.receive_json()
+                if frame["type"] != "typing":
+                    return frame
+
+    async def expired(ws, request):
+        error = await action_frame(ws)
+        assert (error["type"], error.get("code"), error.get("ref")) == ("error", "button_expired", request["id"]), error
+
+    before = gate.journal.head
+    delivered = len(hub.deliveries)
+    approval, rejection = decision("race", "승인"), decision("race", "거절")
+    lost = decision("retry", "의견")
+    dropped = []
+    async with aiohttp.ClientSession() as session:
+        previous = set(gate.server.connections)
+        async with action_connection(session, address, second) as observer:
+            observer_conn, = gate.server.connections - previous
+            previous = set(gate.server.connections)
+            async with action_connection(session, address, first) as sender:
+                conn, = gate.server.connections - previous
+                assert conn.device_id != observer_conn.device_id
+                await asyncio.gather(sender.send_json(approval), observer.send_json(rejection))
+                first_seen, second_seen = await asyncio.gather(
+                    action_frame(sender), action_frame(observer))
+                assert first_seen == second_seen and first_seen["type"] == "message"
+                winner = first_seen["client_msg_id"]
+                assert winner in (approval["client_msg_id"], rejection["client_msg_id"])
+                if winner == approval["client_msg_id"]:
+                    await expired(observer, rejection)
+                else:
+                    await expired(sender, approval)
+                assert gate.journal.head == before + 1
+                print("PROJECT_ACTION_RACE_PASS devices=2 committed=1 button_expired=1", flush=True)
+
+                original_enqueue = conn.enqueue
+
+                def drop_reply(row):
+                    if row.get("client_msg_id") != lost["client_msg_id"]:
+                        return original_enqueue(row)
+                    dropped.append(row)
+                    result = asyncio.get_running_loop().create_future()
+                    result.set_result(False)
+                    return result
+
+                conn.enqueue = drop_reply
+                try:
+                    await sender.send_json(lost)
+                    saved = await action_frame(observer)
+                    assert dropped == [saved] and saved["client_msg_id"] == lost["client_msg_id"], (dropped, saved)
+                    assert saved["answer_to"] == lost["answer_to"] and gate.journal.head == before + 2
+                finally:
+                    conn.enqueue = original_enqueue
+
+            async with action_connection(session, address, first) as reconnected:
+                await reconnected.send_json(dict(lost, id=str(uuid.uuid4())))
+                replay = await action_frame(reconnected)
+                assert replay == saved, (replay, saved)
+                stale = decision("retry", "거절")
+                await observer.send_json(stale)
+                await expired(observer, stale)
+
+    assert gate.journal.head == before + 2
+    assert [gate.journal.public(row) for row in gate.journal.records if row["seq"] > before] == [first_seen, saved]
+    assert hub.deliveries[delivered:] == [
+        ("beta", "room:" + ids["room"], ids[key], ids[key + "_draft"]) for key in ("race", "retry")
+    ]
+    print("PROJECT_ACTION_RETRY_PASS response_dropped=1 same_id_replayed=1 extra_rows=0 extra_turns=0", flush=True)
 
 
 async def main(binary, output):
@@ -98,7 +183,8 @@ async def main(binary, output):
         assert await gate.connect()
         try:
             ids = {key: str(uuid.uuid4()) for key in
-                   ("room", "other", "approve", "reject", "opinion", "close", "mail", "check", "dm", "prior")}
+                   ("room", "other", "approve", "reject", "opinion", "close", "mail", "check", "dm", "prior",
+                    "race", "retry")}
             for room in (ids["room"], ids["other"]):
                 await gate.journal.append(dict(v=1, type="room", room=dict(
                     id=room, title="행동 시험 방", members=["alpha", "beta"], lead="alpha", archived=False)))
@@ -127,6 +213,8 @@ async def main(binary, output):
             ids["check_draft"] = await draft("check", "업무 체크리스트",
                                              hejo_checklist=dict(items=["항목 A"], selected=[], can_skip=False))
             ids["dm_draft"] = await draft("dm", "비프로젝트 기본 확인", "alpha")
+            ids["race_draft"] = await draft("race", "두 기기 동시 검토 초안")
+            ids["retry_draft"] = await draft("retry", "응답 유실 재시도 초안")
             v1 = json.dumps(dict(version=1, room=ids["room"], seq=0))
             member = hub.store.device(first)[1]
             hub.state.patch(member, {PROJECT_CUTOVER: dict(v=v1, at=1, dev="fixture"),
@@ -147,21 +235,29 @@ async def main(binary, output):
                 await process.wait()
                 raise
             assert code == 0, code
-            expect = [("beta", ids["approve"], ids["draft_a"], "승인"),
-                      ("beta", ids["reject"], ids["reject_draft"], "거절"),
-                      ("alpha", ids["opinion"], ids["opinion_draft"], "검토 의견"),
-                      ("alpha", ids["close"], None, "종결 뒤 일반 답글")]
+            expect = [
+                ("beta", ids["room"], ids["approve"], ids["draft_a"], "승인"),
+                ("beta", ids["room"], ids["reject"], ids["reject_draft"], "거절"),
+                ("alpha", ids["room"], ids["opinion"], ids["opinion_draft"], "검토 의견"),
+                ("alpha", ids["room"], ids["close"], None, "종결 뒤 일반 답글"),
+                ("alpha", ids["room"], ids["close"], ids["open_draft"], "승인"),
+                ("alpha", ids["room"], ids["mail"], None, "업무 메일 일반 답글"),
+                ("alpha", None, ids["dm"], None, "기존 DM 답글"),
+            ]
             actual = [row for row in gate.journal.records if row["seq"] > initial]
-            assert [(row["employee"], row["thread"], row.get("answer_to"), row["text"]) for row in actual] == expect
-            assert all(row["room"] == ids["room"] for row in actual)
-            deliveries = [(employee, "room:" + ids["room"], thread, target) for employee, thread, target, _ in expect]
-            deliveries[-1] = ("beta", "room:" + ids["room"], ids["close"], None)
-            assert hub.deliveries == deliveries
+            assert [(row["employee"], row.get("room"), row["thread"], row.get("answer_to"), row["text"])
+                    for row in actual] == expect, actual
+            deliveries = [(employee, "room:" + room if room else employee, thread, target)
+                          for employee, room, thread, target, _ in expect]
+            for index in (3, 5):
+                deliveries[index] = ("beta", *deliveries[index][1:])
+            assert hub.deliveries == deliveries, hub.deliveries
             assert hub.clicks == [(ids["mail_draft"], "확인", "beta")], hub.clicks
             items = hub.state.get(member)["items"]
             assert items["confirm:" + ids["close_draft"]]["v"] == items["confirm:" + ids["prior_draft"]]["v"] == "1"
             assert "confirm:" + ids["open_draft"] not in items and "confirm:" + ids["mail_draft"] not in items
-            print("PROJECT_ACTION_FIXTURE_PASS routed=4 explicit_callback=1 legacy_and_wrong_scope_rejected=5")
+            await decision_probe(gate, hub, address, first, second, ids)
+            print("PROJECT_ACTION_FIXTURE_PASS app_turns=7 wire_turns=2 explicit_callback=1 legacy_and_wrong_scope_rejected=5")
         finally:
             await gate.cancel_background_tasks()
             await gate.disconnect()

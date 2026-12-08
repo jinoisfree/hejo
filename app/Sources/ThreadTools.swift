@@ -94,7 +94,15 @@ enum ThreadAssessment {
             return p.role=="employee" && (p.replyState != nil || !p.buttons.isEmpty || p.checklist != nil || requestsApproval(p.text))
         }
         guard let last=asks.last else{return Result()}
-        func answer(_ index:Int)->Int? {posts.indices.dropFirst(index+1).first{posts[$0].role=="owner" && (posts[$0].answerTo==nil || posts[$0].answerTo==posts[index].id)}}
+        func answer(_ index: Int) -> Int? {
+            let request = posts[index]
+            let requiresTarget = project && ReplyButtonPolicy.suppliesProjectActions(request)
+            return posts.indices.dropFirst(index + 1).first {
+                let response = posts[$0]
+                return response.role == "owner"
+                    && (response.answerTo == request.id || (!requiresTarget && response.answerTo == nil))
+            }
+        }
         func awaiting(_ index: Int) -> Bool {
             let request = posts[index]
             return !confirmed.contains(request.id) && request.replyState != "answered"

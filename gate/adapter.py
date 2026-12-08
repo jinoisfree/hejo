@@ -718,14 +718,20 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if self.journal.deleted(scope, thread):
                 await self.server.error("thread_deleted", frame.get("id"), conn)
                 return
+            answer_to = frame.get("answer_to")
+            already_answered = False
+            # Keep retry lookup, decision admission, and owner append in this files.lock scope.
             for row in self.journal.records:
-                if row.get("role") == "owner" and row.get("client_msg_id") == frame["client_msg_id"]:
+                if row.get("role") != "owner":
+                    continue
+                if row.get("client_msg_id") == frame["client_msg_id"]:
                     await conn.send(self.server.project(row, conn))
                     return True
-            answer_to = frame.get("answer_to")
+                if answer_to and row.get("answer_to") == answer_to:
+                    already_answered = True
             if answer_to and raw is None:
                 request = self.journal.message(answer_to)
-                if (not room or not request or request["role"] != "employee"
+                if (already_answered or not room or not request or request["role"] != "employee"
                         or request.get("room") != room_id or request["thread"] != thread
                         or request["employee"] != employee or request.get("buttons") or request.get("checklist")
                         or request.get("reply_state") in {"answered", "closed"}):
