@@ -128,9 +128,16 @@ struct RoomNotice: Equatable {
     }
 }
 enum WorkspaceMention {
+    static func contains(_ text: String, name: String) -> Bool { !matches(text, name: name).isEmpty }
+
+    private static func matches(_ text: String, name: String) -> [NSTextCheckingResult] {
+        guard !name.isEmpty,let regex=try? NSRegularExpression(pattern:"@"+NSRegularExpression.escapedPattern(for:name)+#"(?![\p{L}\p{N}])"#) else{return []}
+        return regex.matches(in:text,range:NSRange(text.startIndex...,in:text))
+    }
+
     static func toggle(_ text:String,name:String)->String {
-        guard !name.isEmpty,let regex=try? NSRegularExpression(pattern:"@"+NSRegularExpression.escapedPattern(for:name)+#"(?![\p{L}\p{N}])"#) else{return text}
-        let matches=regex.matches(in:text,range:NSRange(text.startIndex...,in:text))
+        guard !name.isEmpty else{return text}
+        let matches=matches(text, name: name)
         guard !matches.isEmpty else{return "@"+name+" "+text}
         var value=text
         for match in matches.reversed() {if let range=Range(match.range,in:value) {let end=range.upperBound<value.endIndex && value[range.upperBound]==" " ? value.index(after:range.upperBound):range.upperBound;value.removeSubrange(range.lowerBound..<end)}}

@@ -75,6 +75,10 @@ class Connection:
     sender: object = None
     pong_deadline: float = None
 
+    @property
+    def project_followup(self):
+        return self.member_scope is not None and {"rooms", "project_report_follow", "project_followup_for"} <= self.features
+
     def enqueue(self, frame):
         done = asyncio.get_running_loop().create_future()
         if self.ws.closed:
@@ -494,6 +498,8 @@ class GateServer:
                 welcome["project_reply_to"] = True
             if "project_report_follow" in conn.features and "rooms" in conn.features and conn.member_scope is not None:
                 welcome["project_report_follow"] = True
+            if conn.project_followup:
+                welcome["project_followup_for"] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)
@@ -550,7 +556,8 @@ class GateServer:
                             await self.sync(conn, frame["since"], frame["id"])
                     elif frame["type"] == "send":
                         if ("answer_to" in frame and "project_reply_to" not in conn.features
-                                or "project_direct_dm" in frame and "project_direct_dm" not in conn.features):
+                                or "project_direct_dm" in frame and "project_direct_dm" not in conn.features
+                                or "project_followup_for" in frame and not conn.project_followup):
                             await self.error("invalid_frame", frame.get("id"), conn)
                         else:
                             await self.adapter.receive(frame, conn)

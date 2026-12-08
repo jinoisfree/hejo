@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from dataclasses import replace
 from functools import partial
 from contextvars import ContextVar, copy_context
+from contextlib import AsyncExitStack
 import mimetypes
 import logging
 import json
@@ -852,12 +853,54 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                            raw={"_hermes_button": {"label": click["label"], "message_id": click["msg_id"],
                                                    "message_text": click["message_text"]}})
 
+    async def _project_followup_layout(self, report_id, member_scope):
+        report = self.journal.message(report_id)
+        request_id = report.get("_meta", {}).get("project_report_for") if report else None
+        if request_id is None:
+            raise ValueError("project_followup_unavailable")
+        layout = await self._project_destination_layout(request_id, None)
+        if layout[2]["_meta"]["project_member_scope"] != member_scope:
+            raise ValueError("project_followup_unavailable")
+        return layout
+
+    def _project_followup_employee(self, layout, report_id, room, thread):
+        journal, _, original, _ = layout
+        report = journal.message(report_id)
+        if (report is None or report["role"] != "employee" or report.get("room") != room or report["thread"] != thread
+                or report["employee"] != original["employee"]
+                or report.get("_meta", {}).get("project_report_for") != original["msg_id"]
+                or thread not in self._project_destination_threads(*layout).get(room, {})):
+            raise ValueError("project_followup_unavailable")
+        return report["employee"]
+
     async def receive(self, frame, conn, raw=None):
         room_id = frame.get("room")
         employee = frame["employee"]
         thread = frame.get("thread") or str(uuid.uuid4())
         project_direct = frame.get("project_direct_dm") is True
-        async with self.files.lock:
+        followup = frame.get("project_followup_for")
+        async with self.files.lock, AsyncExitStack() as admission:
+            if followup:
+                saved = next((row for row in self.journal.records if row.get("role") == "owner"
+                              and row.get("client_msg_id") == frame["client_msg_id"]), None)
+                if saved is not None:
+                    metadata = saved.get("_meta", {})
+                    if (metadata.get("project_followup_for") == followup
+                            and metadata.get("project_member_scope") == conn.member_scope
+                            and saved.get("room") == room_id and saved["thread"] == thread
+                            and saved["text"] == frame["text"]
+                            and [file["file_id"] for file in saved.get("files", [])] == frame.get("files", [])):
+                        await conn.send(self.server.project(saved, conn))
+                        return True
+                    await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+                    return
+                try:
+                    layout = await self._project_followup_layout(followup, conn.member_scope)
+                    await admission.enter_async_context(self._publish_lock)
+                    employee = self._project_followup_employee(layout, followup, room_id, thread)
+                except (ValueError, ProjectLayoutUnavailable):
+                    await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+                    return
             if project_direct:
                 saved = next((row for row in self.journal.records if row.get("role") == "owner"
                               and row.get("client_msg_id") == frame["client_msg_id"]), None)
@@ -898,6 +941,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 if row.get("role") != "owner":
                     continue
                 if row.get("client_msg_id") == frame["client_msg_id"]:
+                    if row.get("_meta", {}).get("project_followup_for"):
+                        await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+                        return
                     await conn.send(self.server.project(row, conn))
                     return True
                 if answer_to and row.get("answer_to") == answer_to:
@@ -910,7 +956,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                         or request.get("reply_state") in {"answered", "closed"}):
                     await self.server.error("button_expired", frame.get("id"), conn)
                     return
-            targets = ([employee] if answer_to or frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
+            targets = ([employee] if followup or answer_to or frame.get('targeted')
+                       else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
             if not set(targets) <= known:
                 await self.server.error("unknown_employee", frame.get("id"), conn)
                 return
@@ -932,15 +979,21 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                     internal["project_direct_dm"] = True
                     if conn.member_scope is not None:
                         internal["project_member_scope"] = conn.member_scope
+                if followup:
+                    internal["project_followup_for"] = followup
+                    internal["project_member_scope"] = conn.member_scope
                 msg_id = str(uuid.uuid4())
-                await self._record({"type":"message", "msg_id":msg_id, "employee":employee,
+                message = {"type":"message", "msg_id":msg_id, "employee":employee,
                     "thread":thread, "role":"owner", "text":frame["text"], "files":attachments,
                     "buttons":[], "reply_state":None, "client_msg_id":frame["client_msg_id"],
                     "ts":datetime.now(timezone.utc).isoformat(), **({"room":room_id} if room else {}),
-                    **({"answer_to":frame["answer_to"]} if frame.get("answer_to") else {})}, internal)
+                    **({"answer_to":frame["answer_to"]} if frame.get("answer_to") else {})}
+                saved = await (self._record_locked if followup else self._record)(message, internal)
             except HejoJournalError:
                 self.files.rollback(moved)
                 return
+        if followup and self.telegram:
+            self.telegram.recorded(saved)
         async def deliver(target):
             source = self.build_source(chat_id="room:"+room_id if room else employee, chat_type="dm", user_id="owner", thread_id=thread, message_id=msg_id)
             source.profile = target

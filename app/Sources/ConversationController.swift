@@ -5,6 +5,7 @@ struct ConversationDraft {
     var attachments: [URL] = []
     var picks = Set<String>()
     var answerTo: String?
+    var projectFollowupFor: String?
     var isEmpty: Bool { text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && attachments.isEmpty && picks.isEmpty }
 }
 struct ConversationFailedSend: Identifiable {
@@ -403,6 +404,24 @@ struct ConversationFailedSend: Identifiable {
     private var newPostIDs=Set<String>()
     private var composeRevision=0
     private var followup:ConversationKey?
+    struct ProjectReportReply: Equatable {
+        let id: String
+        let employee: String
+        let key: ConversationKey
+        let connection: Int
+        let navigation: Int
+    }
+    private var reportReply: ProjectReportReply?
+    static let projectFollowupUnavailable = "이 보고에 답글을 보낼 수 없어요. 보고와 받는 직원을 확인해 주세요."
+
+    func projectReportReply(in key: ConversationKey) -> ProjectReportReply? {
+        guard let reply = reportReply, reply.key == key, model.selected == key, composeKey == key,
+              reply.connection == client.connectionEpoch, reply.navigation == model.navigationRevision,
+              client.supportsProjectFollowup else { return nil }
+        return reply
+    }
+    func cancelProjectReportReply() { reportReply = nil }
+    func chooseOrdinaryReply(_ key: ConversationKey) { drafts[key]?.projectFollowupFor = nil }
     private struct ProjectReportFollow {
         let ticket: UUID
         let connection: Int
@@ -419,6 +438,7 @@ struct ConversationFailedSend: Identifiable {
         return follow
     }
     func beginProjectReportFollow(_ reveal: @escaping (ConversationMessage) -> Void) -> UUID {
+        cancelProjectReportReply()
         let ticket = UUID()
         if client.supportsProjectReportFollow && client.isConnected && client.replayComplete {
             projectReportFollow = .init(ticket: ticket, connection: client.connectionEpoch,
@@ -437,6 +457,10 @@ struct ConversationFailedSend: Identifiable {
               model.messages[source]?.key.employee == report.speaker,
               model.allowsChatNavigation(report.key) else { return }
         follow.reveal(report)
+        if client.supportsProjectFollowup, model.selected == report.key, composeKey == report.key {
+            reportReply = .init(id: report.id, employee: report.speaker, key: report.key,
+                                connection: client.connectionEpoch, navigation: model.navigationRevision)
+        }
     }
     var notice = "" { didSet { notifyChange() } }
     var onChange: (() -> Void)?
@@ -591,7 +615,7 @@ struct ConversationFailedSend: Identifiable {
     private var pausedFrames: [[String: Any]] = []
     func setPaused(_ value: Bool) {
         guard paused != value else { return }; paused = value
-        if value { cancelProjectReportFollow() }
+        if value { cancelProjectReportFollow(); cancelProjectReportReply() }
         if !value { let frames = pausedFrames; pausedFrames = []; for frame in frames { receive(frame) } }
         notifyChange()
     }
@@ -616,6 +640,7 @@ struct ConversationFailedSend: Identifiable {
         client.onFrame = { [weak self] frame in self?.receive(frame) }
         client.onDisconnected = { [weak self] in
             self?.cancelProjectReportFollow()
+            self?.cancelProjectReportReply()
             self?.finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -635,6 +660,7 @@ struct ConversationFailedSend: Identifiable {
     private func resetForReplicaChange() {
         performUpdates {
             cancelProjectReportFollow()
+            cancelProjectReportReply()
             let newAddress = client.store.settings.address
             if replicaAddress == newAddress {
                 drafts = [:]; draftBanks[newAddress] = nil; composeKey = nil
@@ -666,6 +692,7 @@ struct ConversationFailedSend: Identifiable {
         if ["welcome","roster"].contains(frame["type"] as? String ?? "") { pictures.invalidate() }
         if kind == "welcome" {
             cancelProjectReportFollow()
+            cancelProjectReportReply()
             finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
             reconnectPending = Set(pending.keys)
         }
@@ -768,6 +795,7 @@ struct ConversationFailedSend: Identifiable {
             case "room_not_found":message="방을 찾지 못했어요."
             case "invalid_room":message="방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
             case "project_direct_unavailable":message=Self.projectDirectUnavailable
+            case "project_followup_unavailable":message=Self.projectFollowupUnavailable
             case "unknown_employee":message="직원 명부를 확인해 주세요."
             case "journal_write_failed":message="서버에 저장하지 못했어요. 다시 시도해 주세요."
             case "unknown_file": message = "첨부를 찾지 못했어요. 파일을 다시 첨부해 주세요."
@@ -775,7 +803,7 @@ struct ConversationFailedSend: Identifiable {
             case "button_expired": message = "만료된 버튼이에요. 새 답장을 확인해 주세요."
             default: message = "요청을 처리하지 못했어요. 다시 시도해 주세요."
             }
-            let repair=["unknown_file","too_large","button_expired","project_direct_unavailable"].contains(frame["code"] as? String ?? "")
+            let repair=["unknown_file","too_large","button_expired","project_direct_unavailable","project_followup_unavailable"].contains(frame["code"] as? String ?? "")
             transferFailure=IslandFailure(message:message,firstWords:entry.map { IslandModel.firstLine($0.draft.text) } ?? "",retryKey:repair ? nil : entry?.key,isSend:entry != nil)
             if let entry {failPending(entry,reason:message)}
         }
@@ -801,7 +829,7 @@ struct ConversationFailedSend: Identifiable {
         drafts[key,default:ConversationDraft()].picks=selected ? []:[employee]
         notifyChange()
     }
-    func cancelFollowup() {composeRevision+=1;followup=nil;cancelProjectReportFollow()}
+    func cancelFollowup() {composeRevision+=1;followup=nil;cancelProjectReportFollow();cancelProjectReportReply()}
     private func saveFailure(_ key:ConversationKey,draft:ConversationDraft,reason:String,workspace:String?=nil,shown:String?=nil,newPost:Bool?=nil,place draftPlace:ConversationKey?=nil) {
         let address=workspace ?? replicaAddress,place=shown ?? model.selectionIdentity,destinationPlace=draftPlace
         failures.append(.init(key:key,draft:draft,newPost:newPost ?? model.timeline(key).isEmpty,reason:reason,workspace:address,shown:place,place:destinationPlace))
@@ -832,7 +860,8 @@ struct ConversationFailedSend: Identifiable {
             let carry = !projectRequest && model.selected == failure.key && composeKey != key && draft(for: key).isEmpty
             let carried = carry ? composeKey.flatMap { drafts[$0] } : nil
             let current = carried ?? drafts[key] ?? ConversationDraft()
-            if !current.isEmpty, current.answerTo != failure.draft.answerTo {
+            if !current.isEmpty, current.answerTo != failure.draft.answerTo
+                || (current.projectFollowupFor != nil && current.projectFollowupFor != failure.draft.projectFollowupFor) {
                 notice = "작성 중인 다른 답글을 마친 뒤 되살려 주세요."
                 return
             }
@@ -840,7 +869,7 @@ struct ConversationFailedSend: Identifiable {
             for file in current.attachments where !files.contains(file) {files.append(file)}
             guard files.count<=10 else {notice="첨부가 10개를 넘어 되살리지 못했어요. 지금 첨부를 줄인 뒤 다시 눌러 주세요.";return}
             if !projectRequest { moveDraft(from:composeKey,to:key,carry:carry) }
-            drafts[key]=ConversationDraft(text:[failure.draft.text,current.text].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"),attachments:files,picks:current.picks.isEmpty ? failure.draft.picks:current.picks, answerTo: failure.draft.answerTo)
+            drafts[key]=ConversationDraft(text:[failure.draft.text,current.text].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"),attachments:files,picks:current.picks.isEmpty ? failure.draft.picks:current.picks, answerTo: failure.draft.answerTo, projectFollowupFor: failure.draft.projectFollowupFor)
             failures.removeAll{$0.id==id}
             if projectRequest { composeKey = key }
             else { model.select(key,notify:false,inHome:inHome) }
@@ -851,6 +880,10 @@ struct ConversationFailedSend: Identifiable {
     }
 
     func retrySaved(_ key:ConversationKey) async {
+        if let scoped = failures.first(where: { $0.key == key && $0.draft.projectFollowupFor != nil }) {
+            restoreFailure(scoped.id)
+            return
+        }
         if let direct = failures.first(where: { $0.key == key && $0.place.map(isProjectDirectDraft) == true }) {
             restoreFailure(direct.id)
             return
@@ -882,7 +915,7 @@ struct ConversationFailedSend: Identifiable {
     }
     func removeAttachment(_ url: URL) { if let key = composeKey ?? model.selected { drafts[key]?.attachments.removeAll { $0 == url }; notifyChange() } }
     func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil,shown:String?=nil,
-                     reportFollow: UUID? = nil, onDirectReceipt: (() -> Void)? = nil) async {
+                     reportFollow: UUID? = nil, reportReply: ProjectReportReply? = nil, onDirectReceipt: (() -> Void)? = nil) async {
         guard let key=destination ?? model.selected else{return}
         let source=draftFrom ?? (destination==nil ? composeKey:nil) ?? key
         let draft=drafts[source] ?? ConversationDraft()
@@ -911,6 +944,17 @@ struct ConversationFailedSend: Identifiable {
             }}
             target=ConversationKey(employee:employee,thread:UUID().uuidString.lowercased())
         } else if key==source,newPostPlaces.contains(source) {target=ConversationKey(employee:key.employee,thread:UUID().uuidString.lowercased())}
+        let addressed = recipient != nil || ((reportReply != nil || draft.projectFollowupFor != nil)
+            && model.people(key.employee).contains { person in
+                ([person.id, person.name] + person.aliases).contains { WorkspaceMention.contains(draft.text, name: $0) }
+            })
+        let scopedReply = !chiefRequest && !directRequest && !home && !addressed && key == source && key == target
+            ? reportReply ?? (draft.projectFollowupFor != nil ? projectReportReply(in: key) : nil) : nil
+        if let expected = draft.projectFollowupFor, !addressed, scopedReply?.id != expected {
+            notice = Self.projectFollowupUnavailable
+            return
+        }
+        outgoing.projectFollowupFor = scopedReply?.id
         guard canSend else {
             let reason=transferMessage(GateFailure.notConnected)
             transferFailure=IslandFailure(message:reason,firstWords:IslandModel.firstLine(outgoing.text),retryKey:target,isSend:true)
@@ -923,14 +967,18 @@ struct ConversationFailedSend: Identifiable {
         }
         drafts[source]=ConversationDraft()
         _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown,
-                         reportFollow:reportFollow,onDirectReceipt:onDirectReceipt)
+                         reportFollow:reportFollow,reportReply:scopedReply,onDirectReceipt:onDirectReceipt)
     }
     private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil,
-                          reportFollow: UUID? = nil, onDirectReceipt: (() -> Void)? = nil) async ->Bool {
+                          reportFollow: UUID? = nil, reportReply: ProjectReportReply? = nil,
+                          onDirectReceipt: (() -> Void)? = nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
         let direct = place.map(isProjectDirectDraft) == true
         var destination=sendFields(key,recipient:recipient ?? (bubble ? controlRecipient(key,working:true):nil))
         if direct { destination = ["employee": key.employee, "project_direct_dm": true] }
+        if let reportReply {
+            destination = ["room": key.employee, "employee": reportReply.employee, "project_followup_for": reportReply.id]
+        }
         if model.timeline(key).isEmpty, place != projectRequestDraftKey, !direct {composeRevision+=1;followup=nil;newPostIDs.insert(id)}
         let attempt=PendingSend(key:key,draft:draft,bubble:bubble,workspace:replicaAddress,shown:shown ?? model.selectionIdentity,newPost:model.timeline(key).isEmpty,at:clock(),revision:composeRevision,place:place ?? key)
         pending[id]=attempt;notice="";notifyChange()
@@ -938,6 +986,7 @@ struct ConversationFailedSend: Identifiable {
         defer {if activeUploads[key]==id,address==replicaAddress {uploads[key]=nil;activeUploads[key]=nil}}
         do {
             var uploaded: [MessageFile] = []
+            if let reportReply { try validateReportReply(reportReply) }
             if direct {
                 guard await client.refreshProjectDirectProfiles(), projectDirectAvailable(key.employee),
                       address == client.store.settings.address, epoch == client.connectionEpoch, canSend else {
@@ -947,12 +996,14 @@ struct ConversationFailedSend: Identifiable {
             let sizes=try GateHTTP.prepareUploads(draft.attachments)
             for (index,url) in draft.attachments.enumerated() {
                 if direct && !projectDirectAvailable(key.employee) { throw GateFailure.projectDirectUnavailable }
+                if let reportReply { try validateReportReply(reportReply) }
                 uploaded.append(try await files.upload(url, employee: destination["employee"] as! String,expectedSize:sizes[index]))
                 guard address==client.store.settings.address,epoch==client.connectionEpoch,canSend else{throw GateFailure.notConnected}
                 if activeUploads[key]==id {uploads[key]=IslandUpload(completed:uploaded.count,total:draft.attachments.count)}
             }
             guard address == client.store.settings.address, epoch == client.connectionEpoch, canSend else { throw GateFailure.notConnected }
             if direct && !projectDirectAvailable(key.employee) { throw GateFailure.projectDirectUnavailable }
+            if let reportReply { try validateReportReply(reportReply) }
             if place == projectRequestDraftKey, !projectChiefAvailable {
                 pending[id] = nil
                 failPending(attempt, reason: Self.projectChiefUnavailable)
@@ -983,6 +1034,14 @@ struct ConversationFailedSend: Identifiable {
         }
         notifyChange();return true
     }
+    private func validateReportReply(_ reply: ProjectReportReply) throws {
+        guard projectReportReply(in: reply.key) == reply, model.messages[reply.id]?.key == reply.key,
+              model.allowsChatNavigation(reply.key), !model.hidden.contains(reply.key.employee),
+              model.groups[reply.key.employee]?.members.contains(reply.employee) == true,
+              model.employees.contains(where: { $0.id == reply.employee }) else {
+            throw GateFailure.projectFollowupUnavailable
+        }
+    }
     func click(_ button: MessageButton, message: ConversationMessage) async {
         if button.kind=="reply",button.label=="의견" {model.select(message.key);onRevealThread?(message.key);return}
         guard canSend else { transferFailed(GateFailure.notConnected); return }
@@ -1006,6 +1065,7 @@ struct ConversationFailedSend: Identifiable {
         if let error=error as? OutgoingFileProblem {return error.message}
         switch error {
         case GateFailure.projectDirectUnavailable:return Self.projectDirectUnavailable
+        case GateFailure.projectFollowupUnavailable:return Self.projectFollowupUnavailable
         case GateFailure.notConnected:return "연결이 복구된 뒤 다시 보내 주세요."
         case FileTransferFailure.tooLarge,GateFailure.tooLarge:return "너무 큼 · 첨부는 50 MiB까지 보낼 수 있어요."
         case FileTransferFailure.unauthorized:return "출입증을 확인하지 못했어요. 다시 연결해 주세요."

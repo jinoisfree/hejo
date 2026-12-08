@@ -6,11 +6,13 @@ import AppKit
     let ids = try homeRequire(JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("fixture.json")))
                              as? [String: String], "fixture configuration")
     let scenario = try homeRequire(ids["scenario"], "scenario")
+    let followup = ids["followup"]
     func key(_ name: String) throws -> ConversationKey {
         try ConversationKey(employee: homeRequire(ids[name + "Room"], name + " room"),
                             thread: homeRequire(ids[name + "Thread"], name + " thread"))
     }
-    let source = try key("source"), target = try key("target"), other = try key("other")
+    let source = try key("source"), other = try key("other")
+    var target = try key("target")
     var reportID = try homeRequire(ids["report"], "report ID")
     let barrierID = try homeRequire(ids["barrier"], "barrier ID")
 
@@ -29,6 +31,7 @@ import AppKit
         } else { try client.pair(address: address, code: "test_code-12", device: name) }
         try await waitFor { controller.canSend && client.supportsProjectDirectDM && model.messages.count == 3 }
         try check(client.supportsProjectReportFollow == (scenario != "legacy"), "follow negotiated as expected")
+        try check(client.supportsProjectFollowup == (followup != nil && followup != "legacy"), "reply negotiated as expected")
         try await seedProjectLayout(model, room: source.employee, more: [target.employee, other.employee])
         view.chooseEmployee(source.employee)
         view.chooseThread(source)
@@ -62,7 +65,8 @@ import AppKit
     let observerDraft = try observer.map { try saveDraft("관찰 창 초안", for: source, in: $0.1) }
     let sourceFile = try saveDraft("출발 답글 초안", for: source, in: controller)
     let otherFile = try saveDraft("다른 채팅 초안", for: other, in: controller)
-    let targetFile = try saveDraft("도착 답글 초안", for: target, in: controller)
+    let targetFile = ["new", "legacy"].contains(followup ?? "") ? nil
+        : try saveDraft("도착 답글 초안", for: target, in: controller)
     view.layoutSubtreeIfNeeded()
     let portrait = try homeRequire(homeDescendants(view.projectStaff, NSButton.self).first {
         !$0.isHidden && $0.accessibilityLabel() == "시험 직원 B"
@@ -99,7 +103,13 @@ import AppKit
         client.resume()
         try await waitFor { client.connectionEpoch > epoch && client.replayComplete }
     }
-    if scenario != "replay", let generated = try await step("report")["msg_id"] { reportID = generated }
+    if scenario != "replay" {
+        let result = try await step("report")
+        if let generated = result["msg_id"] { reportID = generated }
+        if followup == "new" {
+            target = try ConversationKey(employee: target.employee, thread: homeRequire(result["thread_id"], "new thread"))
+        }
+    }
     if scenario == "deleted" {
         try await waitFor { model.messages[barrierID] != nil }
         try check(model.groups[target.employee] == nil && model.messages[reportID] == nil
@@ -150,11 +160,58 @@ import AppKit
     }
     try expectDraft("출발 답글 초안", file: sourceFile, for: source, in: controller)
     try expectDraft("다른 채팅 초안", file: otherFile, for: other, in: controller)
-    if scenario != "deleted" { try expectDraft("도착 답글 초안", file: targetFile, for: target, in: controller) }
+    if scenario != "deleted", let targetFile { try expectDraft("도착 답글 초안", file: targetFile, for: target, in: controller) }
     let stored = try LocalStore(directory: client.store.directory)
     try check(!stored.records.contains { $0["project_report_for"] != nil }, "cache carries only ordinary room records")
     if scenario != "deleted" {
         try check(stored.records.contains { $0["msg_id"] as? String == reportID }, "ordinary report remains cached")
+    }
+    if let followup {
+        func submit(_ text: String, in input: ConversationView) {
+            let editor = input.editor.editor
+            editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+            input.send()
+        }
+        func waitForReply(_ text: String, in conversation: ConversationController) async throws {
+            try await waitFor {
+                conversation.model.timeline(target).contains { $0.role == "owner" && !$0.pending && $0.text == text }
+            }
+        }
+        switch followup {
+        case "existing", "new", "legacy":
+            submit("후속 답글 하나", in: view)
+            try await waitForReply("후속 답글 하나", in: controller)
+            submit("후속 답글 둘", in: view)
+            try await waitForReply("후속 답글 둘", in: controller)
+            if followup == "existing", let observer {
+                submit("두 번째 창 일반 답글", in: observer.2)
+                try await waitForReply("두 번째 창 일반 답글", in: observer.1)
+                submit("@시험 직원 A 명시 답글", in: view)
+                try await waitForReply("@시험 직원 A 명시 답글", in: controller)
+                view.chooseEmployee(other.employee); view.chooseThread(other)
+                view.chooseEmployee(target.employee); view.chooseThread(target)
+                submit("수동 이동 뒤 일반 답글", in: view)
+                try await waitForReply("수동 이동 뒤 일반 답글", in: controller)
+            }
+        case "revoked", "deleted":
+            try await step("refuse")
+            if followup == "deleted" { try await waitFor { model.messages[reportID] == nil } }
+            submit("되살릴 보고 답글", in: view)
+            try await waitFor { controller.failures.count == 1 }
+            let failure = try homeRequire(controller.failures.first, "follow-up failure")
+            try check(failure.draft.projectFollowupFor == reportID && failure.draft.text == "되살릴 보고 답글"
+                      && failure.draft.attachments == (targetFile.map { [$0] } ?? [])
+                      && model.timeline(target).allSatisfy { $0.text != "되살릴 보고 답글" },
+                      "rejected report reply keeps its text, file and destination")
+            controller.restoreFailure(failure.id)
+            try check(controller.draft(for: target).text == "되살릴 보고 답글"
+                      && controller.draft(for: target).projectFollowupFor == reportID
+                      && controller.draft(for: target).attachments == (targetFile.map { [$0] } ?? []),
+                      "restore preserves a scoped draft without resending")
+        default:
+            try check(false, "unknown reply scenario")
+        }
+        print("PROJECT_FOLLOWUP_APPKIT_PASS \(followup)")
     }
     print("PROJECT_REPORT_FOLLOW_APPKIT_PASS \(scenario) origin_follow=\(follow ? 1 : 0) drafts=preserved")
 }

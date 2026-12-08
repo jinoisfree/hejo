@@ -184,6 +184,7 @@ import UniformTypeIdentifiers
         projectStaff.onPreview = { [weak self] employee in
             guard let self, self.groupID != nil else { return }
             self.controller.cancelProjectReportFollow()
+            self.controller.cancelProjectReportReply()
             self.finishMarkedDraft()
             if let employee, self.controller.projectDirectAvailable(employee) {
                 self.useProjectDirect(self.controller.projectDirectDraftKey(for: employee))
@@ -322,6 +323,7 @@ import UniformTypeIdentifiers
     private func reveal(_ key:ConversationKey,inHome:Bool=false) {
         guard controller.model.allowsChatNavigation(key) else { return }
         controller.cancelProjectReportFollow()
+        controller.cancelProjectReportReply()
         finishMarkedDraft()
         leaveProjectDirect()
         rememberPlace()
@@ -558,6 +560,7 @@ import UniformTypeIdentifiers
         finishMarkedDraft()
         leaveProjectDirect()
         controller.cancelFollowup()
+        controller.chooseOrdinaryReply(key)
         if groupID != nil { controller.composeKey = key }
         else { controller.moveDraft(from:controller.composeKey,to:key,carry:controller.model.selected==key) }
         projectRequestMode = false
@@ -1465,10 +1468,11 @@ import UniformTypeIdentifiers
         guard let key = sendTarget else { return }
         let source = controller.composeKey ?? displayedKey
         let homeNew = controller.model.isHome && !replyMode && interruptible == nil
+        let reportReply = replyMode ? controller.projectReportReply(in: key) : nil
         if key != displayedKey { openThread = key }
         Task {
             guard credential == controller.client.store.settings.credentialAccount else { return }
-            await controller.sendCurrent(for: key, homeNew: homeNew, draftFrom: source)
+            await controller.sendCurrent(for: key, homeNew: homeNew, draftFrom: source, reportReply: reportReply)
         }
     }
     @objc private func loadOlder() { _=windowed.older(loadedCount:threads.count,hasEarlier:false); refresh() }

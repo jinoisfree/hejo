@@ -2,7 +2,7 @@ import Foundation
 import CoreFoundation
 
 enum GateFailure: Error {
-    case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected, projectDirectUnavailable
+    case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected, projectDirectUnavailable, projectFollowupUnavailable
 }
 enum ConnectionStatus: Equatable {
     case disconnected(Int), connecting, connected, wrongCode, revoked, tooLarge, storageError
@@ -28,9 +28,12 @@ struct ReconnectDelay {
     private static let projectReplyFeature = "project_reply_to"
     private static let projectDirectFeature = "project_direct_dm"
     private static let projectReportFollowFeature = "project_report_follow"
-    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature, projectReportFollowFeature]
+    private static let projectFollowupFeature = "project_followup_for"
+    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature,
+                           projectReportFollowFeature, projectFollowupFeature]
     private(set) var supportsProjectDirectDM = false
     private(set) var supportsProjectReportFollow = false
+    private(set) var supportsProjectFollowup = false
     private(set) var projectDirectProfiles = Set<String>()
     private var projectRosterWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
 
@@ -80,6 +83,7 @@ struct ReconnectDelay {
                 supportsProjectReply = false
                 supportsProjectDirectDM = false
                 supportsProjectReportFollow = false
+                supportsProjectFollowup = false
                 projectDirectProfiles = []
                 let waiters = projectRosterWaiters
                 projectRosterWaiters.removeAll()
@@ -229,6 +233,7 @@ struct ReconnectDelay {
             supportsProjectReply = advertised(Self.projectReplyFeature)
             supportsProjectDirectDM = frame["project_direct_profiles"] is [String]
             supportsProjectReportFollow = advertised(Self.projectReportFollowFeature)
+            supportsProjectFollowup = supportsProjectReportFollow && advertised(Self.projectFollowupFeature)
             updateProjectDirectProfiles(frame)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false

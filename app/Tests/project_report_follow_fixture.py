@@ -14,7 +14,7 @@ from legacy_feature_fixture import reject_telegram
 from project_room_creation_fixture import validator
 
 
-SCENARIOS = ("existing", "new", "manual", "replay", "legacy", "other-device", "duplicate", "new-request", "hidden", "deleted")
+SCENARIOS = ("existing", "new", "manual", "replay", "legacy", "other-device", "duplicate", "new-request", "hidden", "deleted", "legacy-send")
 FEATURE = "project_report_follow"
 
 
@@ -23,9 +23,11 @@ def identifier():
 
 
 async def run(binary, output, scenario, schemas):
-    client, server, parent_server = schemas
+    client, server, parent_client, parent_server = schemas
     ids = {name + field: identifier() for name in ("source", "target", "other") for field in ("Room", "Thread")}
-    ids.update(scenario=scenario, report=identifier(), barrier=identifier())
+    ids.update(scenario="existing" if scenario == "legacy-send" else scenario, report=identifier(), barrier=identifier())
+    if scenario == "legacy-send":
+        ids["followup"] = "legacy"
     if output is not None:
         output.mkdir(parents=True, exist_ok=True)
         ids["capture"] = str(output / (scenario + ".png"))
@@ -57,7 +59,7 @@ async def run(binary, output, scenario, schemas):
 
     async def emit(ws, frame):
         server.validate(frame)
-        if scenario == "legacy":
+        if scenario in {"legacy", "legacy-send"}:
             parent_server.validate(frame)
         if not ws.closed:
             await ws.send_json(frame)
@@ -72,7 +74,7 @@ async def run(binary, output, scenario, schemas):
         try:
             hello = await ws.receive_json()
             client.validate(hello)
-            assert FEATURE in hello["features"]
+            assert FEATURE in hello["features"] and "project_followup_for" in hello["features"]
             identity = hello["device_name"]
             assert identity in {"origin", "observer"}
             negotiated = scenario != "legacy"
@@ -99,6 +101,13 @@ async def run(binary, output, scenario, schemas):
                     continue
                 if frame["type"] == "roster":
                     await emit(ws, dict(v=1, type="roster", ref=frame["id"], **fields))
+                    continue
+                if scenario == "legacy-send" and frame.get("room") == ids["targetRoom"]:
+                    parent_client.validate(frame)
+                    assert frame["thread"] == ids["targetThread"] and "project_followup_for" not in frame
+                    sent.append(frame)
+                    await publish(message(frame["thread"], frame["text"], room=frame["room"],
+                                          role="owner", client_msg_id=frame["client_msg_id"]))
                     continue
                 assert frame["type"] == "send" and frame["project_direct_dm"] and identity == "origin", frame
                 assert frame["employee"] == "beta" and not frame["files"] and "room" not in frame
@@ -159,7 +168,8 @@ async def run(binary, output, scenario, schemas):
                 await process.wait()
                 raise
         assert code == 0 and not errors, (scenario, code, errors)
-        assert len(sent) == (2 if scenario == "new-request" else 1) and (report is None) == (scenario == "deleted")
+        assert len(sent) == {"new-request": 2, "legacy-send": 3}.get(scenario, 1)
+        assert (report is None) == (scenario == "deleted")
         print(f"PROJECT_REPORT_FOLLOW_FIXTURE_PASS {scenario} requests={len(sent)} reports={int(report is not None)} uploads=0",
               flush=True)
     finally:
@@ -171,9 +181,10 @@ async def main(binary, output, scenarios):
     path = "schemas/hejo-wire-v1.json"
     current = json.loads((root / path).read_text())
     parent = json.loads(subprocess.check_output(
-        ["git", "-C", str(root), "show", f"ca10e0fd88d65e6c510c5a4d29fce6f8d40e7be1:{path}"]
+        ["git", "-C", str(root), "show", f"2c1584fc07fa7ce0c65c5d45ce89d2c7849dd961:{path}"]
     ))
-    schemas = validator(current, "client"), validator(current, "server"), validator(parent, "server")
+    schemas = (validator(current, "client"), validator(current, "server"),
+               validator(parent, "client"), validator(parent, "server"))
     for scenario in scenarios:
         await run(binary, output, scenario, schemas)
 

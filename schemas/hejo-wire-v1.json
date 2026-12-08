@@ -397,6 +397,10 @@
           "type": "boolean",
           "description": "Advertised to clients requesting live project reports with rooms and authenticated member scope."
         },
+        "project_followup_for": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting report replies on an authenticated report-follow connection."
+        },
         "project_direct_profiles": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
@@ -654,6 +658,10 @@
           "type": "string",
           "minLength": 1,
           "description": "For negotiated project replies, the live employee draft in the same room and thread."
+        },
+        "project_followup_for": {
+          "$ref": "#/$defs/thread",
+          "description": "For negotiated project follow-ups, the live report message in the same room and thread."
         }
       },
       "required": [
@@ -664,7 +672,13 @@
         "client_msg_id"
       ],
       "dependentRequired": {
-        "answer_to": ["room", "thread"]
+        "answer_to": ["room", "thread"],
+        "project_followup_for": ["id", "room", "thread"]
+      },
+      "dependentSchemas": {
+        "project_followup_for": {
+          "not": { "anyOf": [{ "required": ["answer_to"] }, { "required": ["project_direct_dm"] }, { "required": ["targeted"] }] }
+        }
       },
       "if": { "required": ["project_direct_dm"] },
       "then": {

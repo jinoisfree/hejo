@@ -50,6 +50,102 @@ async def patch_layout(http, hub, token, values, at=10):
     return document["rev"]
 
 
+async def test_project_followup_uses_reporter_and_replays_only_the_matching_scoped_send(
+    gate, client, runner, airport, hub, http, monkeypatch,
+):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    policy = airport / "owner" / "policy.yaml"
+    policy.parent.mkdir(exist_ok=True)
+    policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+    token, gate_key = await member(http, hub, "fixture-followup")
+    (airport / "hejo" / "hub.json").write_text(
+        json.dumps({"url": f"http://127.0.0.1:{hub.port}", "gate_key": gate_key}))
+    gate.hub = HubLink(airport)
+    room, thread = identifier(), identifier()
+    await gate._record({"type": "room", "room": {
+        "id": room, "title": "fixture room", "members": ["alpha", "beta"], "lead": "alpha",
+        "description": "", "picture": None, "archived": False,
+    }})
+    await gate._record({"type": "message", "msg_id": identifier(), "employee": "alpha", "room": room, "thread": thread,
+                        "role": "employee", "text": "fixture root", "files": [], "buttons": [], "reply_state": None,
+                        "ts": "2026-01-01T00:00:00Z"})
+    await patch_layout(http, hub, token, {PROJECT_CUTOVER: json.dumps(cutover(room, 0))})
+    features = ["rooms", "project_direct_dm", "project_report_follow"]
+    follow = [*features, "project_followup_for"]
+    socket, welcome = await client.open(token=token, features=follow)
+    assert welcome["project_followup_for"] is True
+    old, old_welcome = await client.open(token=token, features=features)
+    assert "project_followup_for" not in old_welcome
+
+    def send(text, **fields):
+        ref = identifier()
+        return {"v": 1, "type": "send", "id": ref, "client_msg_id": ref, "text": text, "files": [], **fields}
+
+    async def response(ws, request, kind):
+        await ws.send_json(request)
+        while True:
+            row = await client.read(ws)
+            if request["id"] in (row.get("client_msg_id"), row.get("ref")):
+                assert row["type"] == kind
+                return row
+
+    async def denied(ws, request, code="project_followup_unavailable"):
+        head, turns = gate.journal.head, len(runner.events)
+        assert (await response(ws, request, "error"))["code"] == code
+        assert gate.journal.head == head and len(runner.events) == turns
+
+    try:
+        original = await response(socket, send("fixture direct", employee="beta", thread=identifier(),
+                                               project_direct_dm=True), "message")
+        await wait_for_turns(runner, 1)
+        source = runner.events[0].source
+        turn = ProjectTurn(original["msg_id"], "beta", source.thread_id, "", offered={room: {thread}})
+        report = await gate._submit_project_report(
+            turn, {"room_id": room, "thread_id": thread, "text": "fixture report"}, source=source)
+        assert report["status"] == "reported"
+        fields = {"room": room, "thread": thread, "employee": "alpha", "project_followup_for": report["msg_id"]}
+        await denied(old, send("old capability", **fields), "invalid_frame")
+        await denied(socket, send("wrong thread", **{**fields, "thread": identifier()}))
+        await denied(socket, send("bad mixed decision", answer_to=report["msg_id"], **fields), "invalid_frame")
+
+        first = send("fixture followup first", **fields)
+        first_record = await response(socket, first, "message")
+        assert first_record["employee"] == "beta" and "project_followup_for" not in first_record
+        second = send("fixture followup second", **fields)
+        head = gate.journal.head
+        await socket.send_json(second)  # Drop the socket without reading the receipt.
+        await wait_for_turns(runner, 3)
+        assert gate.journal.head == head + 1
+        await socket.close()
+        socket, _ = await client.open(token=token, features=follow, since=head)
+        replay, _ = await client.until(socket, "sync_done")
+        assert replay["client_msg_id"] == second["client_msg_id"]
+        policy.write_text("routing:\n  project_direct_profiles: []\n")
+        assert await response(socket, second, "message") == replay
+        assert gate.journal.head == head + 1 and len(runner.events) == 3
+        await denied(socket, {**second, "text": "changed retry"})
+        await denied(socket, send("revoked", **fields))
+        while (await client.read(old)).get("client_msg_id") != second["client_msg_id"]:
+            pass  # Drain the original broadcast before attempting an unscoped replay.
+        await denied(old, {k: v for k, v in second.items() if k != "project_followup_for"})
+        policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+        existing = gate.journal.rooms[room]
+        await gate._record({"type": "room", "room": {**existing, "members": ["alpha", "default"]}})
+        await denied(socket, send("reporter removed", **fields))
+        await gate._record({"type": "room", "room": existing})
+        await patch_layout(http, hub, token, {"hide:" + room: "1"}, at=11)
+        await denied(socket, send("room hidden", **fields))
+        await patch_layout(http, hub, token, {"hide:" + room: None}, at=12)
+        await gate._record({"type": "delete", "msg_id": report["msg_id"]})
+        await denied(socket, send("deleted", **fields))
+        legacy = await response(old, send("ordinary room reply", employee="alpha", room=room, thread=thread), "message")
+        assert legacy["employee"] == "alpha"
+        await wait_for_turns(runner, 4)
+        assert [event.source.profile for event in runner.events] == ["beta", "beta", "beta", "alpha"]
+    finally:
+        await asyncio.gather(socket.close(), old.close())
+
+
 async def test_report_rechecks_offer_layout_and_first_result(gate, client, runner, airport, hub, http, monkeypatch):
     monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
     policy = airport / "owner" / "policy.yaml"
