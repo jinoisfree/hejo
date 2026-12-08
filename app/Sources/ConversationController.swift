@@ -403,6 +403,41 @@ struct ConversationFailedSend: Identifiable {
     private var newPostIDs=Set<String>()
     private var composeRevision=0
     private var followup:ConversationKey?
+    private struct ProjectReportFollow {
+        let ticket: UUID
+        let connection: Int
+        let navigation: Int
+        let reveal: (ConversationMessage) -> Void
+        var clientID: String?
+        var ownerID: String?
+    }
+    private var projectReportFollow: ProjectReportFollow?
+    private var currentProjectReportFollow: ProjectReportFollow? {
+        guard let follow = projectReportFollow, follow.connection == client.connectionEpoch,
+              follow.navigation == model.navigationRevision, client.isConnected, client.replayComplete,
+              client.supportsProjectReportFollow else { return nil }
+        return follow
+    }
+    func beginProjectReportFollow(_ reveal: @escaping (ConversationMessage) -> Void) -> UUID {
+        let ticket = UUID()
+        if client.supportsProjectReportFollow && client.isConnected && client.replayComplete {
+            projectReportFollow = .init(ticket: ticket, connection: client.connectionEpoch,
+                                        navigation: model.navigationRevision, reveal: reveal)
+        } else { projectReportFollow = nil }
+        return ticket
+    }
+    func cancelProjectReportFollow() { projectReportFollow = nil }
+    private func followProjectReport(_ frame: [String: Any], hidden: Bool) {
+        guard let follow = currentProjectReportFollow,
+              let source = frame["project_report_for"] as? String, source == follow.ownerID else { return }
+        cancelProjectReportFollow()
+        guard !hidden, let room = frame["room"] as? String, model.groups[room] != nil, !model.hidden.contains(room),
+              let id = frame["msg_id"] as? String, let report = model.messages[id], report.role == "employee",
+              report.key.employee == room, frame["thread"] as? String == report.key.thread,
+              model.messages[source]?.key.employee == report.speaker,
+              model.allowsChatNavigation(report.key) else { return }
+        follow.reveal(report)
+    }
     var notice = "" { didSet { notifyChange() } }
     var onChange: (() -> Void)?
     private var updateDepth = 0
@@ -556,6 +591,7 @@ struct ConversationFailedSend: Identifiable {
     private var pausedFrames: [[String: Any]] = []
     func setPaused(_ value: Bool) {
         guard paused != value else { return }; paused = value
+        if value { cancelProjectReportFollow() }
         if !value { let frames = pausedFrames; pausedFrames = []; for frame in frames { receive(frame) } }
         notifyChange()
     }
@@ -578,7 +614,10 @@ struct ConversationFailedSend: Identifiable {
         client.telegram.onChange = { [weak self] in self?.notifyChange() }
         client.onReplicaChanged = { [weak self] in self?.resetForReplicaChange() }
         client.onFrame = { [weak self] frame in self?.receive(frame) }
-        client.onDisconnected = { [weak self] in self?.finishRoomCreation(.rejected(Self.roomCreationUnconfirmed)) }
+        client.onDisconnected = { [weak self] in
+            self?.cancelProjectReportFollow()
+            self?.finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
+        }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.paused else{return}
@@ -595,6 +634,7 @@ struct ConversationFailedSend: Identifiable {
     deinit { timer?.invalidate() }
     private func resetForReplicaChange() {
         performUpdates {
+            cancelProjectReportFollow()
             let newAddress = client.store.settings.address
             if replicaAddress == newAddress {
                 drafts = [:]; draftBanks[newAddress] = nil; composeKey = nil
@@ -625,6 +665,7 @@ struct ConversationFailedSend: Identifiable {
         if paused { pausedFrames.append(frame); return }
         if ["welcome","roster"].contains(frame["type"] as? String ?? "") { pictures.invalidate() }
         if kind == "welcome" {
+            cancelProjectReportFollow()
             finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
             reconnectPending = Set(pending.keys)
         }
@@ -650,6 +691,10 @@ struct ConversationFailedSend: Identifiable {
         }
         let creation = roomCreation
         let existingRoom = creation.flatMap { model.groups[$0.id] } != nil
+        let mayFollowReport = kind == "message" && frame["project_report_for"] is String
+            && (frame["seq"] as? Int ?? 0) > model.applied
+        // The existing model can restore a hidden room on new traffic.
+        let reportWasHidden = mayFollowReport && (frame["room"] as? String).map { model.hidden.contains($0) } == true
         let applied: Bool
         do {
             try model.apply(frame)
@@ -680,7 +725,8 @@ struct ConversationFailedSend: Identifiable {
             }
             if frame["role"] as? String == "owner",frame["text"] as? String != "/stop" { stoppedTargets.removeValue(forKey:key) }
             if frame["role"] as? String == "employee" { interruptions[key]=nil }
-            if frame["role"] as? String == "employee",followup==key,!ThreadTools.thinking(frame["text"] as? String ?? "") {
+            if frame["role"] as? String == "employee", frame["project_report_for"] == nil,
+               followup==key,!ThreadTools.thinking(frame["text"] as? String ?? "") {
                 followup=nil
                 if (model.selected?.employee==key.employee || model.isHome && model.homeScope.contains(key.employee)), draft.isEmpty, model.allowsChatNavigation(key) {let home=model.isHome;model.select(key,notify:false,inHome:home);onRevealThread?(key)}
             }
@@ -698,16 +744,23 @@ struct ConversationFailedSend: Identifiable {
                && kind == "message" && frame["role"] as? String == "owner" && frame["room"] == nil
                && frame["employee"] as? String == entry.key.employee && frame["thread"] as? String == entry.key.thread) {
             pending[id] = nil
+            if currentProjectReportFollow?.clientID == id, let ownerID = frame["msg_id"] as? String {
+                projectReportFollow?.ownerID = ownerID
+            }
             entry.onDirectReceipt?()
             if newPostIDs.remove(id) != nil,entry.revision==composeRevision {followup=entry.key}
             model.markThreadRead(entry.key)
             transferFailure=nil;notice=""
             if !entry.draft.attachments.isEmpty {Task {await files.keepSent(entry.draft.attachments,date:entry.at)}}
         }
+        if applied && mayFollowReport { followProjectReport(frame, hidden: reportWasHidden) }
         if kind == "error", consumeRoomCreationError(frame) { return }
         if kind == "error" {
             deleting=[]
-            if let ref=frame["ref"] as? String {newPostIDs.remove(ref)}
+            if let ref=frame["ref"] as? String {
+                newPostIDs.remove(ref)
+                if projectReportFollow?.clientID == ref { cancelProjectReportFollow() }
+            }
             let entry=(frame["ref"] as? String).flatMap { pending.removeValue(forKey:$0) }
             let message:String
             switch frame["code"] as? String {
@@ -748,7 +801,7 @@ struct ConversationFailedSend: Identifiable {
         drafts[key,default:ConversationDraft()].picks=selected ? []:[employee]
         notifyChange()
     }
-    func cancelFollowup() {composeRevision+=1;followup=nil}
+    func cancelFollowup() {composeRevision+=1;followup=nil;cancelProjectReportFollow()}
     private func saveFailure(_ key:ConversationKey,draft:ConversationDraft,reason:String,workspace:String?=nil,shown:String?=nil,newPost:Bool?=nil,place draftPlace:ConversationKey?=nil) {
         let address=workspace ?? replicaAddress,place=shown ?? model.selectionIdentity,destinationPlace=draftPlace
         failures.append(.init(key:key,draft:draft,newPost:newPost ?? model.timeline(key).isEmpty,reason:reason,workspace:address,shown:place,place:destinationPlace))
@@ -829,7 +882,7 @@ struct ConversationFailedSend: Identifiable {
     }
     func removeAttachment(_ url: URL) { if let key = composeKey ?? model.selected { drafts[key]?.attachments.removeAll { $0 == url }; notifyChange() } }
     func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil,shown:String?=nil,
-                     onDirectReceipt: (() -> Void)? = nil) async {
+                     reportFollow: UUID? = nil, onDirectReceipt: (() -> Void)? = nil) async {
         guard let key=destination ?? model.selected else{return}
         let source=draftFrom ?? (destination==nil ? composeKey:nil) ?? key
         let draft=drafts[source] ?? ConversationDraft()
@@ -869,10 +922,11 @@ struct ConversationFailedSend: Identifiable {
             saveFailure(target,draft:outgoing,reason:reason,shown:shown,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown,onDirectReceipt:onDirectReceipt)
+        _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown,
+                         reportFollow:reportFollow,onDirectReceipt:onDirectReceipt)
     }
     private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil,
-                          onDirectReceipt: (() -> Void)? = nil) async ->Bool {
+                          reportFollow: UUID? = nil, onDirectReceipt: (() -> Void)? = nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
         let direct = place.map(isProjectDirectDraft) == true
         var destination=sendFields(key,recipient:recipient ?? (bubble ? controlRecipient(key,working:true):nil))
@@ -912,11 +966,15 @@ struct ConversationFailedSend: Identifiable {
             if direct {
                 pending[id]?.directSubmitted = true
                 pending[id]?.onDirectReceipt = onDirectReceipt
+                if let reportFollow, currentProjectReportFollow?.ticket == reportFollow {
+                    projectReportFollow?.clientID = id
+                }
             }
             try await client.send(frame)
             model.markThreadRead(key)
             stoppedTargets.removeValue(forKey:key);if canInterrupt(key) {interruptions[key]=clock()}
         } catch {
+            if let reportFollow, projectReportFollow?.ticket == reportFollow { cancelProjectReportFollow() }
             pending[id] = nil;newPostIDs.remove(id)
             let reason=transferMessage(error)
             failPending(attempt,reason:reason)

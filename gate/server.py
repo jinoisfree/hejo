@@ -341,7 +341,7 @@ class GateServer:
         else:
             await self.broadcast(frame)
 
-    async def broadcast(self, frame):
+    async def broadcast(self, frame, *, project_report=None):
         # All queue transitions are synchronous on the server loop. Socket backpressure
         # belongs to each connection, outside the journal's publication lane.
         for conn in tuple(self.connections):
@@ -350,11 +350,17 @@ class GateServer:
                     conn.enqueue(frame)
             elif conn.replaying:
                 if not conn.overflow:
+                    # Buffered replay keeps the ordinary public record, without the live hint.
                     conn.queue.append(frame)
                     if len(conn.queue) > LIMITS["sync_queue"]:
                         conn.queue.clear(); conn.overflow = True
             else:
-                conn.enqueue(self.project(frame, conn))
+                live = self.project(frame, conn)
+                if project_report is not None and live["type"] == "message":
+                    request_id, member_scope = project_report
+                    if "project_report_follow" in conn.features and conn.member_scope == member_scope:
+                        live = dict(live, project_report_for=request_id)
+                conn.enqueue(live)
 
     def project(self, frame, conn):
         room = self.adapter.journal.room_id(frame)
@@ -464,7 +470,8 @@ class GateServer:
                     device_id, token = auth.pair(hello["pair_code"], name)
                 else:
                     device_id, hub_token, member_scope = await self.authenticate(
-                        hello["token"], fresh=True, include_member_scope="project_direct_dm" in features)
+                        hello["token"], fresh=True,
+                        include_member_scope=bool({"project_direct_dm", "project_report_follow"} & features))
             except AuthRejected as exc:
                 if exc.reason == 'hub_unavailable':
                     # Old apps treat unknown pre-welcome frames as retryable protocol
@@ -485,6 +492,8 @@ class GateServer:
                 welcome["room_create_id"] = True
             if "project_reply_to" in conn.features:
                 welcome["project_reply_to"] = True
+            if "project_report_follow" in conn.features and "rooms" in conn.features and conn.member_scope is not None:
+                welcome["project_report_follow"] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)

@@ -393,6 +393,10 @@
           "type": "boolean",
           "description": "Advertised only to clients requesting correlated project draft replies in hello.features."
         },
+        "project_report_follow": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting live project reports with rooms and authenticated member scope."
+        },
         "project_direct_profiles": {
           "type": "array",
           "items": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]*$" },
@@ -755,6 +759,10 @@
         "answer_to": {
           "type": "string",
           "minLength": 1
+        },
+        "project_report_for": {
+          "$ref": "#/$defs/thread",
+          "description": "Original owner message ID on a negotiated live employee report in a room."
         }
       },
       "required": [
@@ -771,6 +779,12 @@
         "reply_state",
         "ts"
       ],
+      "dependentSchemas": {
+        "project_report_for": {
+          "required": ["room"],
+          "properties": { "role": { "const": "employee" } }
+        }
+      },
       "additionalProperties": false
     },
     "edit": {

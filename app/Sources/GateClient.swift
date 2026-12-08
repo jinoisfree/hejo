@@ -27,8 +27,10 @@ struct ReconnectDelay {
     private static let roomCreateIDFeature = "room_create_id"
     private static let projectReplyFeature = "project_reply_to"
     private static let projectDirectFeature = "project_direct_dm"
-    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature]
+    private static let projectReportFollowFeature = "project_report_follow"
+    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature, projectDirectFeature, projectReportFollowFeature]
     private(set) var supportsProjectDirectDM = false
+    private(set) var supportsProjectReportFollow = false
     private(set) var projectDirectProfiles = Set<String>()
     private var projectRosterWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
 
@@ -77,6 +79,7 @@ struct ReconnectDelay {
                 supportsRoomCreateID = false
                 supportsProjectReply = false
                 supportsProjectDirectDM = false
+                supportsProjectReportFollow = false
                 projectDirectProfiles = []
                 let waiters = projectRosterWaiters
                 projectRosterWaiters.removeAll()
@@ -200,11 +203,15 @@ struct ReconnectDelay {
             do { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000) } catch { return }
         }
     }
-    @discardableResult func receive(_ frame: [String: Any], run: Int? = nil) async throws -> Bool {
+    @discardableResult func receive(_ incoming: [String: Any], run: Int? = nil) async throws -> Bool {
+        var frame = incoming
         guard frame["v"] as? Int == 1, let type = frame["type"] as? String else { throw GateFailure.protocolError }
         if !welcomed {
             guard type == "welcome" || type == "pair_rejected" || type == "auth_rejected" else { throw GateFailure.protocolError }
         }
+        // The live report hint never becomes part of local history.
+        let reportValue = frame["project_report_for"]
+        if reportValue != nil { frame["project_report_for"] = nil }
         switch type {
         case "welcome":
             if let issued = frame["token"] as? String {
@@ -221,6 +228,7 @@ struct ReconnectDelay {
             supportsRoomCreateID = advertised(Self.roomCreateIDFeature)
             supportsProjectReply = advertised(Self.projectReplyFeature)
             supportsProjectDirectDM = frame["project_direct_profiles"] is [String]
+            supportsProjectReportFollow = advertised(Self.projectReportFollowFeature)
             updateProjectDirectProfiles(frame)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
@@ -255,6 +263,10 @@ struct ReconnectDelay {
             telegram.reset()
             if socket != nil { Task { await telegram.query() } }
         } else if telegram.receive(frame) { return true }
+        if type == "message", supportsProjectReportFollow, replayComplete, frame["role"] as? String == "employee",
+           frame["room"] is String, let reportSource = reportValue as? String, UUID(uuidString: reportSource) != nil {
+            frame["project_report_for"] = reportSource
+        }
         onFrame?(frame)
         if let ref = frame["ref"] as? String, type == "roster" || type == "error" {
             projectRosterWaiters.removeValue(forKey: ref)?.resume(returning: type == "roster" && supportsProjectDirectDM)

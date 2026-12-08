@@ -155,6 +155,7 @@ struct ConversationThread: Identifiable, Equatable {
     private(set) var typingPeople:[ConversationKey:[String:Date]]=[:]
     private(set) var typingSince: [ConversationKey: Date] = [:]
     private(set) var selected: ConversationKey?
+    private(set) var navigationRevision = 0
     private(set) var visible = false
     private(set) var isHome=false
     var selectionIdentity:String {isHome ? HomeRoom.id:selected?.employee ?? ""}
@@ -699,7 +700,10 @@ struct ConversationThread: Identifiable, Equatable {
     func select(_ key: ConversationKey, notify: Bool = true,inHome:Bool=false,markRead:Bool=true) {
         let changed=selected != key || isHome != inHome
         isHome=inHome;selected = key
-        if changed && !loadingRecords {try? store.update{$0.lastRoom=selectionIdentity}}
+        if changed && !loadingRecords {
+            navigationRevision += 1
+            try? store.update{$0.lastRoom=selectionIdentity}
+        }
         if visible && markRead {markThreadRead(key)}
         if notify {onChange?()}
     }

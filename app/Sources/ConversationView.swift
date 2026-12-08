@@ -163,7 +163,10 @@ import UniformTypeIdentifiers
     init(controller:ConversationController,clipboardArea:URL?=nil,islandModel:IslandModel=IslandModel(),motionTime:@escaping()->Double={ProcessInfo.processInfo.systemUptime}) {
         self.motionTime=motionTime
         self.controller=controller; self.islandModel=islandModel
-        reconnect={ controller.client.resume() }; retrySend={ key in Task { await controller.retrySaved(key) } }
+        reconnect={ controller.client.resume() }; retrySend={ key in
+            controller.cancelProjectReportFollow()
+            Task { await controller.retrySaved(key) }
+        }
         clipboard=ClipboardAttachments(area:clipboardArea ?? ClipboardAttachments.defaultArea)
         super.init(frame:.zero); wantsLayer=true
         employeeTable.headerView=nil; employeeTable.backgroundColor = .clear; employeeTable.style = .plain
@@ -180,6 +183,7 @@ import UniformTypeIdentifiers
         projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
         projectStaff.onPreview = { [weak self] employee in
             guard let self, self.groupID != nil else { return }
+            self.controller.cancelProjectReportFollow()
             self.finishMarkedDraft()
             if let employee, self.controller.projectDirectAvailable(employee) {
                 self.useProjectDirect(self.controller.projectDirectDraftKey(for: employee))
@@ -317,7 +321,9 @@ import UniformTypeIdentifiers
     }
     private func reveal(_ key:ConversationKey,inHome:Bool=false) {
         guard controller.model.allowsChatNavigation(key) else { return }
+        controller.cancelProjectReportFollow()
         finishMarkedDraft()
+        leaveProjectDirect()
         rememberPlace()
         projectRequestMode = false
         let place=inHome ? HomeRoom.id:key.employee
@@ -560,7 +566,7 @@ import UniformTypeIdentifiers
         controller.model.select(key,inHome:controller.model.isHome);controller.model.markAlertSeen(key)
         if openThread==key {history.scrollTo(key.thread,bottom:true)}
     }
-    private var pendingRevealScroll: String?
+    private var pendingRevealScroll: (thread: String, message: String?)?
     private var preparingOpening=false
     private var openingEntry:String?
     func performUpdates(_ updates: () -> Void,opening:Bool=false) {
@@ -578,7 +584,7 @@ import UniformTypeIdentifiers
         guard controller.model.allowsChatNavigation(key) else { return }
         reveal(key,inHome:controller.model.isHome && controller.model.selected==key)
         if preparingOpening {openingEntry=key.thread}
-        else if controller.isUpdating { pendingRevealScroll = key.thread }
+        else if controller.isUpdating { pendingRevealScroll = (key.thread, nil) }
         refresh()
         if !controller.isUpdating && !preparingOpening { history.scrollTo(key.thread) }
     }
@@ -629,10 +635,15 @@ import UniformTypeIdentifiers
     func chooseSearch() {if searchGroups.indices.contains(searchSelection),let line=searchGroups[searchSelection].matches.first {revealSearch(line)}}
     func revealSearch(_ message:ConversationMessage) {
         guard controller.model.allowsChatNavigation(message.key) else { return }
-        expandedMessages.insert(message.id)
         searchHighlight=search.stringValue.isEmpty ? employeeSearch.stringValue:search.stringValue
+        revealMessage(message)
+    }
+    private func revealMessage(_ message: ConversationMessage) {
+        guard controller.model.allowsChatNavigation(message.key) else { return }
+        expandedMessages.insert(message.id)
         _=closeSearchIfOpen();reveal(message.key);searchHighlightThread=message.key;highlightedMessageID=message.id;highlightUntil=islandModel.now.addingTimeInterval(1.6)
-        refresh();history.scrollTo(message.key.thread,message:message.id)
+        pendingRevealScroll = (message.key.thread, message.id)
+        refresh()
     }
     private func showSearchResults() {
         let model=controller.model
@@ -866,7 +877,10 @@ import UniformTypeIdentifiers
         defer {
             rendering=false
             if let thread=openingEntry {history.enter(thread)}
-            if let thread = pendingRevealScroll { pendingRevealScroll=nil; history.scrollTo(thread) }
+            if let target = pendingRevealScroll {
+                pendingRevealScroll=nil
+                history.scrollTo(target.thread, message: target.message)
+            }
         }
         controller.model.withStableRenderValues {
             let span = ThreeTapDiagnostics.startSpan()
@@ -1420,13 +1434,19 @@ import UniformTypeIdentifiers
     }
     func send() {
         guard composerInputKey != nil else { return }
+        controller.cancelProjectReportFollow()
         let credential = controller.client.store.settings.credentialAccount
         if let room = groupID, let direct = projectDirectInput {
             guard sendTarget == direct.key else { return }
             let receipt = projectStaff.beginDirectReceipt(for: direct.key.employee)
+            let follow = controller.beginProjectReportFollow { [weak self] message in
+                guard let self else { return }
+                self.searchHighlight = nil
+                self.revealMessage(message)
+            }
             Task { [weak self, controller] in
                 guard credential == controller.client.store.settings.credentialAccount else { return }
-                await controller.sendCurrent(for: direct.key, shown: room) { [weak self] in
+                await controller.sendCurrent(for: direct.key, shown: room, reportFollow: follow) { [weak self] in
                     guard let self, let receipt, self.groupID == room, self.projectDirectInput?.key == direct.key,
                           self.controller.projectDirectAvailable(direct.key.employee) else { return }
                     self.projectStaff.showDirectReceipt(receipt, reducedMotion: self.reduceMotion())

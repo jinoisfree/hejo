@@ -1,9 +1,11 @@
 """Project destinations from a member layout and its gate's recorded request."""
 import asyncio
 import json
+import subprocess
 import uuid
 
 from aiohttp import web
+from jsonschema import Draft202012Validator
 import pytest
 
 from gate.hub import HubLink, ProjectLayoutUnavailable
@@ -66,7 +68,45 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
     await patch_layout(http, hub, token, {
         PROJECT_CUTOVER: json.dumps(cutover(first, 0)), PROJECT_ROOM_PREFIX + second: "1",
     })
-    ws, _ = await client.open(token=token, features=["rooms", "room_create_id", "project_direct_dm"])
+    features = ["rooms", "room_create_id", "project_direct_dm"]
+    follow_features = [*features, "project_report_follow"]
+    parent = json.loads(subprocess.check_output([
+        "git", "show", "ca10e0fd88d65e6c510c5a4d29fce6f8d40e7be1:schemas/hejo-wire-v1.json",
+    ]))
+    parent_server = Draft202012Validator({**parent, "$ref": "#/$defs/serverFrame"})
+    parent_client = Draft202012Validator({**parent, "$ref": "#/$defs/clientFrame"})
+    parent_client.validate({"v": 1, "type": "hello", "token": token, "device_name": "fixture",
+                            "app_version": "fixture", "features": features})
+
+    ws, welcome = await client.open(token=token, features=follow_features)
+    assert welcome["project_report_follow"] is True
+    status, second_device = await call(http, hub, "POST", "/v1/login",
+                                      {"account": "fixture-report", "password": "fixture password",
+                                       "device_name": "second fixture device"})
+    assert status == 200
+    other_device, other_welcome = await client.open(token=second_device["token"], features=follow_features)
+    assert other_welcome["device_id"] != welcome["device_id"] and other_welcome["project_report_follow"] is True
+    old, old_welcome = await client.open(token=token, features=features)
+    local, local_welcome = await client.pair(features=follow_features)
+    for legacy_welcome in (old_welcome, local_welcome):
+        parent_server.validate(legacy_welcome)
+        assert "project_report_follow" not in legacy_welcome
+    foreign_token, foreign_key = await member(http, hub, "fixture-foreign-report")
+    fixture_hub = gate.hub
+    try:
+        gate.hub = HubLink(airport)
+        gate.hub.key = foreign_key
+        foreign, foreign_welcome = await client.open(token=foreign_token, features=follow_features)
+        assert foreign_welcome["project_report_follow"] is True
+    finally:
+        gate.hub = fixture_hub
+
+    async def until_report(socket, msg_id):
+        while True:
+            frame = await client.read(socket)
+            if frame.get("msg_id") == msg_id:
+                return frame
+
     try:
         ref = identifier()
         await ws.send_json({"v": 1, "type": "send", "id": ref, "client_msg_id": ref,
@@ -102,13 +142,27 @@ async def test_report_rechecks_offer_layout_and_first_result(gate, client, runne
         report, = gate.journal.records[head:]
         assert report["msg_id"] == committed["msg_id"]
         assert report["_meta"] == {"project_report_for": original["msg_id"]}
-        assert "_meta" not in gate.journal.page(head)[0]
+        public, = gate.journal.page(head)
+        assert "_meta" not in public and "project_report_for" not in public
+        for scoped in (ws, other_device):
+            assert await until_report(scoped, report["msg_id"]) == {**public, "project_report_for": original["msg_id"]}
+        for unscoped in (old, local, foreign):
+            frame = await until_report(unscoped, report["msg_id"])
+            parent_server.validate(frame)
+            assert frame == public
+        await ws.close()
+        ws, replay_welcome = await client.open(token=token, features=follow_features, since=head)
+        assert replay_welcome["project_report_follow"] is True
+        assert await client.until(ws, "sync_done") == [
+            public, {"v": 1, "type": "sync_done", "ref": "hello", "through": head + 1,
+                     "head_seq": head + 1, "more": False},
+        ]
         await patch_layout(http, hub, token, {"hide:" + first: "1"}, at=11)
         assert await select(first) == {"error": "invalid_project_destination"}
         assert await select(second) == {"error": "project_report_unavailable"}
         assert gate.journal.head == head + 1 and len(runner.events) == 1
     finally:
-        await ws.close()
+        await asyncio.gather(*(socket.close() for socket in (ws, other_device, old, local, foreign)))
 
 
 async def test_project_layout_projects_one_members_snapshot_and_rejects_foreign_selectors(hub, http, monkeypatch):

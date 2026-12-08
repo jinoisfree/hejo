@@ -207,7 +207,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             self.telegram.recorded(saved)
         return saved
 
-    async def _record_locked(self, frame, internal=None):
+    async def _record_locked(self, frame, internal=None, *, project_report=None):
         key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
                if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
         if key and key[0] in self.journal.deleted_rooms:
@@ -222,7 +222,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         except HejoJournalError:
             await self.server.error("journal_write_failed")
             raise
-        await self.server.broadcast(saved)
+        await self.server.broadcast(saved, project_report=project_report)
         return saved
 
     def _validate_frame(self, frame):
@@ -653,12 +653,13 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                         return {"error": "project_report_unavailable"}
                     turn.reported = True
                     return _project_report_result(prior, "already_reported")
+                original_scope = scope[2]["_meta"]["project_member_scope"]
                 row = await self._record_locked({
                     "type": "message", "msg_id": str(uuid.uuid4()), "employee": turn.employee,
                     "room": room, "thread": thread or str(uuid.uuid4()), "role": "employee",
                     "text": text, "files": [], "buttons": [], "reply_state": None,
                     "ts": datetime.now(timezone.utc).isoformat(),
-                }, {"project_report_for": turn.request_id})
+                }, {"project_report_for": turn.request_id}, project_report=(turn.request_id, original_scope))
                 turn.reported = True
         except ProjectLayoutUnavailable:
             return {"error": "project_layout_unavailable"}

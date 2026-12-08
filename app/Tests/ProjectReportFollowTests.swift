@@ -1,0 +1,160 @@
+import AppKit
+
+@MainActor func projectReportFollowTests(_ args: [String]) async throws {
+    let directory = URL(fileURLWithPath: args[2])
+    let address = args[3]
+    let ids = try homeRequire(JSONSerialization.jsonObject(with: Data(contentsOf: directory.appendingPathComponent("fixture.json")))
+                             as? [String: String], "fixture configuration")
+    let scenario = try homeRequire(ids["scenario"], "scenario")
+    func key(_ name: String) throws -> ConversationKey {
+        try ConversationKey(employee: homeRequire(ids[name + "Room"], name + " room"),
+                            thread: homeRequire(ids[name + "Thread"], name + " thread"))
+    }
+    let source = try key("source"), target = try key("target"), other = try key("other")
+    var reportID = try homeRequire(ids["report"], "report ID")
+    let barrierID = try homeRequire(ids["barrier"], "barrier ID")
+
+    func makeWindow(_ name: String) async throws -> (GateClient, ConversationController, ConversationView, NSWindow) {
+        let store = try LocalStore(directory: directory.appendingPathComponent(name))
+        let client = GateClient(store: store, credentials: MemoryCredentials())
+        let controller = try testConversation(client: client), model = controller.model
+        let view = ConversationView(controller: controller, clipboardArea: directory.appendingPathComponent("clipboard"))
+        view.reduceMotion = { true }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        if let token = ids[name + "Token"] {
+            try await client.adopt(address: address, device: name, token: token)
+        } else { try client.pair(address: address, code: "test_code-12", device: name) }
+        try await waitFor { controller.canSend && client.supportsProjectDirectDM && model.messages.count == 3 }
+        try check(client.supportsProjectReportFollow == (scenario != "legacy"), "follow negotiated as expected")
+        try await seedProjectLayout(model, room: source.employee, more: [target.employee, other.employee])
+        view.chooseEmployee(source.employee)
+        view.chooseThread(source)
+        return (client, controller, view, window)
+    }
+    @discardableResult func step(_ name: String) async throws -> [String: String] {
+        let url = try homeRequire(URL(string: "http://" + (ids["control"] ?? address) + "/fixture/" + name),
+                                  "fixture endpoint")
+        let (data, response) = try await URLSession.shared.data(from: url)
+        try check((response as? HTTPURLResponse)?.statusCode == 200, name + " succeeded")
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: String] ?? [:]
+    }
+    func saveDraft(_ name: String, for key: ConversationKey, in controller: ConversationController) throws -> URL {
+        let file = directory.appendingPathComponent(name + ".txt")
+        try Data(name.utf8).write(to: file)
+        controller.setText(name, for: key)
+        controller.addAttachments([file], for: key)
+        return file
+    }
+    func expectDraft(_ name: String, file: URL, for key: ConversationKey, in controller: ConversationController) throws {
+        let draft = controller.draft(for: key)
+        try check(draft.text == name && draft.attachments == [file], name + " preserved with original attachment")
+    }
+
+    let (client, controller, view, window) = try await makeWindow("origin")
+    let model = controller.model
+    defer { client.stop(); model.memberState.disconnect(); window.orderOut(nil) }
+    let observer = scenario == "other-device" ? try await makeWindow("observer") : nil
+    defer { observer?.0.stop(); observer?.1.model.memberState.disconnect(); observer?.3.orderOut(nil) }
+    let observerRevision = observer?.1.model.navigationRevision
+    let observerDraft = try observer.map { try saveDraft("관찰 창 초안", for: source, in: $0.1) }
+    let sourceFile = try saveDraft("출발 답글 초안", for: source, in: controller)
+    let otherFile = try saveDraft("다른 채팅 초안", for: other, in: controller)
+    let targetFile = try saveDraft("도착 답글 초안", for: target, in: controller)
+    view.layoutSubtreeIfNeeded()
+    let portrait = try homeRequire(homeDescendants(view.projectStaff, NSButton.self).first {
+        !$0.isHidden && $0.accessibilityLabel() == "시험 직원 B"
+    }, "staff portrait")
+    portrait.performClick(nil)
+    let directKey = try homeRequire(controller.composeKey, "direct input")
+    try check(controller.isProjectDirectDraft(directKey), "direct input is independently owned")
+    let editor = view.editor.editor
+    editor.insertText("격리 직접 요청", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+    view.send()
+    try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == "격리 직접 요청" } }
+    try check(model.selected == source && controller.composeKey == directKey, "receipt alone keeps the source")
+    try await step("ordinary")
+    try await waitFor { model.messages.values.contains { $0.text == "일반 직원 답변" } }
+    try check(model.selected == source && controller.composeKey == directKey, "ordinary response does not follow")
+
+    var staying = source
+    if scenario == "manual" {
+        view.chooseEmployee(other.employee); view.chooseThread(other)
+        staying = other
+    }
+    if scenario == "hidden" { model.hide(target.employee) }
+    if scenario == "new-request" {
+        editor.insertText("새 격리 직접 요청", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        view.send()
+        try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == "새 격리 직접 요청" } }
+    }
+    let before = model.navigationRevision
+    let beforeCompose = controller.composeKey
+    if scenario == "replay" {
+        let epoch = client.connectionEpoch
+        client.stop()
+        try await step("offline")
+        client.resume()
+        try await waitFor { client.connectionEpoch > epoch && client.replayComplete }
+    }
+    if scenario != "replay", let generated = try await step("report")["msg_id"] { reportID = generated }
+    if scenario == "deleted" {
+        try await waitFor { model.messages[barrierID] != nil }
+        try check(model.groups[target.employee] == nil && model.messages[reportID] == nil
+                  && model.navigationRevision == before && model.selected == staying && controller.composeKey == beforeCompose,
+                  "a deleted destination cannot move navigation")
+    } else {
+        try await waitFor { model.messages[reportID] != nil }
+    }
+    let follow = ["existing", "new", "other-device", "duplicate"].contains(scenario)
+    if follow {
+        try check(model.navigationRevision == before + 1 && model.selected == target
+                  && controller.composeKey == target && view.sendTarget == target, "exact room and reply thread selected once")
+        try await waitFor {
+            guard let anchor = view.history.frame(for: target.thread, message: reportID),
+                  let card = view.history.frame(for: target.thread) else { return false }
+            return anchor != card && anchor.intersects(view.history.contentView.bounds)
+        }
+        if let path = ids["capture"] {
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            let image = try homeRequire(view.bitmapImageRepForCachingDisplay(in: view.bounds), "capture")
+            view.cacheDisplay(in: view.bounds, to: image)
+            try homeRequire(image.representation(using: .png, properties: [:]), "PNG")
+                .write(to: URL(fileURLWithPath: path))
+        }
+    } else if scenario != "deleted" {
+        try check(model.navigationRevision == before && model.selected == staying && controller.composeKey == beforeCompose,
+                  "suppressed follow leaves selection and composer unchanged")
+        view.chooseEmployee(target.employee); view.chooseThread(target)
+        try check(model.selected == target && controller.model.timeline(target).contains { $0.id == reportID },
+                  "report remains available by manual navigation")
+    }
+    if let observer, let observerDraft {
+        try await waitFor { observer.1.model.messages[reportID] != nil }
+        try check(observer.1.model.selected == source && observer.1.model.navigationRevision == observerRevision
+                  && observer.1.composeKey == source, "observer device does not follow")
+        try expectDraft("관찰 창 초안", file: observerDraft, for: source, in: observer.1)
+        observer.2.chooseEmployee(target.employee); observer.2.chooseThread(target)
+        try check(observer.1.model.selected == target, "observer can open the report by hand")
+    }
+    if scenario == "duplicate" {
+        view.chooseEmployee(other.employee); view.chooseThread(other)
+        let moved = model.navigationRevision
+        try await step("duplicate")
+        try await waitFor { model.messages[barrierID] != nil }
+        try check(model.navigationRevision == moved && model.selected == other && controller.composeKey == other,
+                  "a duplicate cannot reselect the report")
+    }
+    try expectDraft("출발 답글 초안", file: sourceFile, for: source, in: controller)
+    try expectDraft("다른 채팅 초안", file: otherFile, for: other, in: controller)
+    if scenario != "deleted" { try expectDraft("도착 답글 초안", file: targetFile, for: target, in: controller) }
+    let stored = try LocalStore(directory: client.store.directory)
+    try check(!stored.records.contains { $0["project_report_for"] != nil }, "cache carries only ordinary room records")
+    if scenario != "deleted" {
+        try check(stored.records.contains { $0["msg_id"] as? String == reportID }, "ordinary report remains cached")
+    }
+    print("PROJECT_REPORT_FOLLOW_APPKIT_PASS \(scenario) origin_follow=\(follow ? 1 : 0) drafts=preserved")
+}
