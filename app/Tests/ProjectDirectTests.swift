@@ -9,7 +9,8 @@ import AppKit
     let client = GateClient(store: try LocalStore(directory: directory.appendingPathComponent("app")), credentials: MemoryCredentials())
     let controller = try testConversation(client: client), model = controller.model
     let view = ConversationView(controller: controller, clipboardArea: directory.appendingPathComponent("clipboard"))
-    view.reduceMotion = { true }
+    let scenario = ids["scenario"] ?? "reduced"
+    view.reduceMotion = { scenario != "animated" }
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled], backing: .buffered, defer: false)
     window.contentView = view
     window.makeKeyAndOrderFront(nil)
@@ -34,6 +35,47 @@ import AppKit
     func expectCounts(_ sent: Int, _ uploaded: Int, _ accepted: Int, _ message: String) async throws {
         let actual = try await counts()
         try check(actual == ["sends": sent, "uploads": uploaded, "accepted": accepted], message)
+    }
+    func waitForCounts(_ sent: Int, _ uploaded: Int) async throws {
+        for _ in 0..<200 {
+            let actual = try await counts()
+            if actual["sends"] == sent && actual["uploads"] == uploaded { return }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try check(false, "expected network counts while waiting for receipt")
+    }
+    let route = try homeRequire(homeDescendants(view.projectStaff, ProjectStaffPanel.WorkRoute.self).first, "work route")
+    func capture(_ name: String) throws {
+        guard let folder = ids["captures"] else { return }
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        let bitmap = try homeRequire(view.bitmapImageRepForCachingDisplay(in: view.bounds), "native capture")
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let data = try homeRequire(bitmap.representation(using: .png, properties: [:]), "PNG")
+        let output = URL(fileURLWithPath: folder, isDirectory: true)
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try data.write(to: output.appendingPathComponent(name + ".png"))
+    }
+    func checkNoReceipt(_ context: String) throws {
+        view.layoutSubtreeIfNeeded()
+        try check(!route.received && route.layer?.animation(forKey: "direct-receipt") == nil
+                  && !homeDescendants(view.projectStaff, NSTextField.self).contains { $0.stringValue == "요청 접수" }
+                  && (route.isHidden || route.frame.width == 1), context + " leaves the route neutral")
+    }
+    func checkReceipt(reducedMotion: Bool) throws {
+        view.layoutSubtreeIfNeeded()
+        try check(route.received && !route.isHidden && route.frame.width == 9
+                  && homeDescendants(view.projectStaff, NSTextField.self).contains { !$0.isHidden && $0.stringValue == "요청 접수" },
+                  "only the accepted direct request displays an arrow and receipt label")
+        try check((route.layer?.animation(forKey: "direct-receipt") == nil) == reducedMotion,
+                  "Reduce Motion keeps the arrow static")
+        let bitmap = try homeRequire(route.bitmapImageRepForCachingDisplay(in: route.bounds), "route bitmap")
+        route.cacheDisplay(in: route.bounds, to: bitmap)
+        func ink(_ row: Int) -> Int {
+            (0..<bitmap.pixelsWide).filter { (bitmap.colorAt(x: $0, y: row)?.alphaComponent ?? 0) > 0.4 }.count
+        }
+        try check(ink(bitmap.pixelsHigh / 2) > ink(1) && ink(bitmap.pixelsHigh - 2) < ink(bitmap.pixelsHigh / 2),
+                  "the wider arrowhead converges toward the lower staff portrait")
     }
     func type(_ message: String) {
         let editor = view.editor.editor
@@ -141,13 +183,84 @@ import AppKit
     try pick("시험 직원 B")
     try check(view.sendTarget == direct && controller.draft.text == "직접 요청 본문" && controller.draft.attachments == [attachment],
               "each employee has an independent direct draft and files")
-    window.setContentSize(PetLayout.minimumChatSize)
+    if scenario != "animated" { window.setContentSize(PetLayout.minimumChatSize) }
     view.layoutSubtreeIfNeeded()
-    try check(send.isEnabled, "explicit send is reachable at minimum size")
+    try check(send.isEnabled, "explicit send is reachable")
+    try checkNoReceipt("clicking the recipient")
+    try capture("preview")
     send.performClick(nil)
-    try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == "직접 요청 본문" } }
-    try await expectCounts(1, 1, 1, "only the explicit direct send delivers")
+    try await waitForCounts(0, 1)
+    try check(controller.sending, "the upload has a matching pending send")
+    try checkNoReceipt("upload without a send")
+    try capture("upload-pending")
+    _ = try await counts("release-upload")
+    try await waitForCounts(1, 1)
+    try checkNoReceipt("send without owner acknowledgment")
+    try capture("awaiting-receipt")
+
+    switch scenario {
+    case "late-switch":
+        try pick("시험 직원 A")
+        try check(view.projectStaff.previewedEmployee == "alpha", "a different recipient is open")
+        try checkNoReceipt("switching recipients")
+        try capture("switched")
+    case "late-cancel":
+        try dismiss()
+        try checkRestored(key, text: reply, attachments: [replyFile])
+        try checkNoReceipt("cancelling the preview")
+        try capture("cancelled")
+        try pick("시험 직원 B")
+    case "late-removal":
+        _ = try await counts("remove")
+        try await waitFor { !model.employees.contains { $0.id == "beta" } && view.projectStaff.previewedEmployee == nil }
+        try checkNoReceipt("removing the pending recipient")
+        try capture("missing-recipient")
+        _ = try await counts("restore")
+        try await waitFor { model.employees.contains { $0.id == "beta" } }
+        try pick("시험 직원 B")
+    default:
+        _ = try await counts("mismatch")
+        try await waitFor { model.messages.values.contains { $0.text == "다른 스레드" } }
+        try check(controller.sending, "an unrelated owner echo with the same ID does not consume the pending direct send")
+        try checkNoReceipt("owner echo for the wrong thread")
+    }
+    _ = try await counts("release-receipt")
+    try await waitFor { model.messages.values.contains { $0.role == "owner" && $0.text == "직접 요청 본문" } && !controller.sending }
+    try await expectCounts(1, 1, 1, "only the explicit direct send is accepted")
     try checkContext()
+    if scenario == "late-switch" {
+        try check(view.sendTarget == nil && view.projectStaff.previewedEmployee == "alpha",
+                  "the delayed receipt preserves the new recipient")
+    } else {
+        try check(view.sendTarget == direct && view.projectStaff.previewedEmployee == "beta",
+                  "the acknowledgment retains the current recipient")
+    }
+    if scenario.hasPrefix("late-") {
+        try checkNoReceipt("delayed owner receipt after losing the original preview")
+        try capture("late-receipt")
+    } else {
+        try checkReceipt(reducedMotion: scenario == "reduced")
+        try capture("accepted")
+        if scenario == "animated" {
+            try dismiss()
+            try checkNoReceipt("cancelling an active receipt")
+            try capture("cancelled-after-receipt")
+            try pick("시험 직원 B")
+        } else {
+            try await waitFor(4) { !route.received }
+        }
+    }
+    let applied = client.store.settings.applied
+    _ = try await counts("replay")
+    _ = try await counts("remove-excluded")
+    try await waitFor { !model.employees.contains { $0.id == "alpha" } }
+    try check(client.store.settings.applied == applied, "the transport replay leaves the cursor unchanged")
+    try checkNoReceipt("replaying the processed receipt")
+    try capture("duplicate-replay")
+    _ = try await counts("restore-excluded")
+    try await waitFor { model.employees.contains { $0.id == "alpha" } }
+    if scenario == "late-switch" { try pick("시험 직원 B") }
+    print("AT-PD-16 APPKIT RECEIPT \(scenario) upload_and_delay_neutral correlated_owner_only replay_neutral context_preserved")
 
     type("정책 철회 뒤 보존")
     let deniedFile = try attach("withdrawn.txt")
@@ -155,6 +268,7 @@ import AppKit
     view.send()
     try await waitFor { controller.failures.count == 1 && client.projectDirectProfiles.isEmpty }
     try await expectCounts(1, 1, 1, "current roster is checked before any attachment upload")
+    try checkNoReceipt("withdrawing permission")
     try dismiss()
     controller.restoreFailure(try homeRequire(controller.failures.first?.id, "withdrawn draft"))
     try check(view.sendTarget == nil && controller.draft.text == "정책 철회 뒤 보존"
@@ -166,10 +280,18 @@ import AppKit
     _ = try await counts("race")
     view.send()
     try await waitFor { controller.sending && controller.draft.isEmpty }
-    try dismiss()
+    let leaveBeforeRejection = scenario.hasPrefix("late-")
+    if leaveBeforeRejection { try dismiss() }
     _ = try await counts("release")
     try await waitFor { controller.failures.count == 1 }
-    try check(view.sendTarget == key && controller.draft.text == reply, "a late correlated error keeps the active reply")
+    try checkNoReceipt("correlated rejection")
+    try capture("rejected")
+    if leaveBeforeRejection {
+        try check(view.sendTarget == key && controller.draft.text == reply, "a late correlated error keeps the active reply")
+    } else {
+        try check(view.sendTarget == direct && view.projectStaff.previewedEmployee == "beta",
+                  "a correlated error stays on the current route without reporting a receipt")
+    }
     controller.restoreFailure(try homeRequire(controller.failures.first?.id, "late rejection"))
     try check(view.sendTarget == direct && controller.draft.text == "늦게 거절된 직접 초안"
               && controller.draft.attachments == [deniedFile], "late error restores the exact direct input")

@@ -917,6 +917,9 @@ import UniformTypeIdentifiers
             let chiefID = ConversationController.projectChiefID
             projectStaff.show(scope: projectScope, portraits: people.filter { $0.id != chiefID },
                               chief: people.first { $0.id == chiefID })
+            if let direct = projectDirectInput, !controller.projectDirectAvailable(direct.key.employee) {
+                projectStaff.clearDirectReceipt()
+            }
             updatePreviewWritingTarget()
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar
@@ -1420,9 +1423,14 @@ import UniformTypeIdentifiers
         let credential = controller.client.store.settings.credentialAccount
         if let room = groupID, let direct = projectDirectInput {
             guard sendTarget == direct.key else { return }
-            Task {
+            let receipt = projectStaff.beginDirectReceipt(for: direct.key.employee)
+            Task { [weak self, controller] in
                 guard credential == controller.client.store.settings.credentialAccount else { return }
-                await controller.sendCurrent(for: direct.key, shown: room)
+                await controller.sendCurrent(for: direct.key, shown: room) { [weak self] in
+                    guard let self, let receipt, self.groupID == room, self.projectDirectInput?.key == direct.key,
+                          self.controller.projectDirectAvailable(direct.key.employee) else { return }
+                    self.projectStaff.showDirectReceipt(receipt, reducedMotion: self.reduceMotion())
+                }
             }
             return
         }

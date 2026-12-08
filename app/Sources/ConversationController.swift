@@ -349,7 +349,19 @@ struct ConversationFailedSend: Identifiable {
     }
     func folded() {if let key=composeKey ?? model.selected {drafts[key]?.picks=[]};notifyChange()}
     private var reconnectPending = Set<String>()
-    private struct PendingSend {var key:ConversationKey;var draft:ConversationDraft;var bubble=false;var workspace:String;var shown:String;var newPost:Bool;var at:Date;var revision:Int;var place:ConversationKey}
+    private struct PendingSend {
+        var key: ConversationKey
+        var draft: ConversationDraft
+        var bubble = false
+        var workspace: String
+        var shown: String
+        var newPost: Bool
+        var at: Date
+        var revision: Int
+        var place: ConversationKey
+        var directSubmitted = false
+        var onDirectReceipt: (() -> Void)?
+    }
     func timeline(_ key:ConversationKey)->[ConversationMessage] {
         let echoes=pending.sorted{$0.value.at<$1.value.at}.filter{$0.value.key==key && $0.value.workspace==replicaAddress}.map{id,item in
             var message=ConversationMessage(id:"pending:"+id,key:key,role:"owner",text:item.draft.text,files:item.draft.attachments.map{MessageFile(fileID:$0.absoluteString,name:$0.lastPathComponent,mime:"application/octet-stream",size:0)},buttons:[],replyState:nil,seq:Int.max,latestSeq:Int.max,timestamp:ISO8601DateFormatter().string(from:item.at),clientMessageID:id)
@@ -638,7 +650,14 @@ struct ConversationFailedSend: Identifiable {
         }
         let creation = roomCreation
         let existingRoom = creation.flatMap { model.groups[$0.id] } != nil
-        do { try model.apply(frame) } catch { notice = "대화 기록을 읽지 못했어요. 다시 연결해 주세요." }
+        let applied: Bool
+        do {
+            try model.apply(frame)
+            applied = true
+        } catch {
+            applied = false
+            notice = "대화 기록을 읽지 못했어요. 다시 연결해 주세요."
+        }
         if kind == "welcome",frame["rooms"] != nil {model.clearArchivedPins()}
         if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,
            let room = model.groups[id] {
@@ -673,7 +692,13 @@ struct ConversationFailedSend: Identifiable {
             if followup==key {followup=nil}
             checklistSelections=checklistSelections.filter{model.messages[$0.key] != nil}
         }
-        if let id = frame["client_msg_id"] as? String, let entry = pending.removeValue(forKey: id) {
+        if let id = frame["client_msg_id"] as? String, let entry = pending[id],
+           !isProjectDirectDraft(entry.place) || (entry.directSubmitted && applied
+               && entry.workspace == replicaAddress && entry.workspace == client.store.settings.address
+               && kind == "message" && frame["role"] as? String == "owner" && frame["room"] == nil
+               && frame["employee"] as? String == entry.key.employee && frame["thread"] as? String == entry.key.thread) {
+            pending[id] = nil
+            entry.onDirectReceipt?()
             if newPostIDs.remove(id) != nil,entry.revision==composeRevision {followup=entry.key}
             model.markThreadRead(entry.key)
             transferFailure=nil;notice=""
@@ -803,7 +828,8 @@ struct ConversationFailedSend: Identifiable {
         if let message = result.notice { notice = message }; notifyChange()
     }
     func removeAttachment(_ url: URL) { if let key = composeKey ?? model.selected { drafts[key]?.attachments.removeAll { $0 == url }; notifyChange() } }
-    func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil,shown:String?=nil) async {
+    func sendCurrent(for destination:ConversationKey?=nil,homeNew:Bool=false,draftFrom:ConversationKey?=nil,shown:String?=nil,
+                     onDirectReceipt: (() -> Void)? = nil) async {
         guard let key=destination ?? model.selected else{return}
         let source=draftFrom ?? (destination==nil ? composeKey:nil) ?? key
         let draft=drafts[source] ?? ConversationDraft()
@@ -843,9 +869,10 @@ struct ConversationFailedSend: Identifiable {
             saveFailure(target,draft:outgoing,reason:reason,shown:shown,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown)
+        _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown,onDirectReceipt:onDirectReceipt)
     }
-    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil) async ->Bool {
+    private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil,
+                          onDirectReceipt: (() -> Void)? = nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
         let direct = place.map(isProjectDirectDraft) == true
         var destination=sendFields(key,recipient:recipient ?? (bubble ? controlRecipient(key,working:true):nil))
@@ -882,6 +909,10 @@ struct ConversationFailedSend: Identifiable {
                          "text":draft.text.trimmingCharacters(in:.whitespacesAndNewlines), "client_msg_id":id,
                          "files":uploaded.map(\.fileID)].merging(destination){$1}
             if let answerTo = draft.answerTo { frame["answer_to"] = answerTo }
+            if direct {
+                pending[id]?.directSubmitted = true
+                pending[id]?.onDirectReceipt = onDirectReceipt
+            }
             try await client.send(frame)
             model.markThreadRead(key)
             stoppedTargets.removeValue(forKey:key);if canInterrupt(key) {interruptions[key]=clock()}

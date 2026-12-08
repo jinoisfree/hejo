@@ -20,9 +20,27 @@ import AppKit
     }
 
     final class WorkRoute: NSView {
+        var received = false
+        override var isFlipped: Bool { true }
+
         override func draw(_ dirtyRect: NSRect) {
-            NSColor.gray.setFill()
-            bounds.fill()
+            guard received else {
+                NSColor.gray.setFill()
+                bounds.fill()
+                return
+            }
+            NSColor.controlAccentColor.setStroke()
+            let arrow = NSBezierPath()
+            let x = bounds.midX, end = bounds.maxY - 1
+            arrow.move(to: CGPoint(x: x, y: 0))
+            arrow.line(to: CGPoint(x: x, y: end))
+            arrow.move(to: CGPoint(x: x - 3, y: end - 3))
+            arrow.line(to: CGPoint(x: x, y: end))
+            arrow.line(to: CGPoint(x: x + 3, y: end - 3))
+            arrow.lineWidth = 1.5
+            arrow.lineCapStyle = .round
+            arrow.lineJoinStyle = .round
+            arrow.stroke()
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -76,6 +94,8 @@ import AppKit
     private var roster: [Portrait] = []
     private var chief: Portrait?
     private var selected: String?
+    private var directReceiptAttempt: UUID?
+    private var receiptTimeout: Task<Void, Never>?
     private var expanded = false
     private var scope: String?
     private var keyOrderChanged = true
@@ -113,6 +133,7 @@ import AppKit
         ownerImage.image = ownerSymbol?.withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
         for image in [chiefImage, ownerImage, staffImage] { image.setAccessibilityElement(true) }
         chiefLabel.setAccessibilityElement(false)
+        workRoute.wantsLayer = true
         workRoute.setAccessibilityElement(false)
         workRoute.isHidden = true
         ownerImage.contentTintColor = .secondaryLabelColor
@@ -141,7 +162,10 @@ import AppKit
         guard changedScope || portraits != roster || chief != self.chief else { return }
         self.scope = scope
         roster = portraits
-        if changedScope || !roster.contains(where: { $0.id == selected }) { selected = nil }
+        if changedScope || !roster.contains(where: { $0.id == selected }) {
+            selected = nil
+            clearDirectReceipt()
+        }
         if changedScope { expanded = false; scrollToTop() }
         if chief != self.chief {
             self.chief = chief
@@ -155,6 +179,7 @@ import AppKit
         guard let previous = selected else { return false }
         let restoreFocus = (window?.firstResponder as? NSView)?.isDescendant(of: self) == true
         selected = nil
+        clearDirectReceipt()
         updateControls()
         layoutSubtreeIfNeeded()
         if restoreFocus { window?.makeFirstResponder(buttons[previous] ?? more) }
@@ -164,9 +189,51 @@ import AppKit
 
     func restorePreview(_ id: String) {
         guard roster.contains(where: { $0.id == id }) else { return }
+        clearDirectReceipt()
         selected = id
         updateControls()
         scrollToTop()
+    }
+
+    func beginDirectReceipt(for employee: String) -> UUID? {
+        guard selected == employee else { return nil }
+        clearDirectReceipt()
+        let attempt = UUID()
+        directReceiptAttempt = attempt
+        return attempt
+    }
+
+    func showDirectReceipt(_ attempt: UUID, reducedMotion: Bool) {
+        guard directReceiptAttempt == attempt else { return }
+        directReceiptAttempt = nil
+        workRoute.received = true
+        previewLabel.stringValue = "요청 접수"
+        needsLayout = true
+        workRoute.needsDisplay = true
+        if !reducedMotion {
+            let fadeIn = CABasicAnimation(keyPath: "opacity")
+            fadeIn.fromValue = 0.45
+            fadeIn.toValue = 1
+            fadeIn.duration = 0.22
+            workRoute.layer?.add(fadeIn, forKey: "direct-receipt")
+        }
+        receiptTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            self?.clearDirectReceipt()
+        }
+    }
+
+    func clearDirectReceipt() {
+        directReceiptAttempt = nil
+        receiptTimeout?.cancel()
+        receiptTimeout = nil
+        guard workRoute.received else { return }
+        workRoute.received = false
+        workRoute.layer?.removeAnimation(forKey: "direct-receipt")
+        previewLabel.stringValue = "미리보기"
+        needsLayout = true
+        workRoute.needsDisplay = true
     }
 
     private func select(_ id: String) {
@@ -296,9 +363,10 @@ import AppKit
 
         let target = preview ? staffImage : chiefImage
         workRoute.isHidden = scope == nil || target.isHidden
+        let routeWidth: CGFloat = workRoute.received ? 9 : 1
         workRoute.frame = workRoute.isHidden ? .zero : CGRect(
-            x: ownerImage.frame.midX - 0.5, y: ownerImage.frame.maxY,
-            width: 1, height: target.frame.minY - ownerImage.frame.maxY)
+            x: ownerImage.frame.midX - routeWidth / 2, y: ownerImage.frame.maxY,
+            width: routeWidth, height: target.frame.minY - ownerImage.frame.maxY)
     }
 
     override func layout() {
