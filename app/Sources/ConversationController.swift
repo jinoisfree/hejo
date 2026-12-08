@@ -204,21 +204,78 @@ struct ConversationFailedSend: Identifiable {
             };return nil
         }
     }
-    private var makingRoom=false
+    enum RoomCreationOutcome {
+        case created
+        case rejected(String)
+    }
+    private struct RoomCreation {
+        let id: String
+        let onResult: (RoomCreationOutcome) -> Void
+    }
+    private var roomCreation: RoomCreation?
+    private static let roomCreationUnconfirmed = "방이 저장됐는지 확인하지 못했어요. 다시 연결되면 목록을 확인해 주세요."
+
     private var reopeningRoom:String?
     func sendFields(_ key:ConversationKey,recipient:String?=nil)->[String:Any] {
         if let room=model.groups[key.employee] {var fields:[String:Any]=["employee":recipient ?? room.lead ?? room.members[0],"room":room.id];if recipient != nil {fields["targeted"]=true};return fields}
         return ["employee":key.employee]
     }
     func roomCommand(_ kind:String,room:Room?=nil,title:String?=nil,description:String?=nil,members:[String]?=nil,lead:String?=nil,archived:Bool?=nil) async {
+        if kind == "room_save", room == nil {
+            await createRoom(id: UUID().uuidString.lowercased(), title: title ?? "", description: description ?? "",
+                             members: members ?? [], lead: lead ?? "") { [weak self] result in
+                if case .rejected(let message) = result { self?.notice = message }
+            }
+            return
+        }
         guard canSend else {notice="서버에 연결된 뒤 다시 해 주세요.";return}
         var frame:[String:Any]=["v":1,"type":kind]
         if let room {frame["id"]=room.id}
         if kind=="room_save" {frame["title"]=title ?? room?.title ?? "";frame["description"]=description ?? room?.description ?? "";frame["members"]=members ?? room?.members ?? [];frame["lead"]=lead ?? room?.lead ?? ""}
         if let archived {frame["archived"]=archived}
-        makingRoom = kind=="room_save" && room==nil
         if kind=="room_archive",archived==false {reopeningRoom=room?.id}
-        do {try await client.send(frame)} catch {makingRoom=false;transferFailed(error)}
+        do {try await client.send(frame)} catch {transferFailed(error)}
+    }
+    func createRoom(id: String, title: String, description: String = "", members: [String], lead: String,
+                    onResult: @escaping (RoomCreationOutcome) -> Void) async {
+        guard !Task.isCancelled else { return }
+        guard canSend else { onResult(.rejected("서버에 연결된 뒤 다시 해 주세요.")); return }
+        guard roomCreation == nil else { onResult(.rejected("다른 방의 저장을 확인하고 있어요.")); return }
+        roomCreation = RoomCreation(id: id, onResult: onResult)
+        do {
+            try await client.send(["v": 1, "type": "room_save", "create_id": id, "title": title,
+                                   "description": description, "members": members, "lead": lead])
+        } catch {
+            finishRoomCreation(.rejected(Self.roomCreationUnconfirmed), matching: id)
+        }
+    }
+    func cancelRoomCreation(_ id: String) {
+        if roomCreation?.id == id { roomCreation = nil }
+    }
+    private func finishRoomCreation(_ result: RoomCreationOutcome, matching id: String? = nil) {
+        guard let request = roomCreation, id == nil || request.id == id else { return }
+        roomCreation = nil
+        request.onResult(result)
+    }
+    private func consumeRoomCreationError(_ frame: [String: Any]) -> Bool {
+        guard let request = roomCreation, let code = frame["code"] as? String else { return false }
+        let ref = frame["ref"] as? String
+        let message: String
+        if ref == nil && code == "invalid_frame" {
+            // Older gates reject create_id before they can identify a create request.
+            message = "서버가 프로젝트 만들기 요청을 이해하지 못했어요. 서버 버전을 확인해 주세요."
+        } else {
+            guard ref == request.id else { return false }
+            switch code {
+            case "invalid_frame", "invalid_room": message = "방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
+            case "unknown_employee": message = "직원 명부가 바뀌었어요. 명부를 확인한 뒤 다시 시도해 주세요."
+            case "room_exists", "room_deleted": message = "이미 사용한 방 식별자예요. 다시 시도해 주세요."
+            case "journal_write_failed": message = "서버에 방을 저장하지 못했어요. 다시 시도해 주세요."
+            default: message = "방을 만들지 못했어요. 다시 시도해 주세요."
+            }
+        }
+        finishRoomCreation(.rejected(message), matching: request.id)
+        return true
     }
     private(set) var drafts: [ConversationKey: ConversationDraft] = [:]
     /// The current composer's auto/new/thread place; bubbles use their real thread directly.
@@ -416,6 +473,7 @@ struct ConversationFailedSend: Identifiable {
         model.memberState.onUnpinned = { [weak self] count in self?.notice = "고정 자리 5개를 넘어 \(count)개의 고정을 풀었어요." }
         client.telegram.onChange = { [weak self] in self?.notifyChange() }
         client.onFrame = { [weak self] frame in self?.receive(frame) }
+        client.onDisconnected = { [weak self] in self?.finishRoomCreation(.rejected(Self.roomCreationUnconfirmed)) }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.paused else{return}
@@ -446,7 +504,10 @@ struct ConversationFailedSend: Identifiable {
         if ["connections_status","connection_result"].contains(frame["type"] as? String ?? "") {onConnectionsFrame?(frame);return}
         if paused { pausedFrames.append(frame); return }
         if ["welcome","roster"].contains(frame["type"] as? String ?? "") { pictures.invalidate() }
-        if frame["type"] as? String == "welcome" { reconnectPending = Set(pending.keys) }
+        if kind == "welcome" {
+            finishRoomCreation(.rejected(Self.roomCreationUnconfirmed))
+            reconnectPending = Set(pending.keys)
+        }
         if frame["type"] as? String == "sync_done", frame["more"] as? Bool == false {
             let unconfirmed = reconnectPending.intersection(pending.keys)
             reconnectPending = []
@@ -467,13 +528,20 @@ struct ConversationFailedSend: Identifiable {
             for card in Array(closesInFlight.keys) {failClose(card)}
             requestDeadlines()
         }
-        let previousRooms=Set(model.groups.keys)
+        let createdID = roomCreation?.id
+        let existingRoom = createdID.flatMap { model.groups[$0] } != nil
         do { try model.apply(frame) } catch { notice = "대화 기록을 읽지 못했어요. 다시 연결해 주세요." }
-        if frame["type"] as? String=="welcome",frame["rooms"] != nil {model.clearArchivedPins()}
-        if frame["type"] as? String=="room",let data=frame["room"] as? [String:Any],let id=data["id"] as? String,let room=model.groups[id],client.replayComplete {
-            if makingRoom && !previousRooms.contains(id) {makingRoom=false;model.select(employee:id)}
-            if reopeningRoom==id,room.archived != true {reopeningRoom=nil;model.restore(id);model.select(employee:id);onRevealThread?(model.selected!)}
-            if room.archived==true,model.selected?.employee==id {model.selectHome()}
+        if kind == "welcome",frame["rooms"] != nil {model.clearArchivedPins()}
+        if kind == "room", let data = frame["room"] as? [String: Any], let id = data["id"] as? String,
+           let room = model.groups[id] {
+            if id == createdID, !existingRoom, room.archived != true {
+                model.select(employee: id)
+                finishRoomCreation(.created, matching: id)
+            }
+            if client.replayComplete {
+                if reopeningRoom==id,room.archived != true {reopeningRoom=nil;model.restore(id);model.select(employee:id);onRevealThread?(model.selected!)}
+                if room.archived==true,model.selected?.employee==id {model.selectHome()}
+            }
         }
         if frame["type"] as? String=="room_deleted",let room=frame["id"] as? String {
             drafts=drafts.filter{$0.key.employee != room};pending=pending.filter{$0.value.workspace != replicaAddress || $0.value.key.employee != room};failures.removeAll{$0.workspace==replicaAddress && $0.key.employee==room};bubbleProblems=bubbleProblems.filter{$0.key.employee != room};if followup?.employee==room {followup=nil}
@@ -503,8 +571,9 @@ struct ConversationFailedSend: Identifiable {
             transferFailure=nil;notice=""
             if !entry.draft.attachments.isEmpty {Task {await files.keepSent(entry.draft.attachments,date:entry.at)}}
         }
-        if frame["type"] as? String == "error" {
-            deleting=[];makingRoom=false
+        if kind == "error", consumeRoomCreationError(frame) { return }
+        if kind == "error" {
+            deleting=[]
             if let ref=frame["ref"] as? String {newPostIDs.remove(ref)}
             let entry=(frame["ref"] as? String).flatMap { pending.removeValue(forKey:$0) }
             let message:String

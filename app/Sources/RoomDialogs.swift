@@ -3,7 +3,6 @@ import AppKit
 /// Native room dialogs; they collect intent while the gate owns canonical room state.
 @MainActor enum RoomDialogs {
     static var present:(NSAlert)->NSApplication.ModalResponse = {OptionWindows.runModal($0)}
-    struct Choice {var title:String;var members:[String];var lead:String}
     final class Picks:NSView {
         override var isFlipped:Bool {true}
         var boxes:[(String,NSButton)]=[]
@@ -41,15 +40,95 @@ import AppKit
         alert.addButton(withTitle:room == nil ? "만들기":"초대");alert.addButton(withTitle:"취소");if room != nil {alert.buttons[0].isEnabled=picks.boxes.contains{$0.1.isEnabled}};alert.window.initialFirstResponder=room==nil ? field:picks
         return (alert,picks,field,lead)
     }
-    static func create(_ people:[Employee])->Choice? {
-        let (alert,picks,field,lead)=dialog(people:people)
-        while present(alert) == .alertFirstButtonReturn {
-            let title=name(field.stringValue),members=picks.chosen
-            if title.isEmpty {let error=NSAlert();error.messageText="방 이름을 넣어 주세요";error.informativeText="글자나 숫자가 들어간 이름이어야 해요.";_=present(error);continue}
-            if members.count>=2,people.indices.contains(lead.indexOfSelectedItem),members.contains(people[lead.indexOfSelectedItem].id) {return .init(title:title,members:members,lead:people[lead.indexOfSelectedItem].id)}
-            let error=NSAlert();error.messageText="방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요.";_=present(error)
+    /// Keep the same controls through local validation and the gate's response.
+    @MainActor final class Creation: NSObject, NSWindowDelegate {
+        let alert: NSAlert
+        private let people: [Employee]
+        private let picks: Picks
+        private let field: NSTextField
+        private let lead: NSPopUpButton
+        private let controller: ConversationController
+        private var submittedID: String?
+        private var submitting: Task<Void, Never>?
+        private var onClose: (() -> Void)?
+
+        init(people: [Employee], controller: ConversationController, onClose: @escaping () -> Void) {
+            (alert, picks, field, lead) = RoomDialogs.dialog(people: people)
+            self.people = people
+            self.controller = controller
+            self.onClose = onClose
+            super.init()
+            alert.messageText = "새 프로젝트 만들기"
+            alert.buttons[0].target = self
+            alert.buttons[0].action = #selector(submit)
+            alert.buttons[1].target = self
+            alert.buttons[1].action = #selector(cancel)
+            alert.buttons[1].keyEquivalent = "\u{1b}"
+            alert.window.delegate = self
         }
-        return nil
+
+        func show() { OptionWindows.show(alert.window) }
+
+        @objc private func submit() {
+            guard submittedID == nil else { return }
+            alert.window.makeFirstResponder(nil)
+            let title = RoomDialogs.name(field.stringValue), members = picks.chosen
+            guard !title.isEmpty else { showMessage("방 이름을 넣어 주세요."); alert.window.makeFirstResponder(field); return }
+            let representative = lead.indexOfSelectedItem
+            guard members.count >= 2, people.indices.contains(representative),
+                  members.contains(people[representative].id) else {
+                showMessage("직원 2명 이상을 고르고, 선택한 직원 중에서 대표를 지정해 주세요.")
+                return
+            }
+            let id = UUID().uuidString.lowercased(), leadID = people[representative].id
+            submittedID = id
+            updateControls(waiting: true)
+            showMessage("서버에서 방을 저장하고 있어요.")
+            submitting = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                await self.controller.createRoom(id: id, title: title, members: members, lead: leadID) { [weak self] result in
+                    guard let self, self.submittedID == id else { return }
+                    self.submittedID = nil
+                    self.submitting = nil
+                    switch result {
+                    case .created: self.cancel()
+                    case .rejected(let message):
+                        self.updateControls(waiting: false)
+                        self.showMessage(message)
+                    }
+                }
+            }
+        }
+
+        private func updateControls(waiting: Bool) {
+            field.isEnabled = !waiting
+            lead.isEnabled = !waiting
+            for (_, box) in picks.boxes { box.isEnabled = !waiting }
+            alert.buttons[0].isEnabled = !waiting
+            alert.buttons[1].title = waiting ? "기다리기 취소" : "취소"
+        }
+
+        private func showMessage(_ text: String) {
+            alert.informativeText = text
+            alert.layout()
+        }
+
+        @objc private func cancel() {
+            alert.window.orderOut(nil)
+            finish()
+        }
+
+        func windowWillClose(_ notification: Notification) { finish() }
+
+        private func finish() {
+            submitting?.cancel()
+            if let submittedID { controller.cancelRoomCreation(submittedID) }
+            submittedID = nil
+            submitting = nil
+            let close = onClose
+            onClose = nil
+            close?()
+        }
     }
     static func sectionDialog(_ old:String)->(NSAlert,NSTextField){
         let field=NSTextField(frame:CGRect(x:0,y:0,width:320,height:24));field.stringValue=old;field.setAccessibilityLabel("새 구역 이름")
@@ -95,7 +174,6 @@ extension ConversationView {
         item.toolTip=room.lead==employee ? "대표 직원을 먼저 바꿔 주세요.":room.members.count<=2 ? "직원은 2명 이상이어야 해요.":nil
         menu.addItem(item);return menu
     }
-    func createRoom(){if let choice=RoomDialogs.create(controller.model.employees){Task {await controller.roomCommand("room_save",title:choice.title,members:choice.members,lead:choice.lead)}}}
     func groupMenu(_ room:Room)->NSMenu {
         let menu=NSMenu(),model=controller.model
         if model.homeChannel?.id != room.id {menu.addItem(RoomActionItem("고정 방으로 지정"){[weak self] in self?.changeHomeChannel(room.id)});menu.addItem(.separator())}

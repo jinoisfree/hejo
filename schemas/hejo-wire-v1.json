@@ -1372,6 +1372,10 @@
         "id": {
           "$ref": "#/$defs/thread"
         },
+        "create_id": {
+          "$ref": "#/$defs/thread",
+          "description": "Optional new room UUID. Omit id when creating a room."
+        },
         "title": {
           "type": "string",
           "minLength": 1
@@ -1400,6 +1404,12 @@
         "members",
         "lead"
       ],
+      "not": {
+        "required": [
+          "id",
+          "create_id"
+        ]
+      },
       "additionalProperties": false
     },
     "room_archive": {

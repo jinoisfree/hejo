@@ -363,6 +363,15 @@ import UniformTypeIdentifiers
             }
         }
     }
+    private(set) var roomCreationDialog: RoomDialogs.Creation?
+    private func createRoom() {
+        if let roomCreationDialog { roomCreationDialog.show(); return }
+        let dialog = RoomDialogs.Creation(people: controller.model.employees, controller: controller) { [weak self] in
+            self?.roomCreationDialog = nil
+        }
+        roomCreationDialog = dialog
+        dialog.show()
+    }
     func addMenu()->NSMenu {
         let menu=NSMenu(),model=controller.model
         menu.addItem(RoomActionItem("새 방 만들기…") { [weak self] in self?.createRoom() })

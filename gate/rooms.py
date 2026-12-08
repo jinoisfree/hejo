@@ -51,12 +51,17 @@ class RoomCommands:
     async def room_command(self, frame, conn):
         async with self.files.lock, self._publish_lock:
             bridge = getattr(self, 'telegram', None)
-            identifier = frame.get('id') or str(uuid.uuid4())
+            edit_id = frame.get('id')
+            create_id = frame.get('create_id')
+            identifier = create_id or edit_id or str(uuid.uuid4())
             if identifier in self.journal.deleted_rooms:
                 await self.server.error('room_deleted', identifier, conn)
                 return
             existing = self.journal.rooms.get(identifier)
-            if frame['type'] != 'room_save' and existing is None or frame['type'] == 'room_save' and frame.get('id') and existing is None:
+            if create_id and existing is not None:
+                await self.server.error('room_exists', identifier, conn)
+                return
+            if (frame['type'] != 'room_save' or edit_id) and existing is None:
                 await self.server.error('room_not_found', identifier, conn)
                 return
             if frame['type'] == 'room_save':
@@ -69,7 +74,11 @@ class RoomCommands:
                 record = {'v': 1, 'type': 'room', 'room': {**existing, 'archived': frame['archived']}}
             else:
                 record = {'v': 1, 'type': 'room_delete', 'room': identifier, 'at': datetime.now(timezone.utc).isoformat()}
-            self._validate_frame(record)
+            try:
+                self._validate_frame(record)
+            except ValueError as exc:
+                await self.server.error(str(exc), identifier, conn)
+                return
             try:
                 saved = await self.journal.append(record)
             except HejoJournalError:

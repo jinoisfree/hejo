@@ -208,3 +208,64 @@ async def test_at70_fsync_commit_failure_preserves_bytes_and_room(gate,client):
     with patch('gate.journal.os.fsync',side_effect=[OSError('injected fsync'),None]):
         await ws.send_json(command('room_delete',id=room));assert (await client.read(ws))['code']=='journal_write_failed'
     assert path.read_bytes()==before and gate.journal.head==head and room in gate.journal.rooms
+
+
+@pytest.mark.asyncio
+async def test_project_creation_uuid_and_legacy_room_wire(gate, client):
+    first, first_welcome = await client.pair(features=['rooms'])
+    second, _ = await client.pair(features=['rooms'])
+    v1, _ = await client.open(token=first_welcome['token'])
+    uuid_a, uuid_b = str(uuid.uuid4()), str(uuid.uuid4())
+    values = dict(title='동일 프로젝트', members=['alpha', 'beta'], lead='alpha')
+
+    async def save(ws, **overrides):
+        await ws.send_json(command('room_save', **(values | overrides)))
+
+    async def rejection(ws, ref, code):
+        assert await client.read(ws) == {'v': 1, 'type': 'error', 'code': code, 'ref': ref}
+
+    await save(first, create_id=uuid_a, members=['alpha'])
+    await rejection(first, uuid_a, 'invalid_frame')
+    await save(first, create_id=uuid_a, members=['alpha', 'unknown-fixture'])
+    await rejection(first, uuid_a, 'unknown_employee')
+    await save(first, id=uuid_b, create_id=uuid_a)
+    await rejection(first, uuid_a, 'invalid_frame')
+    assert gate.journal.head == 0 and not gate.journal.rooms
+
+    # Separate requests can commit under the same title without conflating their reply.
+    await asyncio.gather(save(first, create_id=uuid_a), save(second, create_id=uuid_b))
+    events = [await client.read(first) for _ in range(2)]
+    assert [await client.read(second) for _ in range(2)] == events
+    assert {event['room']['id'] for event in events} == {uuid_a, uuid_b}
+    assert all('create_id' not in event and 'create_id' not in event['room'] for event in events)
+    assert [await client.read(v1) for _ in range(2)] == [
+        {'v': 1, 'type': 'delete', 'seq': event['seq'], 'msg_id': 'room:' + event['room']['id']}
+        for event in events
+    ]
+    assert gate.journal.head == 2
+
+    await save(second, create_id=uuid_a, title='충돌로 바뀌면 안 됨')
+    await rejection(second, uuid_a, 'room_exists')
+    assert gate.journal.head == 2 and gate.journal.rooms[uuid_a]['title'] == values['title']
+
+    # An older rooms client edits and creates with the same wire fields as before.
+    await save(second, id=uuid_a, title='구형 편집')
+    assert (await client.read(second))['room']['title'] == '구형 편집'
+    await client.read(first)
+    await save(second)
+    old_creation = (await client.read(second))['room']['id']
+    await client.read(first)
+    assert old_creation not in {uuid_a, uuid_b}
+    assert gate.journal.head == 4
+
+    await first.send_json(command('room_delete', id=uuid_a))
+    assert (await client.read(first))['type'] == 'room_deleted'
+    await save(first, create_id=uuid_a)
+    await rejection(first, uuid_a, 'room_deleted')
+    assert gate.journal.head == 5 and uuid_a not in gate.journal.rooms
+
+    fresh = str(uuid.uuid4())
+    with patch.object(gate.journal, 'append', side_effect=HejoJournalError('fixture')):
+        await save(first, create_id=fresh)
+        await rejection(first, fresh, 'journal_write_failed')
+    assert gate.journal.head == 5 and fresh not in gate.journal.rooms

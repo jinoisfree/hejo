@@ -39,11 +39,14 @@ struct ReconnectDelay {
     private(set) var rejection: String?
     private var backoff = ReconnectDelay()
     private var syncing = false
-    private var welcomed = false
+    private var welcomed = false {
+        didSet { if oldValue && !welcomed { onDisconnected?() } }
+    }
     private(set) var replayComplete = false
     private(set) var connectionEpoch = 0
     private(set) var status = ConnectionStatus.disconnected(0) { didSet { onStatus?(status) } }
     var isConnected: Bool { welcomed && socket?.state == .running }
+    var onDisconnected: (() -> Void)?
     var onStatus: ((ConnectionStatus) -> Void)?
     var onFrame: (([String: Any]) -> Void)?
     var onRetry: ((Int) -> Void)?
@@ -169,7 +172,7 @@ struct ReconnectDelay {
             let keychain = credentials, account = store.settings.credentialAccount
             await Task.detached { keychain.delete(account: account) }.value
             if let run, run != generation { return false }
-            token = nil; status = .revoked; return false
+            token = nil; welcomed = false; status = .revoked; return false
         case "message", "edit", "delete", "state":
             guard let seq = frame["seq"] as? Int, seq > 0 else { throw GateFailure.protocolError }
             if seq <= store.settings.applied { return true }

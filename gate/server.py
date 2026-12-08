@@ -15,7 +15,7 @@ from .auth import AuthRejected
 from .connection_manager import Connections
 from .connections import ConnectionFailure
 from .deadlines import Deadlines
-from .files import MAX_FILE_BYTES, UnknownFile
+from .files import ID, MAX_FILE_BYTES, UnknownFile
 from .pictures import Pictures, MAX_PICTURE_BYTES, valid_png
 from .journal import HejoJournalError
 from hermes_constants import get_hermes_home
@@ -369,6 +369,15 @@ class GateServer:
         conn.queue.clear()
         await asyncio.gather(*pending)
 
+    @staticmethod
+    def frame_ref(frame):
+        ref = frame.get("id") if isinstance(frame, dict) else None
+        if isinstance(frame, dict) and frame.get("type") == "room_save":
+            create_id = frame.get("create_id")
+            if isinstance(create_id, str) and ID.fullmatch(create_id):
+                ref = create_id
+        return ref if isinstance(ref, str) else None
+
     def parse(self, message):
         if message.type != WSMsgType.TEXT:
             raise FrameError("invalid_frame")
@@ -378,8 +387,7 @@ class GateServer:
             frame = json.loads(message.data)
         except (ValueError, UnicodeDecodeError):
             raise FrameError("invalid_frame") from None
-        ref = frame.get("id") if isinstance(frame, dict) else None
-        ref = ref if isinstance(ref, str) else None
+        ref = self.frame_ref(frame)
         # Removed feature frames are unknown, as are any other unregistered types.
         kinds = {SCHEMA['$defs'][item['$ref'].split('/')[-1]]['properties']['type']['const']
                  for item in SCHEMA['$defs']['clientFrame']['oneOf']}
@@ -529,7 +537,7 @@ class GateServer:
                     log.error("inbound_dispatch_failed exception_type=%s.%s\n%s",
                               type(exc).__module__, type(exc).__qualname__,
                               "".join(traceback.format_tb(exc.__traceback__)))
-                    await self.error("dispatch_failed", frame.get("id"), conn)
+                    await self.error("dispatch_failed", self.frame_ref(frame), conn)
         finally:
             if conn:
                 self.connections.discard(conn)
