@@ -16,6 +16,15 @@ import AppKit
     }
 
     private final class Document: NSView {
+        var workArea = CGRect.zero
+        override func draw(_ dirtyRect: NSRect) {
+            guard !workArea.isEmpty else { return }
+            let path = NSBezierPath(roundedRect:workArea.insetBy(dx:0.5,dy:0.5),xRadius:8,yRadius:8)
+            NSColor.labelColor.withAlphaComponent(0.03).setFill()
+            path.fill()
+            NSColor.separatorColor.setStroke()
+            path.stroke()
+        }
         override var isFlipped: Bool { true }
     }
 
@@ -105,6 +114,11 @@ import AppKit
     private let portraitSize: CGFloat = 17
     private let gap: CGFloat = 1
 
+    var expandedPresentation = false {
+        didSet { if expandedPresentation != oldValue { needsLayout = true; deliveryView.spread = expandedPresentation } }
+    }
+    private let waitingLabel = NSTextField(labelWithString: "대기 직원")
+    private let ownerLabel = NSTextField(labelWithString: "사용자")
     var onHeightChange: (() -> Void)?
     var onPreview: ((String?) -> Void)?
     var previewedEmployee: String? { selected }
@@ -146,6 +160,12 @@ import AppKit
         cancel.panel = self
         more.invoke = { [weak self] in self?.toggleExpansion() }
         cancel.invoke = { [weak self] in _ = self?.cancelPreview() }
+        for label in [waitingLabel, ownerLabel] {
+            label.font = .systemFont(ofSize: 9)
+            label.textColor = .secondaryLabelColor
+            label.alignment = .center
+            surface.addSubview(label)
+        }
         deliveryView.isHidden = true
         deliveryView.wantsLayer = true
         deliveryView.setAccessibilityElement(true)
@@ -338,7 +358,7 @@ import AppKit
     }
 
     private func queueRows(width: CGFloat) -> [ArraySlice<PreviewButton>] {
-        let columns = max(1, Int((max(0, width - inset * 2) + gap) / (tile + gap)))
+        let columns = expandedPresentation ? 4 : max(1, Int((max(0, width - inset * 2) + gap) / (tile + gap)))
         let controls = queueButtons
         let baseCount = Self.limit + 1  // Seven portraits and the overflow control.
         func rows(_ buttons: ArraySlice<PreviewButton>) -> [ArraySlice<PreviewButton>] {
@@ -357,7 +377,7 @@ import AppKit
     }
     private func contentHeight(rowCount: Int) -> CGFloat {
         guard rowCount > 0 || workHeight > 0 else { return 0 }
-        return inset * 2 + workHeight + CGFloat(rowCount) * (tile + gap)
+        return inset * 2 + workHeight + (expandedPresentation && rowCount > 0 ? 22 : 0) + CGFloat(rowCount) * (expandedPresentation ? 27 : tile + gap)
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -365,6 +385,9 @@ import AppKit
     }
 
     private func layoutWorkArea(width: CGFloat) {
+        waitingLabel.isHidden = !expandedPresentation || queueButtons.isEmpty
+        waitingLabel.frame = CGRect(x:2,y:inset+workHeight+3,width:44,height:14)
+        ownerLabel.isHidden = true
         if deliveryView.delivery != nil {
             for view in [chiefImage, chiefLabel, ownerImage, staffImage, previewLabel, workRoute, cancel] { view.isHidden = true }
             deliveryView.frame = CGRect(x: 0, y: inset, width: width, height: workHeight)
@@ -388,6 +411,17 @@ import AppKit
         chiefLabel.frame = CGRect(x: labelX, y: chiefImage.frame.minY + 2, width: labelWidth, height: 15)
         chiefLabel.isHidden = chief == nil || (preview && labelWidth < 22)
 
+        if expandedPresentation && !preview {
+            ownerImage.frame.origin = CGPoint(x: width*0.25-faceSize/2,y:7)
+            chiefImage.frame.origin = CGPoint(x:width*0.75-portraitSize/2,y:7)
+            ownerLabel.isHidden = false
+            ownerLabel.frame = CGRect(x:ownerImage.frame.midX-24,y:27,width:48,height:14)
+            chiefLabel.frame = CGRect(x:chiefImage.frame.midX-24,y:27,width:48,height:14)
+            chiefLabel.alignment = .center
+            workRoute.isHidden = chief == nil
+            workRoute.frame = CGRect(x:ownerImage.frame.maxX+2,y:ownerImage.frame.midY,width:max(1,chiefImage.frame.minX-ownerImage.frame.maxX-4),height:1)
+            return
+        }
         let target = preview ? staffImage : chiefImage
         workRoute.isHidden = scope == nil || target.isHidden
         let routeWidth: CGFloat = workRoute.received ? 9 : 1
@@ -405,12 +439,14 @@ import AppKit
             surface.setFrameSize(CGSize(width: width, height: height))
             keyOrderChanged = true
         }
+        let area = expandedPresentation ? CGRect(x:0,y:0,width:width,height:workHeight+3) : .zero
+        if surface.workArea != area { surface.workArea = area; surface.needsDisplay = true }
         layoutWorkArea(width: width)
 
         for (row, buttons) in rows.enumerated() {
-            let y = inset + workHeight + CGFloat(row) * (tile + gap)
+            let y = inset + workHeight + (expandedPresentation ? 22 : 0) + CGFloat(row) * (expandedPresentation ? 27 : tile + gap)
             for (column, button) in buttons.enumerated() {
-                let x = inset + CGFloat(column) * (tile + gap)
+                let x = expandedPresentation ? (CGFloat(column)+0.5)*width/4-tile/2 : inset + CGFloat(column) * (tile + gap)
                 button.frame = CGRect(x: x, y: y, width: tile, height: tile)
             }
         }

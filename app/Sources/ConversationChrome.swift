@@ -33,6 +33,7 @@ private final class SidebarRoomInk:NSView {
     override func draw(_ dirtyRect:NSRect){cell?.drawRoomContents()}
 }
 final class EmployeeSidebarCell:NSTableCellView {
+    var projectRow = false
     var name="",unread=0,chosen=false,muted=false,pinned=false,dropTarget=false
     var list=false {didSet{if oldValue != list,duration>0 {let fade=CATransition();fade.type = .fade;fade.duration=duration;fade.timingFunction=SidebarMotion.curve;layer?.add(fade,forKey:"sidebar-form")}}}
     var faces:[(String,ProfileAvatar)]=[],row:SidebarLayout.Row?,picture:NSImage?
@@ -94,13 +95,14 @@ final class EmployeeSidebarCell:NSTableCellView {
     override func layout(){super.layout();guard let row else{return};let header=row.kind == .section || row.kind == .stack,box=faceRect
         CATransaction.begin();CATransaction.setDisableActions(true)
         roomInk.frame=bounds;roomInk.needsDisplay=true
-        selection.frame=list ? CGRect(x:row.kind == .home ? 10:26,y:3,width:max(0,bounds.width-(row.kind == .home ? 20:36)),height:max(0,bounds.height-6)):bounds.insetBy(dx:8,dy:3)
+        selection.frame=projectRow ? bounds.insetBy(dx:6,dy:2) : list ? CGRect(x:row.kind == .home ? 10:26,y:3,width:max(0,bounds.width-(row.kind == .home ? 20:36)),height:max(0,bounds.height-6)):bounds.insetBy(dx:8,dy:3)
         let point:CGFloat=list ? 16:13,font=NSFont.systemFont(ofSize:point,weight:.bold),size=(name as NSString).size(withAttributes:[.font:font]),textX:CGFloat=list ? 26:7,available=max(0,bounds.width-textX-(list ? 14:7))
         heading.frame=CGRect(x:textX,y:(bounds.height-size.height)/2,width:available,height:size.height)
         let values=[unread,row.questions,row.alerts],active=values.indices.filter{values[$0]>0}
         for (n,i) in active.enumerated(){
             let height:CGFloat=list ? 15:11,width=height+(values[i]>9 ? 4:0),frame=CGRect(x:box.maxX-width+(list ? 6:5),y:box.minY-3+CGFloat(n)*(height+(list ? 2:1)),width:width,height:height)
-            counters[i].frame=frame;counters[i].cornerRadius=height/2;numbers[i].frame=CGRect(x:0,y:0,width:width,height:height);marks[i].frame=frame
+            let badgeFrame = projectRow ? CGRect(x:bounds.width-22-CGFloat(n)*19,y:bounds.midY-height/2,width:width,height:height) : frame
+            counters[i].frame=badgeFrame;counters[i].cornerRadius=height/2;numbers[i].frame=CGRect(x:0,y:0,width:width,height:height);marks[i].frame=badgeFrame
             let signalsHeight=CGFloat(active.count*4-2),titleStart=list ? textX:(bounds.width-min(size.width,available))/2
             dots[i].frame=CGRect(x:titleStart+min(size.width,available)+3,y:(bounds.height-signalsHeight)/2+CGFloat(n)*4,width:2,height:2);dots[i].cornerRadius=1
         }
@@ -121,6 +123,19 @@ final class EmployeeSidebarCell:NSTableCellView {
     fileprivate func drawRoomContents(){
         guard let row,row.kind == .home || row.kind == .room else{return}
         let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        if projectRow {
+            if chosen {
+                NSColor.controlAccentColor.setFill()
+                NSBezierPath(roundedRect:CGRect(x:6,y:4,width:2,height:bounds.height-8),xRadius:1,yRadius:1).fill()
+            }
+            FileTile.symbol("folder",point:10,at:CGPoint(x:22,y:bounds.midY),color:.secondaryLabelColor)
+            let style = NSMutableParagraphStyle()
+            style.lineBreakMode = .byTruncatingTail
+            (name as NSString).draw(in:CGRect(x:36,y:bounds.midY-8,width:max(0,bounds.width-54-CGFloat([unread,row.questions,row.alerts].filter { $0>0 }.count)*19),height:18),
+                                    withAttributes:[.font:NSFont.systemFont(ofSize:12,weight:chosen ? .semibold : .medium),
+                                                    .foregroundColor:NSColor.labelColor,.paragraphStyle:style])
+            return
+        }
         FaceGroup.draw(faces,in:faceRect,picture:picture,direct:row.items.first?.kind == .direct,dark:dark)
         let paragraph=NSMutableParagraphStyle();paragraph.lineBreakMode = .byTruncatingTail;paragraph.alignment=list ? .left:.center
         let weight:NSFont.Weight=chosen || (list && unread>0) ? .semibold:.medium

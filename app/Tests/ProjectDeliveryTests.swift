@@ -10,12 +10,13 @@ import AppKit
     let controller = try testConversation(client: client), model = controller.model
     let view = ConversationView(controller: controller, clipboardArea: root.appendingPathComponent("clipboard"))
     view.reduceMotion = { scenario != "direct" }
-    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620), styleMask: [.titled], backing: .buffered, defer: false)
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1188, height: 829), styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = view
     window.makeKeyAndOrderFront(nil)
     defer { client.stop(); model.memberState.disconnect(); window.orderOut(nil) }
     try await client.adopt(address: args[3], device: "fixture", token: ids["auth"]!)
-    try await waitFor { controller.canSend && client.supportsProjectDelivery && model.messages.count == 3 }
+    try await waitFor { controller.canSend && client.supportsProjectDelivery && client.replayComplete && !model.timeline(source).isEmpty && !model.timeline(target).isEmpty }
     try await seedProjectLayout(model, room: source.employee, more: [target.employee,key("other").employee])
     view.chooseEmployee(source.employee)
     view.chooseThread(source)
@@ -30,16 +31,17 @@ import AppKit
         try Data().write(to: root.appendingPathComponent("seen-"+stage))
         print("APPKIT", scenario, stage, graph.accessibilityLabel() ?? "")
     }
+    view.layoutSubtreeIfNeeded()
     if scenario == "direct" {
         let button = try homeRequire(homeDescendants(view.projectStaff, NSButton.self).first { !$0.isHidden && $0.accessibilityLabel() == "beta" }, "selected employee")
         button.performClick(nil)
     } else {
-        let button = try homeRequire(view.subviews.compactMap { $0 as? ComposerButton }.first { $0.title == "비서실장 요청" }, "chief mode")
+        let button = try homeRequire(view.subviews.compactMap { $0 as? FileChip }.first { $0.title.contains("비서실장") }, "chief navigation")
         button.performClick(nil)
     }
     try check(graph.delivery == nil, "preview has no delivered edges")
     try capture("preview")
-    view.editor.editor.insertText("fixture request", replacementRange: NSRange(location: 0,length: 0))
+    view.editor.editor.insertText("토요일 단체 예약 일정 확인해 줘", replacementRange: NSRange(location: 0,length: 0))
     view.send()
     let user = ProjectDelivery.Node.user, chief = ProjectDelivery.Node.employee("default")
     let worker = ProjectDelivery.Node.employee("beta"), helper = ProjectDelivery.Node.employee("alpha")
@@ -72,6 +74,11 @@ import AppKit
     }
     try await expect(worker, user, "reported")
     try check(model.selected == target, "original window opens reported thread")
+    window.setContentSize(PetLayout.minimumChatSize)
+    view.layoutSubtreeIfNeeded()
+    view.editor.editor.insertText("답글 초안", replacementRange: NSRange(location: 0,length: 0))
+    try check(model.selected == target && view.sendTarget == target, "narrow report reply target")
+    try capture("minimum")
     let epoch = client.connectionEpoch
     client.stop()
     client.resume()

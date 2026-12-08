@@ -34,6 +34,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         var marks: [Mark] = []
         var foldTitle: String?
         var fold: () -> Void = {}
+        var draftRule = false
         var flash = false
         var textHelp:String? = nil
         var openLink: (URL) -> Void
@@ -71,6 +72,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         var quiet: NSColor
         var expanded: Bool
         var replyTarget = false
+        var actionsInMenu = false
     }
     /// The row at the card's top right: the bell at the end, the "답글 작성 중" and status badges to its left,
     /// all on one centre line. Drawing and the bell button both take their places from here.
@@ -577,6 +579,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
     private var accessories: [String: NSView] = [:]
     private var stacks: [StackButton] = []
     private var buttons: [Button] = []
+    private let menuButton = FileChip(title: "⋯")
     private let bell = Button()
     private(set) var value: Layout?
     /// Lets scrolling and checks find a message's words and the card itself, as the native probes did.
@@ -588,6 +591,21 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         bell.symbolPoint = Self.bellPoint; bell.symbolWeight = .semibold
         addSubview(area); addSubview(bell)
+        menuButton.isBordered = false
+        menuButton.toolTip = "메시지 동작"
+        menuButton.setAccessibilityLabel("메시지 동작")
+        menuButton.invoke = { [weak self] in
+            guard let self, let content = value?.content else { return }
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+            for action in content.actions {
+                let item = RoomActionItem(action.label, action: action.invoke)
+                item.isEnabled = action.enabled
+                menu.addItem(item)
+            }
+            menu.popUp(positioning:nil,at:.zero,in:menuButton)
+        }
+        addSubview(menuButton)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -666,7 +684,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         for (index, button) in buttons.enumerated() {
             guard index < c.actions.count else { button.isHidden = true; continue }
             let action = c.actions[index]
-            button.isHidden = false; button.isEnabled = action.enabled
+            button.isHidden = c.actionsInMenu; button.isEnabled = action.enabled
             button.title = !layout.compact || action.alwaysLabel ? action.title : ""
             button.symbolName = action.symbol; button.symbolColor = action.color
             button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: Self.footFont, .foregroundColor: action.color])
@@ -674,6 +692,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
             button.setAccessibilityLabel(action.label); button.setAccessibilityIdentifier(action.identifier)
             button.needsDisplay = true
         }
+        menuButton.isHidden = !c.actionsInMenu || c.actions.isEmpty
         bell.isHidden = c.bell == nil
         if let unread = c.bell {
             bell.symbolName = unread ? "bell.fill" : "bell"
@@ -722,6 +741,7 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
             put(buttons[index], NSRect(x: x, y: value.foot.midY - height / 2, width: widths[offset], height: height))
             x += widths[offset] + spacing
         }
+        if !menuButton.isHidden { put(menuButton,NSRect(x:value.foot.maxX-28,y:value.foot.midY-10,width:28,height:20)) }
         if !bell.isHidden, let frame = value.header.bell { put(bell, frame) }
         put(area, NSRect(x: 0, y: 0, width: value.width, height: value.height))
     }
@@ -762,7 +782,11 @@ final class NativeThreadCard: NSTableCellView, NSTextViewDelegate {
         for item in value.placed {
             switch item.piece {
             case .post(let post):
-                if post.flash {
+                if post.draftRule {
+                    NSColor.systemMint.setFill()
+                    CGRect(x:dx+item.text.minX-6,y:item.text.minY,width:2,height:item.text.height).fill()
+                }
+                if post.flash && !c.actionsInMenu {
                     NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
                     NSBezierPath(roundedRect: item.frame.offsetBy(dx: dx, dy: 0), xRadius: 8, yRadius: 8).fill()
                 }

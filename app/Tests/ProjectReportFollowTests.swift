@@ -199,10 +199,16 @@ import AppKit
         try check(stored.records.contains { $0["msg_id"] as? String == reportID }, "ordinary report remains cached")
     }
     if let followup {
+        if followup == "assigned" || followup == "existing" {
+            window.setContentSize(PetLayout.minimumChatSize)
+            view.layoutSubtreeIfNeeded()
+            try check(view.sendTarget == target, "minimum window retains the report recipient")
+        }
         func submit(_ text: String, in input: ConversationView) {
             let editor = input.editor.editor
             editor.insertText(text, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
-            input.send()
+            let button = input.subviews.compactMap { $0 as? ComposerButton }.first { $0.symbol == "arrow.up" }
+            button?.performClick(nil)
         }
         func waitForReply(_ text: String, in conversation: ConversationController) async throws {
             try await waitFor {

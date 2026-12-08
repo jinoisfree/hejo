@@ -58,7 +58,7 @@ final class PetController: NSObject {
     private(set) var transitionProgress: CGFloat = 0
     private(set) var transitionSteps = 0
     private(set) var transitionOpenRect = CGRect.zero
-    static let defaultChatSize = CGSize(width: PetLayout.expandedSize.width + ConversationSidebar.width, height: PetLayout.expandedSize.height)
+    static let defaultChatSize = CGSize(width: 1188, height: 829)
     var preferredChatSize = defaultChatSize
     var fittedThreadHeight: CGFloat?
     private(set) var web: WebPaneModel?

@@ -53,6 +53,9 @@ import UniformTypeIdentifiers
         let id = model.selectionIdentity
         return model.groups[id] != nil && model.projectRoomAllowed(id) ? id : nil
     }
+    private let projectChrome = ProjectWindowChrome()
+    private var chiefLanding = false
+    private var fullProjectLayout: Bool { groupID != nil && bounds.width - drawerShownWidth >= 60 + 218 + 249 + 432 && bounds.height >= 360 && sidebarWidth > 0 }
     private var chatColumns: (sidebar: CGFloat, drawer: CGFloat, threads: CGFloat, contentX: CGFloat, contentWidth: CGFloat) {
         let width = bounds.width
         let grouped = groupID != nil
@@ -62,13 +65,17 @@ import UniformTypeIdentifiers
         if grouped, width - drawer - sidebar < 268 {
             sidebar = min(sidebar, ConversationSidebar.width)
         }
+        if fullProjectLayout {
+            sidebar = 60 + (sidebarWidth == ConversationSidebar.width ? 218 : sidebarWidth)
+        }
         let workspaceWidth = max(0, width - sidebar - drawer)
-        let threads = grouped ? min(216, floor(workspaceWidth * 0.36)) : 0
+        let threads = grouped ? min(fullProjectLayout ? 249 : 216, floor(workspaceWidth * 0.36)) : 0
         return (sidebar, drawer, threads, sidebar + drawer + threads, workspaceWidth - threads)
     }
     private var sidebarUsesList: Bool {
         ConversationSidebar.isList(groupID == nil ? sidebarWidth : chatColumns.sidebar)
     }
+    private var renderedFullProject = false
     private var renderedSidebarUsesList = false
     private let projectActionWidth: CGFloat = 38
     private let projectActionGap: CGFloat = 4
@@ -182,6 +189,20 @@ import UniformTypeIdentifiers
         employeeScroll.makeBlankMenu = { [weak self] in self?.blankMenu() }
         employeeScroll.automaticallyAdjustsContentInsets=false;employeeScroll.contentInsets=NSEdgeInsets(top:4,left:0,bottom:0,right:0);employeeScroll.documentView=employeeTable; employeeScroll.drawsBackground=false; employeeScroll.hasVerticalScroller=true; employeeScroll.autohidesScrollers=true; employeeScroll.scrollerStyle = .overlay
         for view in [headerDrag,brandDrag,island,employeeScroll,projectStaff,brand,version,history,findRow,noticeScroll,notice,modeBackground,replyButton,newButton,inputBackground,editor,draftHint,attachButton,sendButton,attachmentScroll,handle,drop,composerFaceScroll,searchResults,sidebarBlank,failureBar,failureScroll,noticeIcon,roomThreadList,composerFacts] { addSubview(view) }
+        for view in projectChrome.views { addSubview(view); view.isHidden = true }
+        addSubview(inputBackground, positioned: .below, relativeTo: modeBackground)
+        projectChrome.settings.invoke = { [weak self] in self?.onProjectSettings?() }
+        projectChrome.chat.invoke = { [weak self] in self?.showChatNavigation() }
+        projectChrome.chief.invoke = { [weak self] in
+            self?.chiefLanding = true
+            self?.chooseProjectRequest()
+        }
+        projectChrome.title.invoke = { [weak self] in self?.onToggleDrawer?() }
+        for (index, button) in projectChrome.windowButtons.enumerated() {
+            button.tag = index
+            button.target = self
+            button.action = #selector(projectWindowAction(_:))
+        }
         projectStaff.onHeightChange = { [weak self] in self?.needsLayout = true }
         projectStaff.onPreview = { [weak self] employee in
             guard let self, self.groupID != nil else { return }
@@ -286,6 +307,7 @@ import UniformTypeIdentifiers
                 return
             }
             self.leaveProjectDirect()
+            self.chiefLanding = false
             self.projectRequestMode = false
             self.automatic=false;self.replyMode = !newPost;self.openThread=newPost ? nil:key
             if newPost {self.newKeys[self.placeNamespace]=key;self.controller.registerNewPlace(key)};self.controller.composeKey=key
@@ -577,7 +599,25 @@ import UniformTypeIdentifiers
         if target==nil {controller.registerNewPlace(key)}
         model.select(key,notify:false,inHome:home,markRead:false)
     }
+    private func showChatNavigation() {
+        let menu = NSMenu()
+        for item in controller.model.sidebar.items {
+            if item.kind == .group && !controller.model.projectRoomAllowed(item.id) { continue }
+            menu.addItem(RoomActionItem(item.name) { [weak self] in
+                if item.kind == .home { self?.chooseHome() } else { self?.chooseEmployee(item.id) }
+            })
+        }
+        menu.popUp(positioning: nil, at: CGPoint(x: projectChrome.chat.bounds.maxX, y: 0), in: projectChrome.chat)
+    }
+    @objc private func projectWindowAction(_ sender: NSButton) {
+        switch sender.tag {
+        case 0: onCollapse?()
+        case 1: window?.miniaturize(nil)
+        default: headerDrag.onDoubleClick?()
+        }
+    }
     func chooseEmployee(_ employee:String) {
+        chiefLanding = false
         if employee==HomeRoom.id {chooseHome();return}
         if employee == groupID || controller.model.groups[employee] != nil && !controller.model.projectRoomAllowed(employee) { return }
         if controller.model.visible {controller.model.enterRoom(employee)}
@@ -588,6 +628,7 @@ import UniformTypeIdentifiers
         entry(HomeRoom.id,home:true);refresh()
     }
     func chooseThread(_ key:ConversationKey) {
+        chiefLanding = false
         guard controller.model.allowsChatNavigation(key, allowDraft: true) else { return }
         finishMarkedDraft()
         leaveProjectDirect()
@@ -964,6 +1005,7 @@ import UniformTypeIdentifiers
                 ProjectStaffPanel.Portrait(id: $0.id, name: $0.name, avatar: controller.avatar($0.id))
             }
             let chiefID = ConversationController.projectChiefID
+            projectStaff.expandedPresentation = fullProjectLayout
             projectStaff.show(scope: projectScope, portraits: people.filter { $0.id != chiefID },
                               chief: people.first { $0.id == chiefID })
             if let direct = projectDirectInput, !controller.projectDirectAvailable(direct.key.employee) {
@@ -976,7 +1018,15 @@ import UniformTypeIdentifiers
             let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=sidebarUsesList,searching=list && !query.isEmpty
             renderedSidebarUsesList = list
             sidebarRows=searching ? layout.items.filter{$0.name.localizedCaseInsensitiveContains(query)}.map{.init(kind:$0.kind == .home ? .home:.room,id:$0.id,name:$0.name,zone:layout.zone($0.id),items:[$0],picture:$0.picture)}:layout.rows
-            if list {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
+            renderedFullProject = fullProjectLayout
+            if fullProjectLayout && !searching {
+                sidebarRows = layout.items.filter { model.groups[$0.id] != nil && model.projectRoomAllowed($0.id) }
+                    .map { .init(kind: .room, id: $0.id, name: $0.name, zone: layout.zone($0.id), items: [$0], picture: $0.picture) }
+            }
+            if fullProjectLayout && !searching {
+                sidebarRows += layout.rows.filter { $0.kind == .room && $0.items.first?.kind == .direct }
+            }
+            if list && !fullProjectLayout {sidebarRows.insert(.init(kind:.search,id:"sidebar-search",name:""),at:0)}
             if searching {
                 let names=Dictionary(uniqueKeysWithValues:model.employees.map{($0.id,$0.name)})
                 let posts = model.messages.values.filter {
@@ -1121,7 +1171,7 @@ import UniformTypeIdentifiers
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_layout", span) }
         super.layout()
-        if renderedSidebarUsesList != sidebarUsesList
+        if renderedFullProject != fullProjectLayout || renderedSidebarUsesList != sidebarUsesList
             || groupID != nil && renderedProjectActionColumns != projectActionColumns { refresh() }
         let columns = chatColumns
         let w = bounds.width, h = bounds.height
@@ -1151,15 +1201,52 @@ import UniformTypeIdentifiers
         addRoom.title=controller.model.hidden.isEmpty ? "방 추가":"방 추가 (\(controller.model.hidden.count))"
         addRoom.image=NSImage(systemSymbolName:"plus.circle",accessibilityDescription:nil)?.withSymbolConfiguration(.init(pointSize:list ? 12:17,weight:.medium))
         addRoom.imagePosition=list ? .imageLeading:.imageOnly;addRoom.alignment=list ? .left:.center
-        let header: CGFloat = 44
+        let wide = fullProjectLayout
+        let rail: CGFloat = wide ? 60 : 0
+        for control in projectChrome.views { control.isHidden = !wide }
+        if wide {
+            let sideWidth = left - rail
+            projectChrome.chat.frame = CGRect(x: 0,y: 46,width: rail,height: 52)
+            projectChrome.settings.frame = CGRect(x: 0,y: h-62,width: rail,height: 52)
+            for (index, button) in projectChrome.windowButtons.enumerated() {
+                button.setFrameSize(CGSize(width:14,height:14))
+                button.setFrameOrigin(CGPoint(x: 14 + index*18, y: 12))
+            }
+            brand.frame = CGRect(x: 70,y: 10,width: 50,height: 18)
+            brandDrag.frame = CGRect(x: 0,y: 0,width: w,height: 37)
+            projectChrome.agents.frame = CGRect(x: rail+16,y: 54,width: sideWidth-32,height: 18)
+            let panelWidth = sideWidth - 32
+            let panelHeight = min(staffBudget,projectStaff.fittingHeight(width: panelWidth))
+            projectStaff.frame = CGRect(x: rail+16,y: 83,width: panelWidth,height: panelHeight)
+            projectChrome.chief.frame = CGRect(x: rail+12,y: projectStaff.frame.maxY+12,width: sideWidth-24,height: 32)
+            projectChrome.projects.frame = CGRect(x: rail+12,y: projectChrome.chief.frame.maxY+12,width: sideWidth-24,height: 22)
+            employeeScroll.frame = CGRect(x: rail+6,y: projectChrome.projects.frame.maxY+4,width: sideWidth-12,height: max(1,h-projectChrome.projects.frame.maxY-8))
+            employeeTable.tableColumns.first?.width = employeeScroll.contentSize.width
+            employeeTable.frame.size.width = employeeScroll.contentSize.width
+            headerDrag.frame = CGRect(x: 122,y: 0,width: w-122,height: 37)
+            version.isHidden = true
+            sidebarBlank.isHidden = true
+            projectChrome.title.title = chiefLanding && projectRequestMode ? "비서실장" : threads.first { $0.key == controller.model.selected }?.title ?? controller.model.name(groupID!)
+            let titleWidth = min(right-80, max(90,projectChrome.title.intrinsicContentSize.width+30))
+            projectChrome.title.frame = CGRect(x: x+32,y: 53,width: titleWidth,height: 37)
+            projectChrome.context.stringValue = chiefLanding && projectRequestMode ? "새 업무 배정" : controller.model.name(groupID!)
+            if let key = controller.model.selected, let reply = controller.projectReportReply(in: key) {
+                projectChrome.context.stringValue += "   /   담당 " + controller.model.name(reply.employee)
+            }
+            projectChrome.chief.contentTintColor = chiefLanding && projectRequestMode ? .controlAccentColor : .labelColor
+            projectChrome.context.frame = CGRect(x: projectChrome.title.frame.maxX+10,y: 66,width: max(0,right-titleWidth-54),height: 18)
+            projectChrome.hint.frame = CGRect(x: x+40,y: 125,width: right-80,height: 26)
+        }
+        island.isHidden = wide
+        let header: CGFloat = wide ? 104 : 44
         let top = header + (searchOpen ? 40 : 0)
         findRow.isHidden = !searchOpen
         findRow.frame = CGRect(x: x, y: header, width: right, height: 40)
         let wantedBanner = searchOpen || controller.drawerOpen ? 0 : 38 * bannerFraction
         let wantedNotice: CGFloat = notice.stringValue.isEmpty ? 0 : 38
         let wantedFailure = CGFloat(failureBar.arrangedSubviews.count) * 28
-        let wantedInput = max(42, editorHeight + 22)
-        let factsWidth = max(0, right - 2 * (grouped && right < 240 ? 8 : 10))
+        let wantedInput = max(wide ? 86 : 42, editorHeight + 22)
+        let factsWidth = max(0, wide ? right-162 : right - 2 * (grouped && right < 240 ? 8 : 10))
         composerFacts.compact = false
         let regularFacts = composerFacts.height(forWidth: factsWidth)
         // A project window turns compact as before. A direct chat turns compact only when the facts line would
@@ -1194,7 +1281,9 @@ import UniformTypeIdentifiers
         noticeBar.layer?.setAffineTransform(CGAffineTransform(translationX: 0, y: bannerHeight - 38))
         CATransaction.commit()
         roomThreadList.isHidden = !grouped
-        roomThreadList.frame = CGRect(x: workspaceX, y: header, width: columns.threads, height: max(0, h - header))
+        let listTop: CGFloat = wide ? 38 : header
+        roomThreadList.frame = CGRect(x: workspaceX, y: listTop, width: columns.threads, height: max(0, h - listTop))
+        roomThreadList.roomTitle = groupID.map(controller.model.name) ?? "채팅 목록"
         history.frame = CGRect(x: x, y: top + bannerHeight, width: right, height: max(0, bottom - top - bannerHeight))
 
         let narrow = grouped && right < 240
@@ -1240,6 +1329,23 @@ import UniformTypeIdentifiers
         composerFacts.frame = CGRect(x: x + inset, y: line + inputHeight + factsGap, width: innerWidth, height: factsHeight)
         history.isHidden=searchOpen;searchResults.isHidden = !searchOpen
         searchResults.frame=history.frame
+        projectChrome.hint.isHidden = !wide || !chiefLanding || !projectRequestMode || searchOpen
+        if !projectChrome.hint.isHidden { history.isHidden = true }
+        if wide {
+            let box = CGRect(x: x+32,y: modeTop-3,width: right-64,height: h-modeTop-13)
+            inputBackground.frame = box
+            inputBackground.layer?.cornerRadius = 14
+            let shift = box.minX + 14 - modeBackground.frame.minX
+            for control in [modeBackground, replyButton, newButton] { control.frame.origin.x += shift }
+            editor.frame = CGRect(x: box.minX+15,y: line+4,width: box.width-30,height: max(20,inputHeight-12))
+            draftHint.frame = editor.frame
+            attachButton.frame = CGRect(x: box.minX+12,y: box.maxY-34,width: 26,height: 26)
+            sendButton.frame = CGRect(x: box.maxX-42,y: box.maxY-39,width: 30,height: 30)
+            composerFacts.frame = CGRect(x: attachButton.frame.maxX+4,y: box.maxY-34,width: max(1,sendButton.frame.minX-attachButton.frame.maxX-12),height: factsHeight)
+            composerFaceScroll.frame.origin.x = box.maxX-faceWidth-10
+            attachmentScroll.frame.origin.x = box.minX+14
+            attachmentScroll.frame.size.width = box.width-28
+        }
         layoutSidebarRails()
         drop.frame=CGRect(x:x,y:0,width:right,height:h)
         inputBackground.layer?.backgroundColor=NSColor.labelColor.withAlphaComponent(0.04).cgColor; inputBackground.layer?.borderColor=NSColor.labelColor.withAlphaComponent(0.18).cgColor
@@ -1262,6 +1368,21 @@ import UniformTypeIdentifiers
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_draw", span) }
         let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua
+        if fullProjectLayout {
+            let left = chatColumns.sidebar
+            let boundary = chatColumns.contentX
+            (dark ? NSColor(srgbRed:0.118,green:0.125,blue:0.141,alpha:1) : .textBackgroundColor).setFill()
+            bounds.fill()
+            (dark ? NSColor(srgbRed:0.102,green:0.110,blue:0.125,alpha:1) : .windowBackgroundColor).setFill()
+            CGRect(x:60,y:38,width:boundary-60,height:bounds.height-38).fill()
+            (dark ? NSColor(srgbRed:0.079,green:0.087,blue:0.105,alpha:1) : .controlBackgroundColor).setFill()
+            CGRect(x:0,y:0,width:bounds.width,height:38).fill()
+            CGRect(x:0,y:38,width:60,height:bounds.height-38).fill()
+            NSColor.separatorColor.setFill()
+            for boundaryX in [60,left,boundary] { CGRect(x:boundaryX-1,y:38,width:1,height:bounds.height-38).fill() }
+            CGRect(x:0,y:37,width:bounds.width,height:1).fill()
+            return
+        }
         (dark ? NSColor(white:0.07,alpha:0.4) : .clear).setFill(); bounds.fill()
         let columns = chatColumns
         let left = columns.sidebar, x = columns.contentX, workspaceX = left + columns.drawer
@@ -1292,7 +1413,7 @@ import UniformTypeIdentifiers
         case .hit:if let line=controller.model.messages[sidebarRows[row].name] {return SidebarHitCell.height(line.text,query:employeeSearch.stringValue,width:chatColumns.sidebar)};return 44
         case .divider:return 19
         case .section,.stack:return sidebarUsesList ? 29:36
-        default:return sidebarUsesList ? 58:72
+        default:return fullProjectLayout ? 40 : sidebarUsesList ? 58:72
         }
     }
     func tableView(_ tableView:NSTableView,rowViewForRow row:Int)->NSTableRowView? {
@@ -1315,6 +1436,7 @@ import UniformTypeIdentifiers
     }
     private func configureSidebarCell(_ cell:EmployeeSidebarCell,row:SidebarLayout.Row){
         let model=controller.model,header=row.kind == .section || row.kind == .stack
+        cell.projectRow = fullProjectLayout && model.groups[row.id] != nil
         cell.row=row;cell.name=row.name;cell.faces=header ? []:row.items.flatMap(\.members).map{(model.name($0),controller.avatar($0))}
         cell.picture=header ? nil:controller.pictures.image(row.picture) ?? (row.kind == .home && model.homeChannel==nil ? homePetImage:nil)
         cell.chosen=row.kind == .home ? model.isHome:!model.isHome && row.kind == .room && row.id==model.selected?.employee
@@ -1569,7 +1691,20 @@ import UniformTypeIdentifiers
         for (index,message) in replies.enumerated() where shownIDs.contains(message.id) {
             let previous=index>0 ? replies[index-1]:nil
             let continuation=message.role != "owner" && previous.map{shownIDs.contains($0.id) && $0.role != "owner" && $0.speaker==message.speaker} == true
-            answer += postPieces(message,conversational:true,edge:edge,continuation:continuation)
+            let followed = controller.projectReportReply(in: thread.key)
+            let isReport = followed?.id == message.id
+            if fullProjectLayout, isReport, let followed, let request = model.messages[followed.requestID] {
+                let label = (request.key.employee == ConversationController.projectChiefID ? "비서실장에서 전달" : "직접 요청") + " · " + MessageFormat.plain(request.text)
+                answer.append(.accessory(id:message.id+":origin",height:29,view:{
+                    let text = NSTextField(labelWithString: label)
+                    text.font = .systemFont(ofSize:12,weight:.medium)
+                    text.textColor = .secondaryLabelColor
+                    text.lineBreakMode = .byTruncatingTail
+                    text.toolTip = label
+                    return text
+                }))
+            }
+            answer += postPieces(message,conversational:true,edge:edge,continuation:continuation && !isReport)
         }
         if controller.interruptions[thread.key] != nil {
             answer.append(.accessory(id:thread.id+":interruption",height:16,view:{
@@ -1613,9 +1748,9 @@ import UniformTypeIdentifiers
         if !root.pending,!controller.deleting.contains(thread.key),(replies.isEmpty ? root.role=="owner":model.selected==thread.key) {actions.append(.init(title:sure ? "정말 삭제":"삭제",symbol:"trash",label:sure ? "스레드 삭제 확인":"스레드 삭제",identifier:"delete-"+thread.id,enabled:controller.canSend,color:sure ? .systemRed:quiet,alwaysLabel:sure,invoke:{ [weak self] in Task {await self?.controller.deleteThread(thread.key)} }))}
         if foldable && expanded {actions.append(.init(title:"접기",symbol:"chevron.up",label:"접기",identifier:"fold-"+thread.id,color:quiet,alwaysLabel:true,invoke:{ [weak self] in self?.togglePile(thread.key) }))}
         return .init(id:thread.id,top:top,replies:answer.isEmpty ? nil:answer,rail:nil,actions:actions,deleting:controller.deleting.contains(thread.key) ? "삭제 중…":nil,
-            style:.init(inset:ThreadAppearance.inset,fill:0,stroke:highlighted ? .controlAccentColor:target ? .controlAccentColor:NSColor.labelColor.withAlphaComponent(dark ? 0.16:0.12),lineWidth:highlighted ? 2:target ? 1.5:1,background:ThreadAppearance.surface(dark:dark),status:tone,replyBackground:ThreadAppearance.replySurface(dark:dark)),
+            style:.init(inset:ThreadAppearance.inset,fill:0,stroke:groupID != nil ? nil : highlighted ? .controlAccentColor:target ? .controlAccentColor:NSColor.labelColor.withAlphaComponent(dark ? 0.16:0.12),lineWidth:highlighted ? 2:target ? 1.5:1,background:groupID == nil ? ThreadAppearance.surface(dark:dark) : nil,status:groupID == nil ? tone : nil,replyBackground:groupID == nil ? ThreadAppearance.replySurface(dark:dark) : .clear),
             bell:model.bell(thread.key),onBell:{ [weak self] in self?.controller.model.toggleBell(thread.key) },clickCard:pick,textClick:!expanded && foldable ? pick:nil,
-            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(chatColumns.contentWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
+            bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(chatColumns.contentWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target,actionsInMenu:fullProjectLayout)
     }
     private func projectActions(_ message: ConversationMessage) -> NativeThreadCard.Piece {
         let buttonWidth = projectActionWidth, spacing = projectActionGap
@@ -1736,6 +1871,7 @@ import UniformTypeIdentifiers
                 else if url.scheme=="hejo" {self.controller.openLink(url)}
                 else if CardText.mayOpen(url) {self.onOpenURL(url)}
             })
+        post.draftRule = groupID != nil && controller.model.pendingProjectDraft(message.id) != nil
         post.flash=message.id==highlightedMessageID && (highlightUntil.map{$0>islandModel.now} ?? (drawerSelectedID != nil))
         if !mine,continuation {post.continuation=true;if post.textHelp==nil {post.textHelp=post.time}}
         var pieces:[NativeThreadCard.Piece]=[.post(post)]

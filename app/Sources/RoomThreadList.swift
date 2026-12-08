@@ -6,9 +6,13 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         override func drawSelection(in dirtyRect: NSRect) {
             NSColor.controlAccentColor.withAlphaComponent(0.18).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 2), xRadius: 6, yRadius: 6).fill()
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: CGRect(x:6,y:4,width:2,height:bounds.height-8), xRadius:1,yRadius:1).fill()
         }
     }
 
+    private var titleOnly = false
+    var roomTitle = "채팅 목록" { didSet { title.stringValue = roomTitle; title.toolTip = roomTitle } }
     let search = NSSearchField()
     let table = NSTableView()
     private let scroll = NSScrollView()
@@ -28,7 +32,7 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
         title.lineBreakMode = .byTruncatingTail
         search.placeholderString = "이 방에서 검색"
         search.setAccessibilityLabel("이 방에서 채팅 검색")
-        search.controlSize = .small
+        search.controlSize = .regular
         search.delegate = self
 
         let column = NSTableColumn(identifier: .init("room-threads"))
@@ -65,11 +69,24 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
 
     override func layout() {
         super.layout()
+        let single = bounds.width >= 240
+        if single != titleOnly { titleOnly = single; table.reloadData() }
         let inset = min(CGFloat(10), bounds.width / 8)
         let buttonWidth: CGFloat = 20
         title.frame = CGRect(x: inset, y: 7, width: max(0, bounds.width - inset * 2 - buttonWidth), height: 17)
         newThread.frame = CGRect(x: max(inset, bounds.width - inset - buttonWidth), y: 3, width: buttonWidth, height: 22)
         search.frame = CGRect(x: inset, y: 28, width: max(0, bounds.width - inset * 2), height: 22)
+        if bounds.width >= 240 {
+            search.frame = CGRect(x:12,y:15,width:bounds.width-24,height:32)
+            title.frame = CGRect(x:12,y:67,width:bounds.width-92,height:19)
+            newThread.title = "새 채팅"
+            newThread.imagePosition = .imageLeading
+            newThread.frame = CGRect(x:bounds.width-83,y:62,width:71,height:26)
+            scroll.frame = CGRect(x:0,y:94,width:bounds.width,height:max(0,bounds.height-94))
+            return
+        }
+        newThread.title = ""
+        newThread.imagePosition = .imageOnly
         scroll.frame = CGRect(x: 0, y: 56, width: bounds.width, height: max(0, bounds.height - 56))
     }
 
@@ -130,17 +147,17 @@ final class RoomThreadList: NSView, NSTableViewDataSource, NSTableViewDelegate, 
             .font: NSFont.systemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.labelColor
         ])
-        if !preview.isEmpty, preview != title {
+        if !titleOnly && !preview.isEmpty, preview != title {
             content.append(NSAttributedString(string: "\n" + preview, attributes: [
                 .font: NSFont.systemFont(ofSize: 11),
                 .foregroundColor: NSColor.secondaryLabelColor
             ]))
         }
         label.identifier = identifier
-        label.maximumNumberOfLines = 2
+        label.maximumNumberOfLines = titleOnly ? 1 : 2
         label.lineBreakMode = .byTruncatingTail
         label.attributedStringValue = content
-        label.toolTip = content.string
+        label.toolTip = preview.isEmpty || preview == title ? title : title + "\n" + preview
         return label
     }
 

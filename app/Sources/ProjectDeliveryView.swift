@@ -24,22 +24,39 @@ struct ProjectDelivery: Equatable {
 
 /// Only correlated live deliveries enter this view. The waiting grid is laid out below it.
 @MainActor final class ProjectDeliveryView: NSView {
+    var spread = false
     var delivery: ProjectDelivery?
     var portraits: [ProjectStaffPanel.Portrait] = []
     override var isFlipped: Bool { true }
     var diagramHeight: CGFloat { CGFloat(delivery?.nodes.count ?? 0) * 34 + 4 }
 
     private func center(_ node: ProjectDelivery.Node) -> CGPoint {
+        if spread, let flow = delivery, flow.chief {
+            switch node {
+            case .user: return CGPoint(x:bounds.midX,y:16)
+            case .employee("default"): return CGPoint(x:bounds.midX,y:48)
+            case .employee(let id): return CGPoint(x:bounds.width*(flow.helper == nil ? 0.5 : id == flow.worker ? 0.32 : 0.72),y:92)
+            }
+        }
         let index = delivery?.nodes.firstIndex(of: node) ?? 0
         return CGPoint(x: bounds.midX, y: CGFloat(index) * 34 + 14)
     }
     func pathPoints(_ edge: ProjectDelivery.Edge) -> [CGPoint] {
         let a = center(edge.from), b = center(edge.to)
+        if spread && a.y == b.y {
+            let sign: CGFloat = a.x < b.x ? 1 : -1
+            let y = a.y + (sign < 0 ? 4 : -4)
+            return [CGPoint(x:a.x+sign*10,y:y),CGPoint(x:b.x-sign*10,y:y)]
+        }
+        if a.y < b.y && a.x != b.x {
+            return [CGPoint(x:a.x,y:a.y+9),CGPoint(x:a.x,y:(a.y+b.y)/2),
+                    CGPoint(x:b.x,y:(a.y+b.y)/2),CGPoint(x:b.x,y:b.y-10)]
+        }
         if a.y < b.y {
             return [CGPoint(x: a.x, y: a.y + 9), CGPoint(x: b.x, y: b.y - 10)]
         }
         let side: CGFloat = edge.to == .user ? -1 : 1
-        let lane = a.x + side * min(26, bounds.width / 2 - 3)
+        let lane = spread ? min(a.x,b.x)-24 : a.x + side * min(26, bounds.width / 2 - 3)
         return [CGPoint(x: a.x + side * 9, y: a.y), CGPoint(x: lane, y: a.y),
                 CGPoint(x: lane, y: b.y), CGPoint(x: b.x + side * 10, y: b.y)]
     }

@@ -502,6 +502,7 @@ struct ConversationFailedSend: Identifiable {
     private var composeRevision=0
     private var followup:ConversationKey?
     struct ProjectReportReply: Equatable {
+        let requestID: String
         let id: String
         let employee: String
         let key: ConversationKey
@@ -608,7 +609,7 @@ struct ConversationFailedSend: Identifiable {
             notifyChange()
         }
         if client.supportsProjectFollowup, model.selected == report.key, composeKey == report.key {
-            reportReply = .init(id: report.id, employee: report.speaker, key: report.key,
+            reportReply = .init(requestID: source, id: report.id, employee: report.speaker, key: report.key,
                                 connection: client.connectionEpoch, navigation: model.navigationRevision)
         }
     }
