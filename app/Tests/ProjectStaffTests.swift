@@ -117,14 +117,14 @@ import AppKit
     try Data("fixture attachment".utf8).write(to: file)
     controller.addAttachments([file])
     controller.setText(chiefDraft, for: controller.projectRequestDraftKey)
-    func checkWorkspace() throws {
+    func checkWorkspace(readOnly: Bool = false) throws {
         try check(model.selectionIdentity == room && model.selected == key
                   && view.rowIndex(for: room) == view.employeeTable.selectedRow
-                  && view.sendTarget == key && view.replyMode && view.history.contents.map(\.id) == [key.thread]
+                  && view.sendTarget == (readOnly ? nil : key) && view.replyMode && view.history.contents.map(\.id) == [key.thread]
                   && view.roomThreadList.rows.firstIndex(where: { $0.key == key }) == view.roomThreadList.table.selectedRow,
                   "room, selected chat row, body, and reply destination stay unchanged")
-        try check(controller.draft.text == replyDraft && view.editor.editor.string == replyDraft
-                  && controller.draft.attachments == [file]
+        try check(controller.draft(for: key).text == replyDraft && view.editor.editor.string == (readOnly ? "" : replyDraft)
+                  && view.editor.editor.isEditable == !readOnly && controller.draft(for: key).attachments == [file]
                   && controller.draft(for: controller.projectRequestDraftKey).text == chiefDraft, "both drafts and reply attachment stay unchanged")
     }
 
@@ -254,7 +254,7 @@ import AppKit
                   && user.frame.midX == preview.frame.midX && user.frame.minY < preview.frame.minY,
               "preview centers one user above the selected staff, with a single chief slot")
     try checkRoute(to: "시험 직원 1")
-    try checkWorkspace()
+    try checkWorkspace(readOnly: true)
     try capture("minimum-preview.png")
 
     window.setContentSize(PetLayout.minimumChatSize)

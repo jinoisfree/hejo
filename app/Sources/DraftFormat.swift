@@ -13,7 +13,7 @@ final class DraftFormatController {
         DispatchQueue.main.async { [weak self] in if self?.selection != next { self?.selection = next } }
     }
     private func change(_ name: String, _ transform: ([NSAttributedString.Key: Any]) -> [NSAttributedString.Key: Any]) {
-        guard let editor else { return }
+        guard let editor, editor.isEditable else { return }
         if editor.hasMarkedText() { editor.unmarkText() }
         editor.breakUndoCoalescing()
         let range = editor.selectedRange()
@@ -58,7 +58,7 @@ final class DraftFormatController {
         change("밑줄") { attrs in var next = attrs; next[.underlineStyle] = active ? NSUnderlineStyle.single.rawValue : 0; return next }
     }
     func heading(_ level: Int) {
-        guard let editor else { return }
+        guard let editor, editor.isEditable else { return }
         if !editor.string.isEmpty { editor.setSelectedRange((editor.string as NSString).paragraphRange(for: editor.selectedRange())) }
         change(level == 0 ? "본문" : "제목") { attrs in
             var next = attrs
@@ -72,7 +72,7 @@ final class DraftFormatController {
     func clear() { change("서식 지우기") { _ in MessageFormat.Style(size: ChatMetrics.bodyFont).attributes } }
     enum Lines { case indent, outdent, bullet, numbered, checkbox }
     func lines(_ action: Lines) {
-        guard let editor else { return }
+        guard let editor, editor.isEditable else { return }
         if editor.hasMarkedText() { editor.unmarkText() }
         let string = editor.string as NSString
         let range = string.paragraphRange(for: editor.selectedRange())

@@ -171,9 +171,9 @@ import AppKit
 
     private func select(_ id: String) {
         restorePreview(id)
+        onPreview?(id)
         layoutSubtreeIfNeeded()
         window?.makeFirstResponder(cancel)
-        onPreview?(id)
     }
 
     private func toggleExpansion() {

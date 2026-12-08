@@ -28,11 +28,13 @@ async def main(binary):
                     reply_state=None, ts="2026-01-01T00:00:00Z")]
     allowed, uploads, sent, errors = ["beta"], {}, [], []
     connected = set()
-    legacy, present, race = False, True, False
+    legacy, present, alpha_present, race = False, True, True, False
     release = asyncio.Event()
 
     def fields():
-        value = {"employees": roster if present else [person for person in roster if person["id"] != "beta"]}
+        employees = [person for person in roster
+                     if (present or person["id"] != "beta") and (alpha_present or person["id"] != "alpha")]
+        value = {"employees": employees}
         if not legacy:
             value["project_direct_profiles"] = allowed if present else []
         return value
@@ -99,7 +101,7 @@ async def main(binary):
         return web.json_response(info)
 
     async def checkpoint(request):
-        nonlocal allowed, present, legacy, race
+        nonlocal allowed, present, alpha_present, legacy, race
         change = request.match_info["step"]
         if change == "withdraw":
             allowed = []
@@ -110,6 +112,10 @@ async def main(binary):
         if change in {"allow", "remove", "restore"}:
             allowed = ["beta"]
             present = change != "remove"
+            for ws in tuple(connected):
+                await emit(ws, dict(v=1, type="roster", ref="fixture", **fields()))
+        if change in {"remove-excluded", "restore-excluded"}:
+            alpha_present = change == "restore-excluded"
             for ws in tuple(connected):
                 await emit(ws, dict(v=1, type="roster", ref="fixture", **fields()))
         if change == "legacy":

@@ -4,10 +4,10 @@ final class DraftTextView: NSTextView {
     weak var formattingController: DraftFormatController?
     private let draftUndo = UndoManager()
     override var undoManager: UndoManager? { draftUndo }
-    @objc func undo(_ sender: Any?) { if draftUndo.canUndo { draftUndo.undo() } }
-    @objc func redo(_ sender: Any?) { if draftUndo.canRedo { draftUndo.redo() } }
+    @objc func undo(_ sender: Any?) { if isEditable && draftUndo.canUndo { draftUndo.undo() } }
+    @objc func redo(_ sender: Any?) { if isEditable && draftUndo.canRedo { draftUndo.redo() } }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {
+        if isEditable, window?.firstResponder === self, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command {
             if event.keyCode == 11 { formattingController?.bold(); return true }
             if event.keyCode == 32 { formattingController?.underline(); return true }
         }
@@ -32,12 +32,13 @@ final class DraftTextView: NSTextView {
     // Keep those notifications from reopening completion while it is being applied.
     private var updatingCompletion=false
     override func complete(_ sender: Any?) {
-        guard !updatingCompletion else {return}
+        guard isEditable, !updatingCompletion else {return}
         updatingCompletion=true
         defer {updatingCompletion=false}
         super.complete(sender)
     }
     override func insertCompletion(_ word:String,forPartialWordRange range:NSRange,movement:Int,isFinal:Bool) {
+        guard isEditable else { return }
         let wasUpdating=updatingCompletion
         updatingCompletion=true
         defer {updatingCompletion=wasUpdating}
@@ -46,6 +47,7 @@ final class DraftTextView: NSTextView {
     }
     var onSubmit: (() -> Void)?
     override func keyDown(with event: NSEvent) {
+        guard isEditable else { super.keyDown(with: event); return }
         if completingMention,[36,76,48,53,123,124,125,126].contains(event.keyCode) {super.keyDown(with:event);return}
         if [36,76].contains(event.keyCode), !hasMarkedText() {
             if event.modifierFlags.intersection([.shift,.option]).isEmpty { onSubmit?() }
@@ -66,7 +68,16 @@ final class DraftTextView: NSTextView {
         if accepted { onFocus?(false) }
         return accepted
     }
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard isEditable else { return }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard isEditable else { return }
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+    }
     override func paste(_ sender: Any?) {
+        guard isEditable else { return }
         if onPaste?() == true { return }
         pastePlain(from: .general)
     }
@@ -75,7 +86,7 @@ final class DraftTextView: NSTextView {
     /// Text copied elsewhere keeps its words, spaces and lines but takes the composer's usual size and colour,
     /// not the source's or the formatting around the caret. The formatting bar can still style it afterwards.
     func pastePlain(from board: NSPasteboard) {
-        guard let text = Self.plainText(from: board), !text.isEmpty else { return }
+        guard isEditable, let text = Self.plainText(from: board), !text.isEmpty else { return }
         if hasMarkedText() { unmarkText() }
         breakUndoCoalescing()
         let range = selectedRange()

@@ -149,6 +149,7 @@ import UniformTypeIdentifiers
         let name: String
     }
     private var projectDirectInput: ProjectDirectInput?
+    private var suspendedPreviewKey: ConversationKey?
     private let projectRequestTitle = "비서실장 요청"
     private(set) var pickingFiles=false
     var chooseFiles:(NSOpenPanel,@escaping(NSApplication.ModalResponse)->Void)->Void = {panel,then in panel.begin(completionHandler:then)}
@@ -183,6 +184,7 @@ import UniformTypeIdentifiers
             if let employee, self.controller.projectDirectAvailable(employee) {
                 self.useProjectDirect(self.controller.projectDirectDraftKey(for: employee))
             } else { self.leaveProjectDirect(clearPreview: false) }
+            self.updatePreviewWritingTarget()
             self.refresh()
         }
         addRoom.nativeLabelGap=8;addRoom.isBordered=false;addRoom.font = .systemFont(ofSize:12,weight:.medium)
@@ -219,7 +221,7 @@ import UniformTypeIdentifiers
         for stack in [noticeBar,failureBar] {stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=6}
         noticeBar.orientation = .horizontal;noticeBar.alignment = .centerY;noticeBar.spacing=8;noticeBar.edgeInsets=NSEdgeInsets(top:7,left:12,bottom:7,right:12);noticeBar.wantsLayer=true
         composerFaces.makeMenu={ [weak self] index in guard let self,self.composerMembers.indices.contains(index) else{return nil};return self.memberMenu(self.composerMembers[index]) }
-        composerFaces.onPick={ [weak self] index in guard let self,self.composerMembers.indices.contains(index) else{return};if self.controller.model.isHome {if self.replyMode {self.createThread()};self.controller.pickHome(self.composerMembers[index])} else if self.composerMembers.count>=2 {self.controller.mention(self.composerMembers[index])};self.window?.makeFirstResponder(self.editor.editor) }
+        composerFaces.onPick={ [weak self] index in guard let self, self.composerInputKey != nil, self.composerMembers.indices.contains(index) else{return};if self.controller.model.isHome {if self.replyMode {self.createThread()};self.controller.pickHome(self.composerMembers[index])} else if self.composerMembers.count>=2 {self.controller.mention(self.composerMembers[index])};self.window?.makeFirstResponder(self.editor.editor) }
         handle.width={ [weak self] in self?.sidebarWidth ?? 0 }; handle.onWidth={ [weak self] in self?.setSidebarWidth($0) }
         handle.onEnd={ [weak self] in if let self,self.sidebarWidth>0 { self.shownSidebarWidth=self.sidebarWidth } }
         noticeIcon.image=NSImage(systemSymbolName:"info.circle",accessibilityDescription:nil);noticeIcon.contentTintColor = .labelColor;notice.font = .systemFont(ofSize:11); notice.textColor = .labelColor;attachButton.toolTip="사진·파일 첨부";attachButton.setAccessibilityLabel("사진·파일 첨부")
@@ -237,7 +239,7 @@ import UniformTypeIdentifiers
         editor.editor.onSubmit={ [weak self] in self?.send() }; editor.editor.onPaste={ [weak self] in self?.paste(.general) ?? false }
         editor.onHeight={ [weak self] height in guard let self,abs(self.editorHeight-height)>0.5 else { return }; self.editorHeight=height; self.needsLayout=true }
         draftHint.font = .systemFont(ofSize:14); draftHint.textColor = .secondaryLabelColor
-        drop.canAttach={ [weak self] in self?.controller.model.selected != nil }
+        drop.canAttach={ [weak self] in self?.composerInputKey != nil }
         drop.onPaste={ [weak self] board in self?.paste(board) ?? false }; drop.onTarget={ [weak self] _ in self?.drop.needsDisplay=true }
         layer?.borderColor=NSColor.controlAccentColor.cgColor
         headerDrag.onMenu = { [weak self] in self?.headerMenu() }
@@ -727,7 +729,8 @@ import UniformTypeIdentifiers
         reportedOpenHeight = total; onOpenThreadHeight?(total)
     }
     private func useProjectDirect(_ key: ConversationKey, previous: ConversationKey? = nil) {
-        let prior = projectDirectInput?.previous ?? previous ?? controller.composeKey
+        let prior = projectDirectInput?.previous ?? previous ?? suspendedPreviewKey ?? controller.composeKey
+        suspendedPreviewKey = nil
         projectDirectInput = .init(key: key, previous: prior == key ? nil : prior, name: controller.model.name(key.employee))
         controller.composeKey = key
         controller.cancelFollowup()
@@ -737,7 +740,26 @@ import UniformTypeIdentifiers
             projectDirectInput = nil
             controller.composeKey = direct.previous
         }
-        if clearPreview { projectStaff.cancelPreview(notify: false) }
+        if clearPreview {
+            projectStaff.cancelPreview(notify: false)
+            updatePreviewWritingTarget()
+        }
+    }
+    private func updatePreviewWritingTarget() {
+        if blockedProjectPreview {
+            if let key = controller.composeKey { suspendedPreviewKey = key }
+            controller.composeKey = nil
+        } else if let prior = suspendedPreviewKey {
+            suspendedPreviewKey = nil
+            if controller.composeKey == nil { controller.composeKey = prior }
+        }
+    }
+    private var composerInputKey: ConversationKey? {
+        guard !blockedProjectPreview, let selected = controller.model.selected else { return nil }
+        return controller.composeKey ?? selected
+    }
+    private var composerDraft: ConversationDraft {
+        composerInputKey.map { controller.draft(for: $0) } ?? ConversationDraft()
     }
     private func directRecipientName(_ direct: ProjectDirectInput) -> String {
         controller.model.employees.first { $0.id == direct.key.employee }?.name ?? direct.name
@@ -803,6 +825,7 @@ import UniformTypeIdentifiers
         guard let openThread,controller.model.typing[openThread] != nil else{return nil};return openThread
     }
     var sendTarget:ConversationKey? {
+        guard !blockedProjectPreview else { return nil }
         if groupID != nil, let direct = projectDirectInput {
             return controller.projectDirectAvailable(direct.key.employee) ? direct.key : nil
         }
@@ -814,6 +837,7 @@ import UniformTypeIdentifiers
     }
     var composerPrompt:String {
         let model=controller.model
+        if blockedProjectPreview { return "직원 미리보기" }
         if groupID != nil, let direct = projectDirectInput { return directRecipientName(direct) + "에게 직접 보내기" }
         if groupID != nil, projectRequestMode { return projectRequestTitle }
         if let id = controller.draft.answerTo, let request = model.messages[id] {
@@ -875,8 +899,8 @@ import UniformTypeIdentifiers
                 if groupID == nil, let saved=restorablePlace(placeNamespace),autoKeys[placeNamespace] != saved {
                     automatic=false;replyMode=newKeys[placeNamespace] != saved;openThread=replyMode ? saved:nil;controller.composeKey=saved;model.select(saved,notify:false,inHome:model.isHome)
                 } else {controller.composeKey=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity);selectAutomatic(identity,home:model.isHome)}
-            } else if automatic && projectDirectInput == nil {selectAutomatic(identity,home:model.isHome)}
-            else if projectDirectInput == nil, replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
+            } else if automatic && projectDirectInput == nil && !blockedProjectPreview {selectAutomatic(identity,home:model.isHome)}
+            else if projectDirectInput == nil, !blockedProjectPreview, replyMode,let old=controller.composeKey,model.timeline(old).isEmpty,controller.timeline(old).isEmpty {
                 automatic=true;openThread=nil;let destination=autoKey(placeNamespace,employee:model.isHome ? HomeRoom.id:identity)
                 if groupID == nil { controller.moveDraft(from:controller.composeKey ?? old,to:destination,carry:true) }
                 selectAutomatic(identity,home:model.isHome)
@@ -893,6 +917,7 @@ import UniformTypeIdentifiers
             let chiefID = ConversationController.projectChiefID
             projectStaff.show(scope: projectScope, portraits: people.filter { $0.id != chiefID },
                               chief: people.first { $0.id == chiefID })
+            updatePreviewWritingTarget()
             rooms=model.displayRooms.filter { employeeSearch.stringValue.isEmpty || $0.title.localizedCaseInsensitiveContains(employeeSearch.stringValue) }
             let layout=model.sidebar
             let query=employeeSearch.stringValue.trimmingCharacters(in:.whitespacesAndNewlines),list=sidebarUsesList,searching=list && !query.isEmpty
@@ -909,10 +934,10 @@ import UniformTypeIdentifiers
                 sidebarRows += hits.map{.init(kind:.hit,id:"hit:"+$0.id,name:$0.id)}
             }
             composerMembers=model.isHome ? (model.homeChannel?.members ?? model.home.members.map(\.id)):selected.flatMap { model.room(for:$0.employee)?.members } ?? []
-            if projectDirectInput != nil || projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
+            if composerInputKey == nil || projectDirectInput != nil || projectRequestMode || !model.isHome && composerMembers.count<2 {composerMembers=[]}
             composerFaces.faces=composerMembers.map { (model.name($0),controller.avatar($0)) }
             composerFaces.homeStyle=model.isHome
-            editor.editor.mentions=projectDirectInput != nil || projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
+            editor.editor.mentions=composerInputKey == nil || projectDirectInput != nil || projectRequestMode ? [] : (model.isHome ? model.homeRecipients.members:model.people(selected?.employee ?? "")).map(\.name)
             addRoom.toolTip="새 방·섹션 만들기, 뺀 방·보관된 방 다시 넣기";addRoom.setAccessibilityLabel("방 추가")
             let rowHeight = sidebarUsesList ? ConversationSidebar.rowHeight : ConversationSidebar.tabHeight
             if employeeTable.rowHeight != rowHeight { employeeTable.rowHeight = rowHeight }
@@ -946,13 +971,13 @@ import UniformTypeIdentifiers
 
             } else { threads=[]; history.show([],identity:"") }
             ThreeTapDiagnostics.endSpan("refresh_history", phase); phase = ThreeTapDiagnostics.startSpan()
-            let draft=controller.draft
-            if !editor.editor.hasMarkedText() && (writingKey != controller.composeKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
+            let inputKey = composerInputKey, draft = composerDraft
+            if !editor.editor.hasMarkedText() && (writingKey != inputKey || editorFontSize != ChatMetrics.bodyFont || MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize) != draft.text) {
                 editor.editor.breakUndoCoalescing(); editor.editor.undoManager?.removeAllActions()
                 editor.editor.textStorage?.setAttributedString(MessageFormat.editor(draft.text,bodySize:ChatMetrics.bodyFont))
                 editor.editor.typingAttributes=MessageFormat.Style(size:ChatMetrics.bodyFont).attributes;editorFontSize=ChatMetrics.bodyFont;editor.measure()
             }
-            displayedKey=selected;writingKey=controller.composeKey;writingPlace=placeNamespace
+            displayedKey=selected;writingKey=inputKey;writingPlace=placeNamespace
             refreshInputPresentation()
             if attachmentURLs != draft.attachments {
                 let removed=attachments.arrangedSubviews.filter{view in guard let index=attachments.arrangedSubviews.firstIndex(of:view),attachmentURLs.indices.contains(index) else{return true};return !draft.attachments.contains(attachmentURLs[index])}
@@ -961,13 +986,18 @@ import UniformTypeIdentifiers
                 }
                 let old=attachmentURLs
                 for (index,file) in draft.attachments.enumerated() where !old.contains(file) {
-                    let chip=AttachmentChip(name:file.lastPathComponent){ [weak self] in self?.controller.removeAttachment(file) };chip.wantsLayer=true;attachments.insertArrangedSubview(chip,at:min(index,attachments.arrangedSubviews.count))
+                    let chip = AttachmentChip(name: file.lastPathComponent) { [weak self] in
+                        guard let self, self.composerInputKey != nil else { return }
+                        self.controller.removeAttachment(file)
+                    }
+                    chip.wantsLayer=true;attachments.insertArrangedSubview(chip,at:min(index,attachments.arrangedSubviews.count))
                     if !reduceMotion(){let opacity=CABasicAnimation(keyPath:"opacity");opacity.fromValue=0;opacity.toValue=1;opacity.duration=0.24;opacity.timingFunction=SidebarMotion.curve;chip.layer?.add(opacity,forKey:"attachment-opacity");let position=CABasicAnimation(keyPath:"transform.translation.y");position.fromValue=30;position.toValue=0;position.duration=0.24;position.timingFunction=SidebarMotion.curve;chip.layer?.add(position,forKey:"attachment-position")}
                 };attachmentURLs=draft.attachments
             }
             chipMotion.target(draft.attachments.isEmpty ? 0:1,now:motionTime(),immediate:reduceMotion())
-            editor.editor.isEditable=selected != nil
-            attachButton.isEnabled=selected != nil
+            editor.editor.isEditable = inputKey != nil
+            attachButton.isEnabled = inputKey != nil
+            if inputKey == nil { drop.setTargeted(false) }
             let isProject = groupID != nil
             let hasReply = isProject ? projectReplyTarget != nil
                 : model.isHome ? !model.homeThreads.isEmpty : newest(model.selectionIdentity) != nil
@@ -1356,24 +1386,25 @@ import UniformTypeIdentifiers
     func applyChatAppearance(){refresh();needsLayout=true;needsDisplay=true}
     // Shared by model refresh and editing; never restores text storage or rebuilds history.
     private func refreshInputPresentation() {
-        let model=controller.model,draft=controller.draft
+        let model = controller.model, draft = composerDraft
         let light=model.homeRecipients.light(text:draft.text,picked:draft.picks.first,replying:replyMode ? model.selected?.employee:nil)
         composerFaces.lit=model.isHome ? light.id.flatMap{composerMembers.firstIndex(of:$0)}:nil
         composerFaces.ring=model.isHome && light.ring
         composerFaces.explicitlyPicked = !replyMode && !draft.picks.isEmpty
         draftHint.stringValue=composerPrompt
         draftHint.isHidden = !editor.editor.string.isEmpty
-        editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
+        editor.editor.setAccessibilityLabel(draftHint.stringValue + (composerInputKey == nil ? " · 읽기 전용" : " · Enter 보내기, Shift Enter 줄바꿈"))
         let scopedReplyReady = draft.answerTo.map { id in
             controller.client.supportsProjectReply && !controller.projectReplyInFlight(id)
                 && model.pendingProjectDraft(id) != nil
         } ?? true
-        sendButton.isEnabled=model.selected != nil && !blockedProjectPreview && sendTarget != nil && controller.canSend && scopedReplyReady
+        sendButton.isEnabled=composerInputKey != nil && sendTarget != nil && controller.canSend && scopedReplyReady
             && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
         sendButton.needsDisplay=true
     }
     func textDidChange(_ notification:Notification) {
-        if let key=displayedKey { controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:controller.composeKey ?? key) }
+        guard editor.editor.isEditable, let key = writingKey, key == composerInputKey else { return }
+        controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:key)
         formatting.refresh(); editor.measure()
         refreshInputPresentation()
         if !editor.editor.hasMarkedText(),editor.editor.rangeForUserCompletion.location != NSNotFound {editor.editor.complete(nil)}
@@ -1385,7 +1416,7 @@ import UniformTypeIdentifiers
         controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:writingKey)
     }
     func send() {
-        guard !blockedProjectPreview else { return }
+        guard composerInputKey != nil else { return }
         let credential = controller.client.store.settings.credentialAccount
         if let room = groupID, let direct = projectDirectInput {
             guard sendTarget == direct.key else { return }
@@ -1420,21 +1451,22 @@ import UniformTypeIdentifiers
         return panel
     }
     private func attach() {
-        let source = controller.composeKey ?? displayedKey
+        guard let source = composerInputKey else { return }
         let credential = controller.client.store.settings.credentialAccount
         let picker=attachmentPicker();pickingFiles=true;NSApp.activate(ignoringOtherApps:true)
         OptionWindows.prepare(picker)
         chooseFiles(picker) { [weak self] response in
             guard let self else { return }
             self.pickingFiles = false
-            if response == .OK, let source, credential == self.controller.client.store.settings.credentialAccount {
+            if response == .OK, self.composerInputKey != nil, credential == self.controller.client.store.settings.credentialAccount {
                 self.controller.addAttachments(picker.urls, for: source)
             }
         }
     }
     private func paste(_ board:NSPasteboard)->Bool {
-        guard let result=clipboard.read(board,available:max(0,10-controller.draft.attachments.count)) else { return false }
-        controller.addAttachments(result.files); if let notice=result.notice { controller.notice=notice }; return true
+        guard let key = composerInputKey,
+              let result = clipboard.read(board, available: max(0, 10 - composerDraft.attachments.count)) else { return false }
+        controller.addAttachments(result.files, for: key); if let notice=result.notice { controller.notice=notice }; return true
     }
     func threadContent(_ thread:ConversationThread)->NativeThreadCard.Content {
         let model=controller.model,messages=controller.timeline(thread.key),expanded=openThread==thread.key
