@@ -544,6 +544,46 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if self._edit_tasks.get(msg_id) is asyncio.current_task():
                 self._edit_tasks.pop(msg_id, None)
 
+    def _project_request_active(self, request):
+        return (self.is_connected and not self.journal.hidden(request)
+                and request["employee"] in roster.project_direct_profiles(entry["id"] for entry in self.employees()))
+
+    async def _project_destination_candidates(self, request_id):
+        """Read candidate rooms and live threads for a recorded direct owner request."""
+        if self.forwarder or not self.is_connected:
+            raise ValueError("project_direct_unavailable")
+        journal, hub = self.journal, self.hub
+        request = next((row for row in journal.records
+                        if row["type"] == "message" and row["msg_id"] == request_id), None)
+        if (request is None or request["role"] != "owner" or "room" in request
+                or request.get("_meta", {}).get("project_direct_dm") is not True
+                or not self._project_request_active(request)):
+            raise ValueError("project_direct_unavailable")
+
+        layout = await hub.project_layout()
+        # Re-read local admission rules after awaiting the hub and take the journal view
+        # without yielding again. The result is scoped to this journal and hub link.
+        if self.journal is not journal or self.hub is not hub or not self._project_request_active(request):
+            raise ValueError("project_direct_unavailable")
+        employee, cutover = request["employee"], layout["cutover"]["seq"]
+        threads = {
+            room_id: set()
+            for room_id in layout["rooms"]
+            if (room := journal.rooms.get(room_id)) is not None
+            and not room.get("archived") and employee in room["members"]
+        }
+        if not threads:
+            return {"rev": layout["rev"], "rooms": {}}
+        starts = {}
+        for row in journal.records:
+            if row["type"] != "message" or row.get("room") not in threads:
+                continue
+            room, thread = row["room"], row["thread"]
+            start = starts.setdefault((room, thread), row["seq"])
+            if start > cutover and not journal.hidden(row):
+                threads[room].add(thread)
+        return {"rev": layout["rev"], "rooms": {room: sorted(ids) for room, ids in threads.items()}}
+
     async def owner_message(self, profile, chat_id, thread_id, msg_id):
         """Read an owner's original message only within this employee's delivery scope."""
         if self.forwarder:

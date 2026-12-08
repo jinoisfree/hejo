@@ -12,7 +12,8 @@ from .state import MemberStateStore, MAX_BYTES
 
 log = logging.getLogger(__name__)
 NETWORKS = tuple(ipaddress.ip_network(net) for net in ("127.0.0.0/8", "::1/128", "100.64.0.0/10", "fd7a:115c:a1e0::/48"))
-STATUS = {"bad_login": 401, "locked": 429, "revoked": 401, "unknown": 401, "unknown_gate": 401, "not_linked": 401}
+STATUS = {"bad_login": 401, "locked": 429, "revoked": 401, "unknown": 401, "unknown_gate": 401,
+          "not_linked": 401, "project_layout_unavailable": 409}
 
 
 def allowed(address):
@@ -56,6 +57,7 @@ class Hub:
         app.router.add_post("/v1/link", self.link)
         app.router.add_post("/v1/gate/register", self.register)
         app.router.add_post("/v1/gate/verify", self.verify)
+        app.router.add_post("/v1/gate/project-layout", self.project_layout)
         app.router.add_post("/v1/gate/reset", self.reset)
         return app
 
@@ -212,6 +214,12 @@ class Hub:
         if owner != member:
             raise Rejected("unknown")  # another member's device must never open this member's Hermes
         return web.json_response({"device_id": device_id})
+
+    async def project_layout(self, request):
+        member = self.gate_member(request)
+        if request.query or await self.body(request) != {}:
+            raise Rejected("bad_request")
+        return web.json_response(self.state.project_layout(member))
 
     async def reset(self, request):
         member = self.gate_member(request)

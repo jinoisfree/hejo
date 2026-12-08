@@ -8,11 +8,33 @@ from pathlib import Path
 import aiohttp
 
 from .auth import AuthRejected, digest
+from .files import ID
 
 log = logging.getLogger(__name__)
 HUB_FILE = "hub.json"
 CACHE_SECONDS = 30
 OUTAGE_GRACE_SECONDS = 300
+
+
+class ProjectLayoutUnavailable(ValueError):
+    def __init__(self):
+        super().__init__("project_layout_unavailable")
+
+
+def valid_project_layout(body):
+    def room_uuid(value):
+        return isinstance(value, str) and ID.fullmatch(value.lower()) is not None
+
+    if not isinstance(body, dict) or set(body) != {"rev", "cutover", "rooms"}:
+        return False
+    rev, cutover, rooms = body["rev"], body["cutover"], body["rooms"]
+    if not isinstance(cutover, dict) or set(cutover) != {"version", "room", "seq"}:
+        return False
+    version, seq = cutover["version"], cutover["seq"]
+    return (type(rev) is int and rev >= 0 and type(version) is int and version == 1
+            and type(seq) is int and 0 <= seq <= 2 ** 63 - 1 and room_uuid(cutover["room"])
+            and isinstance(rooms, list) and all(room_uuid(room) for room in rooms)
+            and len({room.lower() for room in rooms}) == len(rooms))
 
 
 class HubLink:
@@ -55,6 +77,17 @@ class HubLink:
             raise AuthRejected("revoked" if isinstance(body, dict) and body.get("error") == "revoked" else "unknown")
         self.cache[key] = (body["device_id"], self.clock())
         return body["device_id"]
+
+    async def project_layout(self):
+        if not self.enabled:
+            raise ProjectLayoutUnavailable()
+        try:
+            status, body = await self.call("/v1/gate/project-layout", {})
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            raise ProjectLayoutUnavailable() from None
+        if status != 200 or not valid_project_layout(body):
+            raise ProjectLayoutUnavailable()
+        return body
 
     async def register(self, port):
         status, _ = await self.call("/v1/gate/register", {"port": port})

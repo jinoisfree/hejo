@@ -1,0 +1,283 @@
+"""Read-only project destinations from a member layout and its gate's recorded request."""
+import asyncio
+import json
+import uuid
+
+from aiohttp import web
+import pytest
+
+from gate.hub import HubLink, ProjectLayoutUnavailable
+from gate.tests.support import wait_for_turns
+from hub.state import PROJECT_CUTOVER, PROJECT_ROOM_PREFIX
+from test_hub import call, http, hub
+
+pytestmark = pytest.mark.asyncio
+
+PROJECT_LAYOUT = "/v1/gate/project-layout"
+
+
+def identifier():
+    return str(uuid.uuid4())
+
+
+def cutover(room, seq):
+    return {"version": 1, "room": room, "seq": seq}
+
+
+async def link(http, hub, account):
+    status, body = await call(http, hub, "POST", "/v1/link", {
+        "account": account, "password": "fixture password",
+    })
+    assert status == 200
+    return body["gate_key"]
+
+
+async def member(http, hub, account):
+    status, body = await call(http, hub, "POST", "/v1/signup", {
+        "account": account, "password": "fixture password", "device_name": "fixture device",
+    })
+    assert status == 200
+    return body["token"], await link(http, hub, account)
+
+
+async def patch_layout(http, hub, token, values, at=10):
+    items = {key: {"v": value, "at": at, "dev": "fixture"} for key, value in values.items()}
+    status, document = await call(http, hub, "PATCH", "/v1/me/state", {"items": items}, token=token)
+    assert status == 200
+    return document["rev"]
+
+
+async def test_project_layout_projects_one_members_snapshot_and_rejects_foreign_selectors(hub, http, monkeypatch):
+    first, first_key = await member(http, hub, "fixture-first")
+    second, second_key = await member(http, hub, "fixture-second")
+    initial, extra, other, hidden = (identifier() for _ in range(4))
+    first_cutover = cutover(initial, 41)
+    second_cutover = cutover(other, 7)
+    unavailable = (409, {"error": "project_layout_unavailable"})
+
+    async def layout(key):
+        return await call(http, hub, "POST", PROJECT_LAYOUT, {}, gate=key)
+
+    assert await layout(first_key) == unavailable
+    assert (await layout(None))[0] == 401
+    assert (await call(http, hub, "POST", PROJECT_LAYOUT, {}, token=first))[0] == 401
+    with monkeypatch.context() as patch:
+        patch.setattr("hub.server.loopback", lambda address: False)
+        assert (await layout(first_key))[0] == 403
+    for params in ({"member": "fixture-second"}, {"employee": "alpha"}, []):
+        assert (await call(http, hub, "POST", PROJECT_LAYOUT, params, gate=first_key))[0] == 400
+    assert (await call(http, hub, "POST", PROJECT_LAYOUT + "?member=fixture-second", {},
+                       gate=first_key))[0] == 400
+
+    first_rev = await patch_layout(http, hub, first, {
+        PROJECT_CUTOVER: json.dumps(first_cutover),
+        PROJECT_ROOM_PREFIX + initial: "1",
+        PROJECT_ROOM_PREFIX + extra: "1",
+        PROJECT_ROOM_PREFIX + extra.upper(): "1",
+        PROJECT_ROOM_PREFIX + hidden: "1",
+        PROJECT_ROOM_PREFIX + "invalid-room": "1",
+        "hide:" + hidden: "1",
+        "layout:other-fixture": "unrelated setting",
+    })
+    second_rev = await patch_layout(http, hub, second, {PROJECT_CUTOVER: json.dumps(second_cutover)})
+    before = await call(http, hub, "GET", "/v1/me/state", token=first)
+    first_snapshot = {"rev": first_rev, "cutover": first_cutover, "rooms": sorted([initial, extra])}
+    assert await layout(first_key) == (200, first_snapshot)
+    assert await layout(second_key) == (200, {"rev": second_rev, "cutover": second_cutover, "rooms": [other]})
+    assert await call(http, hub, "GET", "/v1/me/state", token=first) == before
+
+    new_rev, during = await asyncio.gather(
+        patch_layout(http, hub, first, {
+            "hide:" + initial: "1", "hide:" + extra: "1", "hide:" + extra.upper(): "1",
+        }, at=11),
+        layout(first_key),
+    )
+    hidden_snapshot = {"rev": new_rev, "cutover": first_cutover, "rooms": []}
+    assert during in [(200, first_snapshot), (200, hidden_snapshot)]
+    assert await layout(first_key) == (200, hidden_snapshot)
+
+    replacement = await link(http, hub, "fixture-first")
+    assert await layout(first_key) == (401, {"error": "unknown_gate"})
+    assert await layout(replacement) == (200, hidden_snapshot)
+    assert await layout(second_key) == (200, {"rev": second_rev, "cutover": second_cutover, "rooms": [other]})
+
+
+@pytest.mark.parametrize("value", ["broken", '{"version":2,"fixture_future":true}'])
+async def test_project_layout_rejects_invalid_or_future_stored_cutover(hub, http, value):
+    token, key = await member(http, hub, "fixture-legacy")
+    # Only from a pre-upgrade file, since the current PATCH would reject these inputs.
+    with hub.state.locked(hub.store.device(token)[1]) as path:
+        document = {"rev": 7, "items": {PROJECT_CUTOVER: {"v": value, "at": 1, "dev": "fixture"}}}
+        hub.state.write(path, json.dumps(document).encode())
+    assert await call(http, hub, "POST", PROJECT_LAYOUT, {}, gate=key) == (
+        409, {"error": "project_layout_unavailable"})
+    assert await call(http, hub, "GET", "/v1/me/state", token=token) == (200, document)
+
+
+async def test_project_destination_rechecks_live_room_thread_and_employee(gate, client, runner, airport, hub, http, monkeypatch):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    policy = airport / "owner" / "policy.yaml"
+    policy.parent.mkdir(exist_ok=True)
+    policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+    token, gate_key = await member(http, hub, "fixture-destination")
+    other_token, _ = await member(http, hub, "fixture-other")
+    config = airport / "hejo" / "hub.json"
+    config.write_text(json.dumps({"url": f"http://127.0.0.1:{hub.port}", "gate_key": gate_key}))
+    gate.hub = HubLink(airport)
+
+    # The simulated roster changes only serving profile presence. Authentication,
+    # delivery admission, journal persistence, and all layout reads stay real.
+    roster = gate.employees()
+    monkeypatch.setattr(gate, "employees", lambda: roster + [
+        {"id": "gamma", "name": "fixture staff", "aliases": [], "avatar": None},
+    ])
+    ws, welcome = await client.open(token=token, features=["rooms", "room_create_id", "project_direct_dm"])
+    assert welcome["type"] == "welcome"
+    rooms = {name: identifier() for name in ("keep", "vacant", "twin", "hidden", "archived", "deleted", "nonmember")}
+    seed_turns = 0
+
+    async def command(kind, event, **fields):
+        await ws.send_json({"v": 1, "type": kind, **fields})
+        rows = await client.until(ws, event)
+        assert all(row["type"] != "error" for row in rows)
+        return rows[-1]
+
+    async def save_room(name, members, existing=False):
+        id_field = "id" if existing else "create_id"
+        frame = await command("room_save", "room", title="fixture same title", members=members,
+                              lead=members[0], **{id_field: rooms[name]})
+        assert frame["room"]["id"] == rooms[name]
+
+    async def send_owner(thread, **fields):
+        nonlocal seed_turns
+        ref = identifier()
+        frame = await command("send", "message", id=ref, client_msg_id=ref, thread=thread,
+                              text="fixture owner request", files=[], **fields)
+        assert frame["client_msg_id"] == ref and frame["role"] == "owner"
+        seed_turns += 1
+        return frame
+
+    def observed():
+        return gate.journal.head, len(runner.events), len(runner.denied)
+
+    async def expect_candidates(expected):
+        before = observed()
+        assert await gate._project_destination_candidates(direct["msg_id"]) == expected
+        assert observed() == before
+
+    async def expect_rejected(request_id, error=ValueError, code="project_direct_unavailable"):
+        before = observed()
+        with pytest.raises(error, match=f"^{code}$"):
+            await gate._project_destination_candidates(request_id)
+        assert observed() == before
+
+    try:
+        for name in rooms:
+            await save_room(name, ["alpha", "gamma"] if name == "nonmember" else ["alpha", "beta"])
+        old, equal, fresh, erased = (identifier() for _ in range(4))
+        first = await send_owner(old, room=rooms["keep"], employee="alpha")
+        boundary = (await send_owner(equal, room=rooms["keep"], employee="alpha"))["seq"]
+        late = await send_owner(old, room=rooms["keep"], employee="alpha")
+        eligible = await send_owner(fresh, room=rooms["keep"], employee="alpha")
+        erased_post = await send_owner(erased, room=rooms["keep"], employee="alpha")
+        assert first["seq"] < boundary < late["seq"] < eligible["seq"]
+        for name in ("twin", "hidden", "archived", "deleted", "nonmember"):
+            await send_owner(fresh, room=rooms[name], employee="alpha")
+        await gate._record({"type": "delete", "msg_id": erased_post["msg_id"]})
+        await gate._record({"type": "delete", "msg_id": first["msg_id"]})
+        await command("room_archive", "room", id=rooms["archived"], archived=True)
+        await command("room_delete", "room_deleted", id=rooms["deleted"])
+
+        rev = await patch_layout(http, hub, token, {
+            PROJECT_CUTOVER: json.dumps(cutover(rooms["keep"], boundary)),
+            **{PROJECT_ROOM_PREFIX + room: "1" for name, room in rooms.items() if name != "twin"},
+            "hide:" + rooms["hidden"]: "1",
+        })
+        await patch_layout(http, hub, other_token, {PROJECT_CUTOVER: json.dumps(cutover(rooms["twin"], 0))})
+        direct = await send_owner(identifier(), employee="beta", project_direct_dm=True)
+        ordinary = await send_owner(identifier(), employee="beta")
+        await wait_for_turns(runner, seed_turns)
+        assert len(runner.events) == seed_turns and runner.events[-2].source.profile == "beta"
+
+        two_rooms = {rooms["keep"]: [fresh], rooms["vacant"]: []}
+        await expect_candidates({"rev": rev, "rooms": two_rooms})
+        for invalid in (ordinary["msg_id"], direct["client_msg_id"], identifier(), eligible["msg_id"]):
+            await expect_rejected(invalid)
+
+        await command("thread_delete", "delete", id=identifier(), room=rooms["keep"], thread=fresh)
+        await expect_candidates({"rev": rev, "rooms": {room: [] for room in two_rooms}})
+
+        await save_room("keep", ["alpha", "gamma"], existing=True)
+        rev = await patch_layout(http, hub, token, {"hide:" + rooms["vacant"]: "1"}, at=11)
+        await expect_candidates({"rev": rev, "rooms": {}})
+        # A visible-room array can legitimately be empty at the hub as well.
+        rev = await patch_layout(http, hub, token, {
+            "hide:" + room: "1" for name, room in rooms.items() if name != "twin"
+        }, at=12)
+        await expect_candidates({"rev": rev, "rooms": {}})
+
+        policy.write_text("routing:\n  project_direct_profiles: []\n")
+        await expect_rejected(direct["msg_id"])
+        policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+        with monkeypatch.context() as patch:
+            patch.setattr(gate, "employees", lambda: [person for person in roster if person["id"] != "beta"])
+            await expect_rejected(direct["msg_id"])
+        await expect_candidates({"rev": rev, "rooms": {}})
+
+        # Participation can change while the gate waits for the hub.
+        get_layout = gate.hub.project_layout
+
+        async def read_then_revoke():
+            response = await get_layout()
+            policy.write_text("routing:\n  project_direct_profiles: []\n")
+            return response
+
+        with monkeypatch.context() as patch:
+            patch.setattr(gate.hub, "project_layout", read_then_revoke)
+            await expect_rejected(direct["msg_id"])
+        policy.write_text("routing:\n  project_direct_profiles: [beta]\n")
+
+        # Exercise the same HTTP client against a peer with an absent route and
+        # then successful responses with unsupported, malformed layout bodies.
+        peer = web.Application()
+        responses = asyncio.Queue()
+        alternate = "/fixture-project-layout"
+
+        async def invalid_layout(request):
+            assert await request.json() == {}
+            return web.json_response(responses.get_nowait())
+
+        peer.router.add_post(alternate + PROJECT_LAYOUT, invalid_layout)
+        app_runner = web.AppRunner(peer)
+        await app_runner.setup()
+        try:
+            site = web.TCPSite(app_runner, "127.0.0.1", 0)
+            await site.start()
+            address = f"http://127.0.0.1:{app_runner.addresses[0][1]}"
+            with monkeypatch.context() as patch:
+                patch.setattr(gate.hub, "url", address)
+                await expect_rejected(direct["msg_id"], ProjectLayoutUnavailable, "project_layout_unavailable")
+                patch.setattr(gate.hub, "url", address + alternate)
+                valid = {"rev": rev, "cutover": cutover(rooms["keep"], boundary), "rooms": []}
+                for malformed in (
+                    {"rev": rev, "cutover": valid["cutover"]},
+                    {**valid, "rev": True},
+                    {**valid, "cutover": cutover(rooms["keep"], True)},
+                    {**valid, "cutover": {"version": 2, "room": rooms["keep"], "seq": boundary}},
+                    {**valid, "rooms": ["not-a-uuid"]},
+                    {**valid, "rooms": [rooms["keep"], rooms["keep"]]},
+                ):
+                    responses.put_nowait(malformed)
+                    await expect_rejected(direct["msg_id"], ProjectLayoutUnavailable, "project_layout_unavailable")
+                assert responses.empty()
+                await site.stop()
+                await expect_rejected(direct["msg_id"], ProjectLayoutUnavailable, "project_layout_unavailable")
+        finally:
+            await app_runner.cleanup()
+
+        assert await link(http, hub, "fixture-destination") != gate_key
+        await expect_rejected(direct["msg_id"], ProjectLayoutUnavailable, "project_layout_unavailable")
+        assert not any(row["type"] == "message" and row["role"] == "employee" for row in gate.journal.records)
+        assert len(runner.events) == seed_turns
+    finally:
+        await ws.close()

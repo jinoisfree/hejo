@@ -52,11 +52,15 @@ def valid_cutover(fields):
     if fields is None or set(fields) != {"version", "room", "seq"}:
         return False
     version, room, seq = fields["version"], fields["room"], fields["seq"]
-    if (type(version) is not int or version != 1 or type(seq) is not int
-            or not 0 <= seq <= 2 ** 63 - 1 or not isinstance(room, str)):
+    return (type(version) is int and version == 1 and type(seq) is int
+            and 0 <= seq <= 2 ** 63 - 1 and valid_room_uuid(room))
+
+
+def valid_room_uuid(room):
+    if not isinstance(room, str) or not room.isascii() or len(room) != 36:
         return False
     try:
-        return room.isascii() and str(uuid.UUID(room)) == room.lower()
+        return str(uuid.UUID(room)) == room.lower()
     except ValueError:
         return False
 
@@ -134,6 +138,30 @@ class MemberStateStore:
         with self.locked(member) as path:
             doc = self.read(path)
         return {"rev": doc["rev"], "items": {} if since == doc["rev"] else doc["items"]}
+
+    def project_layout(self, member):
+        try:
+            snapshot = self.get(member)
+            rev, items = snapshot["rev"], snapshot["items"]
+            if type(rev) is not int or rev < 0 or not isinstance(items, dict):
+                raise ValueError("invalid project layout document")
+            cutover = cutover_fields(items.get(PROJECT_CUTOVER, {"v": None})["v"])
+            if not valid_cutover(cutover):
+                raise ValueError("invalid project cutover")
+            rooms = {cutover["room"]}
+            for key, entry in items.items():
+                room = key.removeprefix(PROJECT_ROOM_PREFIX)
+                if key.startswith(PROJECT_ROOM_PREFIX) and valid_room_uuid(room) and entry["v"] == "1":
+                    rooms.add(room)
+            visible = {}
+            for room in sorted(rooms):
+                if items.get("hide:" + room, {"v": None})["v"] is None:
+                    # Prefer the canonical spelling when two visible keys name the same UUID.
+                    if room.lower() not in visible or room == room.lower():
+                        visible[room.lower()] = room
+        except (KeyError, TypeError, ValueError, OSError):
+            raise Rejected("project_layout_unavailable") from None
+        return {"rev": rev, "cutover": cutover, "rooms": sorted(visible.values())}
 
     def write(self, path, data):
         fd, temporary = tempfile.mkstemp(prefix=".state-", dir=self.directory)
