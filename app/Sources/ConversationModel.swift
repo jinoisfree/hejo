@@ -592,6 +592,7 @@ struct ConversationThread: Identifiable, Equatable {
     private struct AssessmentValue {
         let lines:[ConversationMessage]
         let confirmed:Set<String>
+        let project: Bool
         let result:ThreadAssessment.Result
     }
     private static let assessmentCapacity=2048
@@ -608,7 +609,8 @@ struct ConversationThread: Identifiable, Equatable {
         HejoSmoothProbe.assessmentInputs[key.readKey,default:0]+=1
         #endif
         let lines=timeline(key),checked=Set(lines.filter{confirmed($0.id)}.map(\.id))
-        if let cached=assessmentValues[key],cached.lines==lines && cached.confirmed==checked {
+        let project = groups[key.employee] != nil && projectRoomAllowed(key.employee)
+        if let cached=assessmentValues[key],cached.lines==lines && cached.confirmed==checked && cached.project==project {
             renderValues?.assessments[key]=cached.result
             return cached.result
         }
@@ -616,14 +618,14 @@ struct ConversationThread: Identifiable, Equatable {
         HejoSmoothProbe.assessments[key.readKey,default:0]+=1
         onDerive?("assessment", key.readKey)
         #endif
-        let result=ThreadAssessment.assess(lines,confirmed:checked)
+        let result=ThreadAssessment.assess(lines,confirmed:checked,project:project)
         renderValues?.assessments[key]=result
         if !lines.isEmpty {
             if assessmentValues[key]==nil {
                 if assessmentOrder.count>=Self.assessmentCapacity {assessmentValues[assessmentOrder.removeFirst()]=nil}
                 assessmentOrder.append(key)
             }
-            assessmentValues[key]=AssessmentValue(lines:lines,confirmed:checked,result:result)
+            assessmentValues[key]=AssessmentValue(lines:lines,confirmed:checked,project:project,result:result)
         }
         return result
     }
@@ -642,6 +644,12 @@ struct ConversationThread: Identifiable, Equatable {
     }
     func confirm(_ message:ConversationMessage) {changeState(["confirm:"+message.id:"1"])}
     func confirmed(_ id:String)->Bool {memberState.value("confirm:"+id) != nil}
+    func pendingProjectDraft(_ id: String) -> ConversationMessage? {
+        guard let message = messages[id], groups[message.key.employee] != nil,
+              allowsChatNavigation(message.key), ReplyButtonPolicy.suppliesProjectActions(message),
+              assessment(message.key).buttons.contains(id) else { return nil }
+        return message
+    }
     private func checkKey(_ id:String,_ offset:Int,body:String?)->String {
         let revision=SHA256.hash(data:Data((body ?? messages[id]?.text ?? "").utf8)).map{String(format:"%02x",$0)}.joined()
         return "check:"+id+":"+revision+":"+String(offset)

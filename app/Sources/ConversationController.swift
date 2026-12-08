@@ -4,6 +4,7 @@ struct ConversationDraft {
     var text = ""
     var attachments: [URL] = []
     var picks = Set<String>()
+    var answerTo: String?
     var isEmpty: Bool { text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && attachments.isEmpty && picks.isEmpty }
 }
 struct ConversationFailedSend: Identifiable {
@@ -459,6 +460,46 @@ struct ConversationFailedSend: Identifiable {
         do { try await client.send(["v":1,"type":"thread_delete","id":UUID().uuidString.lowercased(),"room":key.employee,"thread":key.thread]) }
         catch {deleting.remove(key);transferFailed(error)}
     }
+    static let projectReplyUpgrade = "요청별 답글을 보내려면 서버를 업데이트해 주세요."
+
+    func projectReplyInFlight(_ id: String) -> Bool {
+        pending.values.contains { $0.workspace == replicaAddress && $0.draft.answerTo == id }
+    }
+    func setProjectOpinion(_ message: ConversationMessage) {
+        guard model.pendingProjectDraft(message.id) != nil else { return }
+        drafts[message.key, default: ConversationDraft()].answerTo = message.id
+        notifyChange()
+    }
+    @discardableResult func cancelProjectOpinion() -> Bool {
+        guard let key = composeKey, drafts[key]?.answerTo != nil else { return false }
+        drafts[key]?.answerTo = nil
+        notifyChange()
+        return true
+    }
+    private func projectReply(_ id: String, in key: ConversationKey) -> ConversationMessage? {
+        guard canSend else { notice = transferMessage(GateFailure.notConnected); return nil }
+        guard client.supportsProjectReply else { notice = Self.projectReplyUpgrade; return nil }
+        guard let message = model.pendingProjectDraft(id), message.key == key,
+              model.groups[key.employee]?.members.contains(message.speaker) == true,
+              model.employees.contains(where: { $0.id == message.speaker }) else {
+            notice = "요청이나 받는 직원을 다시 확인해 주세요."
+            return nil
+        }
+        guard !projectReplyInFlight(id) else { return nil }
+        return message
+    }
+    func closeProjectDraft(_ message: ConversationMessage) {
+        guard let current = model.pendingProjectDraft(message.id), !projectReplyInFlight(current.id) else { return }
+        if drafts[current.key]?.answerTo == current.id { drafts[current.key]?.answerTo = nil }
+        model.confirm(current)
+    }
+    func answerProjectDraft(_ action: ProjectDraftAction, message: ConversationMessage) async {
+        guard action == .approve || action == .reject,
+              let target = projectReply(message.id, in: message.key) else { return }
+        let draft = ConversationDraft(text: action.rawValue, answerTo: target.id)
+        _ = await transmit(target.key, draft: draft, recipient: target.speaker)
+    }
+
     @discardableResult func sendText(_ text:String,key:ConversationKey,recipient:String?=nil) async -> Bool {
         guard canSend else {transferFailed(GateFailure.notConnected);return false}
         let target=recipient ?? controlRecipient(key,working:text=="/stop")
@@ -693,12 +734,18 @@ struct ConversationFailedSend: Identifiable {
         if chiefRequest || !model.timeline(failure.key).isEmpty || model.rooms.contains(where:{$0.id==failure.key.employee}) {
             let inHome=failure.shown==HomeRoom.id
             let key=failure.newPost ? failure.place ?? failure.key:failure.key
-            if !chiefRequest { moveDraft(from:composeKey,to:key,carry:model.selected==failure.key) }
-            let current=drafts[key] ?? ConversationDraft()
+            let carry = !chiefRequest && model.selected == failure.key && composeKey != key && draft(for: key).isEmpty
+            let carried = carry ? composeKey.flatMap { drafts[$0] } : nil
+            let current = carried ?? drafts[key] ?? ConversationDraft()
+            if !current.isEmpty, current.answerTo != failure.draft.answerTo {
+                notice = "작성 중인 다른 답글을 마친 뒤 되살려 주세요."
+                return
+            }
             var files=failure.draft.attachments
             for file in current.attachments where !files.contains(file) {files.append(file)}
             guard files.count<=10 else {notice="첨부가 10개를 넘어 되살리지 못했어요. 지금 첨부를 줄인 뒤 다시 눌러 주세요.";return}
-            drafts[key]=ConversationDraft(text:[failure.draft.text,current.text].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"),attachments:files,picks:current.picks.isEmpty ? failure.draft.picks:current.picks)
+            if !chiefRequest { moveDraft(from:composeKey,to:key,carry:carry) }
+            drafts[key]=ConversationDraft(text:[failure.draft.text,current.text].filter{!$0.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}.joined(separator:"\n"),attachments:files,picks:current.picks.isEmpty ? failure.draft.picks:current.picks, answerTo: failure.draft.answerTo)
             failures.removeAll{$0.id==id}
             if chiefRequest { composeKey = key }
             else { model.select(key,notify:false,inHome:inHome) }
@@ -709,6 +756,12 @@ struct ConversationFailedSend: Identifiable {
     }
 
     func retrySaved(_ key:ConversationKey) async {
+        if let item = failures.first(where: { $0.key == key && $0.draft.answerTo != nil }) {
+            restoreFailure(item.id)
+            guard !failures.contains(where: { $0.id == item.id }) else { return }
+            await sendCurrent(for: key)
+            return
+        }
         if drafts[key]?.isEmpty != false,let item=failures.first(where:{$0.key==key}) {
             restoreFailure(item.id)
             guard !failures.contains(where:{$0.id==item.id}) else{return}
@@ -737,6 +790,7 @@ struct ConversationFailedSend: Identifiable {
         let home = !chiefRequest && (key.employee == HomeRoom.id || homeNew)
         let channel=home ? model.homeChannel:nil,picked=draft.picks.first
         var outgoing=draft,target=key
+        var recipient: String?
         if channel != nil {outgoing.text=model.home.channelPost(draft.text,picked:picked)}
         guard !outgoing.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !outgoing.attachments.isEmpty else{return}
         if chiefRequest {
@@ -744,6 +798,9 @@ struct ConversationFailedSend: Identifiable {
             guard model.projectRoomAllowed(room), let project = model.groups[room], project.archived != true else { return }
             guard projectChiefAvailable else { return }
             target = ConversationKey(employee: Self.projectChiefID, thread: UUID().uuidString.lowercased())
+        } else if let id = draft.answerTo {
+            guard let request = projectReply(id, in: key) else { return }
+            recipient = request.speaker
         } else if home {
             let employee:String
             if let channel {employee=channel.id}
@@ -764,7 +821,7 @@ struct ConversationFailedSend: Identifiable {
             saveFailure(target,draft:outgoing,reason:reason,shown:shown,place:source);drafts[source]=ConversationDraft();notifyChange();return
         }
         drafts[source]=ConversationDraft()
-        _=await transmit(target,draft:outgoing,place:source,shown:shown)
+        _=await transmit(target,draft:outgoing,place:source,recipient:recipient,shown:shown)
     }
     private func transmit(_ key:ConversationKey,draft:ConversationDraft,bubble:Bool=false,place:ConversationKey?=nil,recipient:String?=nil,shown:String?=nil) async ->Bool {
         let id = UUID().uuidString.lowercased(), address = client.store.settings.address, epoch = client.connectionEpoch
@@ -789,8 +846,11 @@ struct ConversationFailedSend: Identifiable {
                 notifyChange()
                 return false
             }
-            try await client.send(["v":1, "type":"send", "id":id, "thread":key.thread,
-                                   "text":draft.text.trimmingCharacters(in:.whitespacesAndNewlines), "client_msg_id":id, "files":uploaded.map(\.fileID)].merging(destination){$1})
+            var frame = ["v":1, "type":"send", "id":id, "thread":key.thread,
+                         "text":draft.text.trimmingCharacters(in:.whitespacesAndNewlines), "client_msg_id":id,
+                         "files":uploaded.map(\.fileID)].merging(destination){$1}
+            if let answerTo = draft.answerTo { frame["answer_to"] = answerTo }
+            try await client.send(frame)
             model.markThreadRead(key)
             stoppedTargets.removeValue(forKey:key);if canInterrupt(key) {interruptions[key]=clock()}
         } catch {

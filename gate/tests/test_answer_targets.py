@@ -1,4 +1,4 @@
-"""AT87: reply targets are durable server output, never an owner-supplied send field."""
+"""AT87: Legacy and DM reply targets are durable server output from issued clicks."""
 import uuid
 
 import pytest

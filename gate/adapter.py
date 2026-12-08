@@ -722,7 +722,16 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 if row.get("role") == "owner" and row.get("client_msg_id") == frame["client_msg_id"]:
                     await conn.send(self.server.project(row, conn))
                     return True
-            targets = ([employee] if frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
+            answer_to = frame.get("answer_to")
+            if answer_to and raw is None:
+                request = self.journal.message(answer_to)
+                if (not room or not request or request["role"] != "employee"
+                        or request.get("room") != room_id or request["thread"] != thread
+                        or request["employee"] != employee or request.get("buttons") or request.get("checklist")
+                        or request.get("reply_state") in {"answered", "closed"}):
+                    await self.server.error("button_expired", frame.get("id"), conn)
+                    return
+            targets = ([employee] if answer_to or frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
             if not set(targets) <= known:
                 await self.server.error("unknown_employee", frame.get("id"), conn)
                 return

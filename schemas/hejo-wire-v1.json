@@ -389,6 +389,10 @@
           "type": "boolean",
           "description": "Advertised only to clients that request room_create_id in hello.features."
         },
+        "project_reply_to": {
+          "type": "boolean",
+          "description": "Advertised only to clients requesting correlated project draft replies in hello.features."
+        },
         "rooms": {
           "type": "array",
           "items": {
@@ -628,6 +632,11 @@
         },
         "room": {
           "$ref": "#/$defs/thread"
+        },
+        "answer_to": {
+          "type": "string",
+          "minLength": 1,
+          "description": "For negotiated project replies, the live employee draft in the same room and thread."
         }
       },
       "required": [
@@ -637,6 +646,9 @@
         "text",
         "client_msg_id"
       ],
+      "dependentRequired": {
+        "answer_to": ["room", "thread"]
+      },
       "additionalProperties": false
     },
     "message": {

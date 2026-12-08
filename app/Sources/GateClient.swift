@@ -23,7 +23,8 @@ struct ReconnectDelay {
 }
 @MainActor final class GateClient {
     private static let roomCreateIDFeature = "room_create_id"
-    static let features = ["rooms", "telegram", roomCreateIDFeature]
+    private static let projectReplyFeature = "project_reply_to"
+    static let features = ["rooms", "telegram", roomCreateIDFeature, projectReplyFeature]
     lazy var telegram = TelegramState { [weak self] frame in
         guard let self else { throw GateFailure.notConnected }
         try await self.send(frame)
@@ -42,10 +43,12 @@ struct ReconnectDelay {
     private var backoff = ReconnectDelay()
     private var syncing = false
     private(set) var supportsRoomCreateID = false
+    private(set) var supportsProjectReply = false
     private var welcomed = false {
         didSet {
             if !welcomed {
                 supportsRoomCreateID = false
+                supportsProjectReply = false
                 if oldValue { onDisconnected?() }
             }
         }
@@ -179,8 +182,12 @@ struct ReconnectDelay {
                 guard saved else { status = .storageError; return false }
                 token = issued; pairCode = nil; signInFields = nil
             }
-            let advertised = frame[Self.roomCreateIDFeature] as? NSNumber
-            supportsRoomCreateID = advertised.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
+            func advertised(_ name: String) -> Bool {
+                guard let value = frame[name] as? NSNumber else { return false }
+                return CFGetTypeID(value) == CFBooleanGetTypeID() && value.boolValue
+            }
+            supportsRoomCreateID = advertised(Self.roomCreateIDFeature)
+            supportsProjectReply = advertised(Self.projectReplyFeature)
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":

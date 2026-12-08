@@ -466,6 +466,8 @@ class GateServer:
                 welcome["rooms"] = list(self.adapter.journal.rooms.values())
             if "room_create_id" in conn.features:
                 welcome["room_create_id"] = True
+            if "project_reply_to" in conn.features:
+                welcome["project_reply_to"] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)
@@ -521,7 +523,10 @@ class GateServer:
                         else:
                             await self.sync(conn, frame["since"], frame["id"])
                     elif frame["type"] == "send":
-                        await self.adapter.receive(frame, conn)
+                        if "answer_to" in frame and "project_reply_to" not in conn.features:
+                            await self.error("invalid_frame", frame.get("id"), conn)
+                        else:
+                            await self.adapter.receive(frame, conn)
                     elif frame["type"] == "click":
                         await self.adapter.click(frame, conn)
                     elif frame["type"] == "thread_delete":

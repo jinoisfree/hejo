@@ -87,7 +87,7 @@ enum ThreadAssessment {
         func matches(_ name:String)->Bool { patterns[name]!.firstMatch(in:own,range:NSRange(own.startIndex...,in:own)) != nil }
         return !matches("nothingWaiting") && (matches("approval1") || matches("approval2"))
     }
-    static func assess(_ lines:[ConversationMessage],confirmed:Set<String> = [])->Result {
+    static func assess(_ lines:[ConversationMessage],confirmed:Set<String> = [], project: Bool = false)->Result {
         let posts=lines.filter{$0.role=="owner" || !ThreadTools.thinking($0.text)}
         let asks=posts.indices.filter{index in
             let p=posts[index]
@@ -95,7 +95,18 @@ enum ThreadAssessment {
         }
         guard let last=asks.last else{return Result()}
         func answer(_ index:Int)->Int? {posts.indices.dropFirst(index+1).first{posts[$0].role=="owner" && (posts[$0].answerTo==nil || posts[$0].answerTo==posts[index].id)}}
-        let asked=answer(last)==nil ? last:asks.reversed().first{answer($0)==nil && !posts[$0].buttons.isEmpty} ?? last
+        func awaiting(_ index: Int) -> Bool {
+            let request = posts[index]
+            return !confirmed.contains(request.id) && request.replyState != "answered"
+                && request.replyState != "closed" && answer(index) == nil
+        }
+        let projectWaiting = project ? asks.filter {
+            awaiting($0) && (ReplyButtonPolicy.suppliesProjectActions(posts[$0]) || !posts[$0].buttons.isEmpty)
+        } : []
+        let legacyAsked = answer(last)==nil ? last:asks.reversed().first{answer($0)==nil && !posts[$0].buttons.isEmpty} ?? last
+        let asked: Int
+        if let latest = projectWaiting.last, !awaiting(legacyAsked) || latest > legacyAsked { asked = latest }
+        else { asked = legacyAsked }
         let request=posts[asked],answered=answer(asked)
         let said=answered.map{posts[$0].text.trimmingCharacters(in:CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)).lowercased()} ?? ""
         let finished=yes.contains(said) && answered.map{index in posts.indices.dropFirst(index+1).contains{posts[$0].role=="employee"}} == true
@@ -109,8 +120,16 @@ enum ThreadAssessment {
             return p.role=="employee" && !p.buttons.isEmpty && p.replyState != "answered" && p.replyState != "closed" && answer(index)==nil
         }
         result.buttons=waiting.count>=2 ? Set(waiting.map{posts[$0].id}):Set(result.pending.map{[$0.id]} ?? [])
+        result.buttons.formUnion(projectWaiting.map { posts[$0].id })
         return result
     }
+}
+
+enum ProjectDraftAction: String, CaseIterable {
+    case approve = "승인"
+    case reject = "거절"
+    case opinion = "의견"
+    case close = "종결"
 }
 
 enum ReplyButtonPolicy {
@@ -124,6 +143,11 @@ enum ReplyButtonPolicy {
         (["제작해", "수정", "취소"], "제작해 = 이 제작안대로 만들기, 수정 = 고칠 점 말하기, 취소 = 만들지 않기"),
         (["다운", "수정", "종결"], "다운 = 받은 파일 저장, 수정 = 고칠 점 말하기, 종결 = 이 작업 끝내기"),
     ]
+
+    static func suppliesProjectActions(_ message: ConversationMessage) -> Bool {
+        message.role == "employee" && message.buttons.isEmpty && message.checklist == nil
+            && !contexts.contains { message.text.contains($0.legend) }
+    }
 
     static func word(_ label: String) -> String {
         guard label.hasPrefix(":"), let end = label.dropFirst().firstIndex(of: ":") else { return label }

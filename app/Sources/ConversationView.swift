@@ -69,6 +69,13 @@ import UniformTypeIdentifiers
         ConversationSidebar.isList(groupID == nil ? sidebarWidth : chatColumns.sidebar)
     }
     private var renderedSidebarUsesList = false
+    private let projectActionWidth: CGFloat = 38
+    private let projectActionGap: CGFloat = 4
+    private var renderedProjectActionColumns = 0
+    private var projectActionColumns: Int {
+        let available = chatColumns.contentWidth - 2 * (ThreadAppearance.inset + ChatMetrics.horizontalInset) - 43
+        return available >= 4 * projectActionWidth + 3 * projectActionGap ? 4 : 2
+    }
     let noticeBar=WorkspaceDocumentStack(), failureBar=WorkspaceDocumentStack()
     private let failureScroll = NSScrollView()
     private(set) var searchGroups:[WorkspaceSearch.Group]=[]
@@ -569,7 +576,9 @@ import UniformTypeIdentifiers
     func handleWorkspaceKey(_ event:NSEvent)->Bool {
         if event.modifierFlags.contains(.command),["f","ㄹ"].contains(event.charactersIgnoringModifiers?.lowercased() ?? "") {openSearch();return true}
         if let input=window?.firstResponder as? NSTextView,input.hasMarkedText() {return false}
-        if groupID != nil { return event.keyCode == 53 && roomThreadList.clearSearch() }
+        if groupID != nil {
+            return event.keyCode == 53 && (roomThreadList.clearSearch() || controller.cancelProjectOpinion())
+        }
         guard searchOpen else{return false}
         switch event.keyCode {
         case 53:return closeSearchIfOpen()
@@ -746,6 +755,9 @@ import UniformTypeIdentifiers
     var composerPrompt:String {
         let model=controller.model
         if groupID != nil, projectRequestMode { return projectRequestTitle }
+        if let id = controller.draft.answerTo, let request = model.messages[id] {
+            return "의견 · " + model.name(request.speaker)
+        }
         if !replyMode,let writing=interruptible {
             let speaker=model.typingPeople[writing]?.keys.sorted().first ?? writing.employee
             return model.name(speaker)+"에게 끼어들기…"
@@ -838,6 +850,7 @@ import UniformTypeIdentifiers
             updateSidebarRows()
             ThreeTapDiagnostics.endSpan("refresh_sidebar", phase); phase = ThreeTapDiagnostics.startSpan()
             if let room = groupID, let selected {
+                renderedProjectActionColumns = projectActionColumns
                 showRoomThreads(room, selected: selected)
                 ThreeTapDiagnostics.endSpan("refresh_cards", phase); phase = ThreeTapDiagnostics.startSpan()
             } else if let selected {
@@ -898,8 +911,14 @@ import UniformTypeIdentifiers
             newButton.setAccessibilityLabel(newButton.title+(newButton.chosen ? ", 선택됨":""))
             for button in [replyButton,newButton,sendButton] { button.needsDisplay=true }
             modeMotion.target(replyMode ? 1:0,now:motionTime(),immediate:reduceMotion())
-            notice.stringValue = projectRequestMode && !controller.projectChiefAvailable
-                ? ConversationController.projectChiefUnavailable : controller.notice
+            if projectRequestMode && !controller.projectChiefAvailable {
+                notice.stringValue = ConversationController.projectChiefUnavailable
+            } else if let id = draft.answerTo, controller.notice.isEmpty {
+                if controller.canSend && !controller.client.supportsProjectReply { notice.stringValue = ConversationController.projectReplyUpgrade }
+                else if let target = model.messages[id] {
+                    notice.stringValue = "의견 · " + model.name(target.speaker) + " · Esc 취소"
+                } else { notice.stringValue = "원래 요청을 찾을 수 없어요. Esc로 의견을 취소하세요." }
+            } else { notice.stringValue = controller.notice }
             ThreeTapDiagnostics.endSpan("refresh_composer", phase); phase = ThreeTapDiagnostics.startSpan()
             refreshWorkspaceBars();scheduleSearch()
             ThreeTapDiagnostics.endSpan("refresh_workspace", phase); phase = ThreeTapDiagnostics.startSpan()
@@ -941,7 +960,8 @@ import UniformTypeIdentifiers
         let span = ThreeTapDiagnostics.startBeforeFirstTickSpan()
         defer { ThreeTapDiagnostics.endSpan("conversation_layout", span) }
         super.layout()
-        if renderedSidebarUsesList != sidebarUsesList { refresh() }
+        if renderedSidebarUsesList != sidebarUsesList
+            || groupID != nil && renderedProjectActionColumns != projectActionColumns { refresh() }
         let columns = chatColumns
         let w = bounds.width, h = bounds.height
         let grouped = groupID != nil, list = sidebarUsesList
@@ -1262,7 +1282,12 @@ import UniformTypeIdentifiers
         draftHint.stringValue=composerPrompt
         draftHint.isHidden = !editor.editor.string.isEmpty
         editor.editor.setAccessibilityLabel(draftHint.stringValue+" · Enter 보내기, Shift Enter 줄바꿈")
-        sendButton.isEnabled=model.selected != nil && sendTarget != nil && controller.canSend && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
+        let scopedReplyReady = draft.answerTo.map { id in
+            controller.client.supportsProjectReply && !controller.projectReplyInFlight(id)
+                && model.pendingProjectDraft(id) != nil
+        } ?? true
+        sendButton.isEnabled=model.selected != nil && sendTarget != nil && controller.canSend && scopedReplyReady
+            && (!draft.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty)
         sendButton.needsDisplay=true
     }
     func textDidChange(_ notification:Notification) {
@@ -1389,6 +1414,55 @@ import UniformTypeIdentifiers
             bell:model.bell(thread.key),onBell:{ [weak self] in self?.controller.model.toggleBell(thread.key) },clickCard:pick,textClick:!expanded && foldable ? pick:nil,
             bubbleWidth:max(ChatMetrics.minimumBubbleWidth,(chatColumns.contentWidth)*ChatMetrics.bubbleWidthFraction),quiet:quiet,expanded:expanded,replyTarget:target)
     }
+    private func projectActions(_ message: ConversationMessage) -> NativeThreadCard.Piece {
+        let buttonWidth = projectActionWidth, spacing = projectActionGap
+        let perRow = projectActionColumns
+        let actions = ProjectDraftAction.allCases
+        let height: CGFloat = perRow == 4 ? 32 : 66
+        return .accessory(id: message.id + ":project-actions", height: height, view: { [weak self] in
+            let column = NSStackView()
+            column.orientation = .vertical
+            column.alignment = .leading
+            column.spacing = spacing
+            for start in stride(from: 0, to: actions.count, by: perRow) {
+                let row = NSStackView()
+                row.orientation = .horizontal
+                row.spacing = spacing
+                for action in actions[start..<min(start + perRow, actions.count)] {
+                    let button = FileChip(title: action.rawValue)
+                    button.replyWord = action.rawValue
+                    button.isBordered = false
+                    button.setAccessibilityLabel(action.rawValue)
+                    button.widthAnchor.constraint(equalToConstant: buttonWidth).isActive = true
+                    button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+                    let sends = action == .approve || action == .reject
+                    let supported = self?.controller.client.supportsProjectReply == true
+                    let busy = self?.controller.projectReplyInFlight(message.id) == true
+                    button.isEnabled = !busy && (!sends || supported && self?.controller.canSend == true)
+                    if sends && !supported { button.toolTip = ConversationController.projectReplyUpgrade }
+                    else if action == .close { button.toolTip = "이 요청의 처리 필요 표시를 해제해요." }
+                    else { button.toolTip = action.rawValue }
+                    button.invoke = { [weak self] in
+                        guard let self, let current = self.controller.model.pendingProjectDraft(message.id),
+                              !self.controller.projectReplyInFlight(current.id) else { return }
+                        switch action {
+                        case .approve, .reject: Task { await self.controller.answerProjectDraft(action, message: current) }
+                        case .opinion:
+                            self.chooseThread(current.key)
+                            self.controller.setProjectOpinion(current)
+                            self.window?.makeFirstResponder(self.editor.editor)
+                        case .close: self.controller.closeProjectDraft(current)
+                        }
+                    }
+                    row.addArrangedSubview(button)
+                }
+                column.addArrangedSubview(row)
+            }
+            let accessory = MessageAccessory(column, limit: CGFloat(perRow) * (buttonWidth + spacing) - spacing, top: 2)
+            accessory.setAccessibilityIdentifier(message.id + ":project-actions")
+            return accessory
+        })
+    }
     static let unavailableReply="정해진 버튼이 아니라 누를 수 없어요. 이 스레드에 글로 답해 주세요."
     private func postPieces(_ message:ConversationMessage,conversational:Bool,edge:NSColor?,extras:Bool=true,continuation:Bool=false)->[NativeThreadCard.Piece] {
         let dark=effectiveAppearance.bestMatch(from:[.darkAqua,.aqua]) == .darkAqua, mine=message.role == "owner"
@@ -1490,13 +1564,16 @@ import UniformTypeIdentifiers
             }))
         }
         let pending=controller.model.assessment(message.key).buttons.contains(message.id)
+        let projectDraft = pending && controller.model.pendingProjectDraft(message.id) != nil
         if let checklist=controller.checklistSelection(message),pending {
             pieces.append(.accessory(id:message.id+":checklist",height:ReplyChecklistView.height(checklist.items,width:max(1,chatColumns.contentWidth-36-43),selected:Set(checklist.selected)),view:{ [weak self] in
                 let choices=ReplyChecklistView(checklist,changed:{ [weak self] selected in self?.controller.selectChecklist(message,selected:selected) }) { [weak self] text in Task {await self?.controller.sendText(text,key:message.key,recipient:message.speaker)} }
                 return MessageAccessory(choices,limit:10000)
             }))
         }
-        if pending,message.checklist==nil {
+        if projectDraft {
+            pieces.append(projectActions(message))
+        } else if pending, message.checklist==nil {
             let labels=message.buttons.isEmpty ? ReplyButtonPolicy.standard:message.buttons.map(\.label)
             let pressable=message.buttons.contains{$0.kind != "reply"} || ReplyButtonPolicy.pressable(labels,message:message)
             pieces.append(.accessory(id:message.id+":buttons",height:32,view:{ [weak self] in
@@ -1532,7 +1609,8 @@ import UniformTypeIdentifiers
             let rest=postPieces(detail,conversational:false,edge:edge,extras:false).map { piece -> NativeThreadCard.Piece in
                 if case .post(var post)=piece {post.continuation=true;return .post(post)};return piece
             }
-            return first+Array(pieces.dropFirst())+rest
+            let accessories = Array(pieces.dropFirst())
+            return projectDraft ? first + rest + accessories : first + accessories + rest
         }
         return pieces
     }

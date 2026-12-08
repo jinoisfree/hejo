@@ -40,7 +40,7 @@ import AppKit
     await state.query()
     state.receive(["type": "error", "ref": outgoing.last!["id"]!, "code": "unexpected_frame"])
     try check(section.status.stringValue == "서버가 지원하지 않음" && !section.pair.isEnabled, "AT-HT-52 legacy gate")
-    try check(GateClient.features == ["rooms", "telegram", "room_create_id"], "AT-HT-51 advertised features")
+    try check(GateClient.features == ["rooms", "telegram", "room_create_id", "project_reply_to"], "AT-HT-51 advertised features")
     let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let client = GateClient(store: try LocalStore(directory: root), credentials: MemoryCredentials())
@@ -50,7 +50,12 @@ import AppKit
     _ = try await client.receive(["v": 1, "type": "telegram_status", "platform_ready": true, "paired": true, "enabled": true, "topic_problem": false])
     try check(client.telegram.enabled && client.telegram.paired, "AT-HT-50 GateClient dispatch")
     try check(forwarded == ["welcome"], "AT-HT-50 feature state stays out of conversations")
+    _ = try await client.receive(["v": 1, "type": "welcome", "project_reply_to": 1])
+    try check(!client.supportsProjectReply, "project reply requires a JSON boolean")
+    _ = try await client.receive(["v": 1, "type": "welcome", "project_reply_to": true])
+    try check(client.supportsProjectReply, "current welcome enables project reply targeting")
     client.stop()
-    try check(client.telegram.code == nil && client.telegram.support == .unknown, "AT-HT-50 stop clears state")
+    try check(!client.supportsProjectReply && client.telegram.code == nil && client.telegram.support == .unknown,
+              "AT-HT-50 stop clears negotiated state")
     print("AT-HT-50~52 PASS")
 }
