@@ -90,9 +90,10 @@ async def main(binary, captures):
 
     async def checkpoint(request):
         step = request.match_info["step"]
-        if step in {"1", "7", "8"}:
+        if step in {"1", "7", "8", "no-chief"}:
+            employees = waiting if step == "no-chief" else roster(int(step))
             for ws in tuple(clients):
-                await emit(ws, dict(v=1, type="roster", ref="fixture", employees=roster(int(step))))
+                await emit(ws, dict(v=1, type="roster", ref="fixture", employees=employees))
         return web.json_response(counts)
 
     async def upload(_):

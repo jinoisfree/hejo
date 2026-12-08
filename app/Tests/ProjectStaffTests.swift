@@ -11,7 +11,8 @@ import AppKit
     let controller = try testConversation(client: client), model = controller.model
     let view = ConversationView(controller: controller, clipboardArea: root.appendingPathComponent("clipboard"))
     let panel = view.projectStaff
-    view.reduceMotion = { true }
+    var reducedMotion = true
+    view.reduceMotion = { reducedMotion }
     let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 620),
                           styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -47,6 +48,33 @@ import AppKit
     func figure(_ label: String) -> [NSImageView] {
         homeDescendants(panel, NSImageView.self).filter { !$0.isHidden && $0.isAccessibilityElement() && $0.accessibilityLabel() == label }
     }
+    @discardableResult
+    func checkRoute(to destination: String?) throws -> ProjectStaffPanel.WorkRoute {
+        layout()
+        let routes = homeDescendants(panel, ProjectStaffPanel.WorkRoute.self)
+        let route = try homeRequire(routes.first, "static work route")
+        let owners = figure("사용자")
+        let owner = try homeRequire(owners.first, "single user")
+        let document = try homeRequire(panel.documentView, "staff panel document")
+        try check(routes.count == 1 && owners.count == 1 && owner.frame.midX == document.bounds.midX,
+                  "work area has only one centered user and one static line view")
+        if let destination {
+            let targets = figure(destination)
+            let target = try homeRequire(targets.first, "visible route destination")
+            try check(targets.count == 1 && !route.isHidden && route.frame.width == 1
+                      && route.frame.height > 0 && route.frame.midX == owner.frame.midX
+                      && route.frame.midX == target.frame.midX
+                      && route.frame.minY == owner.frame.maxY && route.frame.maxY == target.frame.minY,
+                      "one vertical segment connects the exact user and destination portraits")
+            try check(queue().allSatisfy { $0.frame.minY > route.frame.maxY }
+                      && (route.layer?.animationKeys()?.isEmpty ?? true),
+                      "the route is static and above every waiting portrait")
+        } else {
+            try check(route.isHidden && route.frame.isEmpty, "no default line without a chief")
+        }
+        return route
+    }
+
     func controlsFit() -> Bool {
         let controls = homeDescendants(panel, NSButton.self).filter { !$0.isHidden }
         return controls.allSatisfy {
@@ -107,7 +135,14 @@ import AppKit
               && panel.frame.width == roomScroll.frame.width, "panel is above the existing room table in the same column")
     try check(queueNames() == names(1...1) && button("대기 직원 더보기") == nil, "one waiting employee has no overflow")
     let chiefLabel = "비서실장 · 시험 기본 프로필"
-    try check(figure(chiefLabel).count == 1, "the single chief portrait has an accessibility name")
+    let defaultRoute = try checkRoute(to: chiefLabel)
+    let routeBitmap = try homeRequire(defaultRoute.bitmapImageRepForCachingDisplay(in: defaultRoute.bounds), "route bitmap")
+    defaultRoute.cacheDisplay(in: defaultRoute.bounds, to: routeBitmap)
+    let ink = try homeRequire(routeBitmap.colorAt(x: 0, y: routeBitmap.pixelsHigh / 2)?.usingColorSpace(.sRGB), "route ink")
+    try check(ink.alphaComponent > 0.9 && abs(ink.redComponent - ink.greenComponent) < 0.02
+              && abs(ink.greenComponent - ink.blueComponent) < 0.02 && (0.3...0.7).contains(ink.redComponent),
+              "AppKit draws a visible neutral gray segment")
+    try capture("default-route.png")
     try check(queue().allSatisfy { $0.title.isEmpty && $0.toolTip == $0.accessibilityLabel() },
               "waiting portraits expose names through tooltip and accessibility")
     let portraitData = try homeRequire(queue().first?.image?.tiffRepresentation, "rendered roster picture")
@@ -115,11 +150,20 @@ import AppKit
     let center = try homeRequire(portraitBitmap.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB), "picture color")
     try check(center.blueComponent > 0.65 && center.redComponent < 0.35, "panel renders the decoded server picture: \(center)")
     try capture("waiting-1.png")
+    reducedMotion = false
     try homeRequire(queue().first, "only waiting portrait").performClick(nil)
     try check(queue().isEmpty && figure("사용자").count == 1 && figure("시험 직원 1").count == 1,
               "one waiting employee can be previewed with an empty queue")
+    let normalMotionRoute = try checkRoute(to: "시험 직원 1").frame
+    let chief = try homeRequire(figure(chiefLabel).first, "chief remains at the side")
+    try check(!normalMotionRoute.intersects(chief.frame), "the direct path bypasses the chief portrait")
+    reducedMotion = true
+    view.refresh()
+    try check(checkRoute(to: "시험 직원 1").frame == normalMotionRoute, "reduce motion uses the same static route")
+    try capture("direct-route.png")
     try homeRequire(button("미리보기 취소"), "single-employee cancel").performClick(nil)
     try check(queueNames() == names(1...1), "single-employee cancellation restores the portrait")
+    try checkRoute(to: chiefLabel)
     try checkWorkspace()
 
     _ = try await metric("7")
@@ -186,14 +230,17 @@ import AppKit
     let eighth = try homeRequire(queue().last, "eighth employee for preview")
     try more.keyDown(with: keyEvent(48, "\t"))
     try eighth.keyDown(with: keyEvent(36, "\r"))
-    try check(figure("시험 직원 8").count == 1 && figure("사용자").count == 1, "Return previews the chosen employee and one user")
+    try checkRoute(to: "시험 직원 8")
     let cancel = try homeRequire(button("미리보기 취소"), "cancel button")
     try cancel.keyDown(with: keyEvent(49, " "))
-    try check(queueNames() == names(1...7) && button("대기 직원 더보기") != nil && figure("사용자").isEmpty,
+    try check(queueNames() == names(1...7) && button("대기 직원 더보기") != nil && figure("시험 직원 8").isEmpty,
               "cancelling the overflow choice restores the initial queue and more control")
+    try checkRoute(to: chiefLabel)
     try checkWorkspace()
 
     window.setContentSize(NSSize(width: PetLayout.minimumChatSize.width, height: 430))
+    try checkRoute(to: chiefLabel)
+    try capture("minimum-default-route.png")
     _ = try checkOverflow(capturePrefix: "minimum-")
     let first = try homeRequire(queue().first, "first waiting portrait")
     let firstSlotX = first.frame.minX
@@ -206,6 +253,7 @@ import AppKit
     try check(figure("사용자").count == 1 && figure(chiefLabel).count == 1
                   && user.frame.midX == preview.frame.midX && user.frame.minY < preview.frame.minY,
               "preview centers one user above the selected staff, with a single chief slot")
+    try checkRoute(to: "시험 직원 1")
     try checkWorkspace()
     try capture("minimum-preview.png")
 
@@ -213,6 +261,12 @@ import AppKit
     layout()
     try check(view.bounds.contains(panel.frame) && roomScroll.frame.height >= 44
               && panel.frame.maxY <= roomScroll.frame.minY, "shortest window preserves a scrollable room list")
+    let shortestRoute = try checkRoute(to: "시험 직원 1")
+    let shortestNodes = figure("사용자") + figure("시험 직원 1")
+    try check(([shortestRoute] + shortestNodes).allSatisfy {
+        panel.contentView.bounds.contains($0.convert($0.bounds, to: panel.contentView))
+    }, "both portraits and their connection fit in the shortest window")
+    try capture("shortest-direct-route.png")
     let threadList = view.roomThreadList
     threadList.search.stringValue = "선택한"
     threadList.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: threadList.search))
@@ -221,9 +275,34 @@ import AppKit
               && panel.contentView.bounds.contains(last.convert(last.bounds, to: panel.contentView)),
               "keyboard focus scrolls the queue into view in the shortest window")
     try check(view.handleWorkspaceKey(keyEvent(53, "\u{1b}")), "Escape cancels the preview")
-    try check(queueNames() == names(1...7) && figure("사용자").isEmpty && threadList.search.stringValue == "선택한",
+    try check(queueNames() == names(1...7) && figure("시험 직원 1").isEmpty && threadList.search.stringValue == "선택한",
               "Escape restores the original roster order and leaves the thread search alone")
+    try checkRoute(to: chiefLabel)
     try checkWorkspace()
+
+    window.setContentSize(NSSize(width: PetLayout.minimumChatSize.width, height: 430))
+    try homeRequire(queue().first, "employee to preview during a roster change").performClick(nil)
+    _ = try await metric("no-chief")
+    try await waitFor { !controller.projectChiefAvailable }
+    try check(figure(chiefLabel).isEmpty, "a missing chief has no portrait")
+    try checkRoute(to: "시험 직원 1")
+    try homeRequire(button("미리보기 취소"), "cancel without a chief").performClick(nil)
+    try checkRoute(to: nil)
+    try capture("missing-chief.png")
+
+    _ = try await metric("8")
+    try await waitFor { controller.projectChiefAvailable }
+    try checkRoute(to: chiefLabel)
+    try homeRequire(button("대기 직원 더보기"), "more after roster restoration").performClick(nil)
+    try homeRequire(queue().last, "employee to be removed").performClick(nil)
+    try checkRoute(to: "시험 직원 8")
+    _ = try await metric("7")
+    try await waitFor { model.employees.count == 8 }
+    try check(figure("시험 직원 8").isEmpty && button("미리보기 취소") == nil,
+              "removed selected employee clears the stale preview")
+    try checkRoute(to: chiefLabel)
+    try checkWorkspace()
+    print("AT-PD-04A STATIC ROUTE default=chief direct=selected cancel=default removed_chief=no_route removed_selected=default gray=verified")
 
     let counts = try await metric()
     try check(counts["sends"] == 0 && counts["uploads"] == 0 && (counts["pictures"] ?? 0) > 0,

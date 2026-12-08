@@ -19,6 +19,15 @@ import AppKit
         override var isFlipped: Bool { true }
     }
 
+    final class WorkRoute: NSView {
+        override func draw(_ dirtyRect: NSRect) {
+            NSColor.gray.setFill()
+            bounds.fill()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     private final class PreviewButton: NSButton {
         var invoke: (() -> Void)?
         weak var panel: ProjectStaffPanel?
@@ -55,6 +64,7 @@ import AppKit
 
     private static let limit = 7
     private let surface = Document()
+    private let workRoute = WorkRoute()
     private let chiefImage = NSImageView()
     private let chiefLabel = NSTextField(labelWithString: "실장")
     private let previewLabel = NSTextField(labelWithString: "미리보기")
@@ -101,6 +111,8 @@ import AppKit
         ownerImage.image = ownerSymbol?.withSymbolConfiguration(.init(pointSize: 18, weight: .regular))
         for image in [chiefImage, ownerImage, staffImage] { image.setAccessibilityElement(true) }
         chiefLabel.setAccessibilityElement(false)
+        workRoute.setAccessibilityElement(false)
+        workRoute.isHidden = true
         ownerImage.contentTintColor = .secondaryLabelColor
         describe(ownerImage, "사용자")
         describe(cancel, "미리보기 취소")
@@ -110,7 +122,7 @@ import AppKit
         cancel.panel = self
         more.invoke = { [weak self] in self?.toggleExpansion() }
         cancel.invoke = { [weak self] in _ = self?.cancelPreview() }
-        for view in [chiefImage, chiefLabel, previewLabel, ownerImage, staffImage, cancel, more] {
+        for view in [workRoute, chiefImage, chiefLabel, previewLabel, ownerImage, staffImage, cancel, more] {
             surface.addSubview(view)
         }
     }
@@ -175,8 +187,8 @@ import AppKit
             describe(staffImage, active.name)
         }
         chiefImage.isHidden = chief == nil
-        chiefLabel.isHidden = chief == nil
-        for view in [previewLabel, ownerImage, staffImage, cancel] { view.isHidden = selected == nil }
+        ownerImage.isHidden = scope == nil
+        for view in [previewLabel, staffImage, cancel] { view.isHidden = selected == nil }
 
         let shown = Set(visible.map(\.id))
         for id in Set(buttons.keys).subtracting(shown) { buttons.removeValue(forKey: id)?.removeFromSuperview() }
@@ -240,14 +252,44 @@ import AppKit
         return rows(controls.prefix(baseCount)) + rows(controls.dropFirst(baseCount))
     }
 
-    private var headerHeight: CGFloat { (chief == nil ? 0 : 22) + (selected == nil ? 0 : 62) }
+    private var workHeight: CGFloat {
+        guard scope != nil else { return 0 }
+        if selected != nil { return 62 }
+        return chief == nil ? 22 : 48
+    }
     private func contentHeight(rowCount: Int) -> CGFloat {
-        guard rowCount > 0 || headerHeight > 0 else { return 0 }
-        return inset * 2 + headerHeight + CGFloat(rowCount) * (tile + gap)
+        guard rowCount > 0 || workHeight > 0 else { return 0 }
+        return inset * 2 + workHeight + CGFloat(rowCount) * (tile + gap)
     }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
         contentHeight(rowCount: queueRows(width: width).count)
+    }
+
+    private func layoutWorkArea(width: CGFloat) {
+        let preview = selected != nil
+        let faceSize: CGFloat = 18
+        let faceX = (width - faceSize) / 2
+        previewLabel.frame = CGRect(x: 0, y: inset, width: width, height: 14)
+        cancel.frame = CGRect(x: max(0, width - 17), y: inset, width: 15, height: 15)
+        ownerImage.frame = CGRect(x: faceX, y: inset + (preview ? 14 : 0), width: faceSize, height: faceSize)
+        let targetY = ownerImage.frame.maxY + 8
+        staffImage.frame = CGRect(x: faceX, y: targetY, width: faceSize, height: faceSize)
+        // Keep the chief's portrait available at the side of a direct preview.
+        chiefImage.frame = CGRect(x: preview ? inset + 1 : (width - portraitSize) / 2,
+                                  y: preview ? ownerImage.frame.minY : targetY,
+                                  width: portraitSize, height: portraitSize)
+        let labelX = chiefImage.frame.maxX + 3
+        let labelLimit = (preview ? ownerImage.frame.minX : width) - inset
+        let labelWidth = max(0, labelLimit - labelX)
+        chiefLabel.frame = CGRect(x: labelX, y: chiefImage.frame.minY + 2, width: labelWidth, height: 15)
+        chiefLabel.isHidden = chief == nil || (preview && labelWidth < 22)
+
+        let target = preview ? staffImage : chiefImage
+        workRoute.isHidden = scope == nil || target.isHidden
+        workRoute.frame = workRoute.isHidden ? .zero : CGRect(
+            x: ownerImage.frame.midX - 0.5, y: ownerImage.frame.maxY,
+            width: 1, height: target.frame.minY - ownerImage.frame.maxY)
     }
 
     override func layout() {
@@ -259,16 +301,10 @@ import AppKit
             surface.setFrameSize(CGSize(width: width, height: height))
             keyOrderChanged = true
         }
-        chiefImage.frame = CGRect(x: inset + 1, y: inset + 1, width: portraitSize, height: portraitSize)
-        chiefLabel.frame = CGRect(x: inset + 22, y: inset + 3, width: max(0, width - 26), height: 15)
-        let previewY = inset + (chief == nil ? 0 : 22)
-        previewLabel.frame = CGRect(x: 0, y: previewY, width: width, height: 14)
-        cancel.frame = CGRect(x: max(0, width - 17), y: previewY, width: 15, height: 15)
-        ownerImage.frame = CGRect(x: (width - 18) / 2, y: previewY + 16, width: 18, height: 18)
-        staffImage.frame = CGRect(x: (width - 18) / 2, y: previewY + 38, width: 18, height: 18)
+        layoutWorkArea(width: width)
 
         for (row, buttons) in rows.enumerated() {
-            let y = inset + headerHeight + CGFloat(row) * (tile + gap)
+            let y = inset + workHeight + CGFloat(row) * (tile + gap)
             for (column, button) in buttons.enumerated() {
                 let x = inset + CGFloat(column) * (tile + gap)
                 button.frame = CGRect(x: x, y: y, width: tile, height: tile)
