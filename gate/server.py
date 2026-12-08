@@ -87,6 +87,8 @@ class Connection:
     overflow: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     hub_token: str = None  # set for hub-issued sign-ins; re-checked with the hub while connected
+    member_scope: str = None
+    project_chief_request: bool = False
     features: set = field(default_factory=set)
 
     history: object = None
@@ -100,6 +102,14 @@ class Connection:
     outgoing: deque = field(default_factory=deque)
     sender: object = None
     pong_deadline: float = None
+
+    @property
+    def project_followup(self):
+        return self.member_scope is not None and {"rooms", "project_report_follow", "project_followup_for"} <= self.features
+
+    @property
+    def assignment_follow(self):
+        return self.project_chief_request and self.project_followup and "project_assignment_follow" in self.features
 
     def enqueue(self, frame):
         done = asyncio.get_running_loop().create_future()
@@ -1055,7 +1065,33 @@ class GateServer:
 
         await asyncio.gather(*(close(conn) for conn in legacy))
 
-    async def broadcast(self, frame):
+    def project_delivery(self, request_id, assignment_id, stage, helper_id=None):
+        journal = self.adapter.journal
+        if not self.adapter.is_connected or journal is None:
+            return
+        original, assignment = journal.message(request_id), journal.message(assignment_id)
+        if (not original or not original.get("_meta", {}).get("project_chief_request") or not assignment
+                or assignment.get("_meta", {}).get("project_assignment_for") != request_id):
+            return
+        scope = original["_meta"].get("project_member_scope")
+        if not scope:
+            return
+        worker = assignment["_meta"]["project_assignee"]
+        frame = dict(v=1, type="project_delivery", request_id=request_id, assignment_id=assignment_id,
+                     stage=stage, employee=worker)
+        if helper_id:
+            row = journal.message(helper_id)
+            meta = row.get("_meta", {}) if row else {}
+            if (meta.get("project_assist_for") != request_id or meta.get("project_assignment_id") != assignment_id
+                    or meta.get("project_member_scope") != scope or meta.get("unavailable") or row["employee"] != worker):
+                return
+            frame.update(helper=meta["helper"], assist_id=helper_id)
+        for conn in tuple(self.connections):
+            if (not conn.replaying and conn.member_scope == scope and conn.assignment_follow
+                    and "project_delivery" in conn.features):
+                conn.enqueue(frame)
+
+    async def broadcast(self, frame, *, project_report=None, project_assignment=None):
         # All queue transitions are synchronous on the server loop. Socket backpressure
         # belongs to each connection, outside the journal's publication lane.
         for conn in tuple(self.connections):
@@ -1074,7 +1110,19 @@ class GateServer:
                     if len(conn.queue) > LIMITS["sync_queue"]:
                         conn.queue.clear(); conn.overflow = True
             else:
-                conn.enqueue(self.project(frame, conn))
+                live = self.project(frame, conn)
+                if project_report is not None and live["type"] == "message":
+                    request_id, member_scope, assignment_id = project_report
+                    if "project_report_follow" in conn.features and conn.member_scope == member_scope:
+                        if not assignment_id:
+                            live = dict(live, project_report_for=request_id)
+                        elif conn.assignment_follow:
+                            live = dict(live, project_report_for=request_id, project_assignment_id=assignment_id)
+                if project_assignment and conn.assignment_follow and live["type"] == "message":
+                    request_id, employee, member_scope = project_assignment
+                    if conn.member_scope == member_scope:
+                        live = dict(live, project_assignment_for=request_id, project_assignee=employee)
+                conn.enqueue(live)
 
     def project(self, frame, conn):
         room = self.adapter.journal.room_id(frame)
@@ -1184,6 +1232,7 @@ class GateServer:
             if self.adapter.journal.has_compact_rooms and not {'rooms', ROOM_MEMBERSHIP} <= features:
                 await ws.send_json({"v": 1, "type": "error", "code": "update_required", "ref": None})
                 return ws
+            member_scope = None
             paired = "token" not in hello
             peer = self.peer(request)
             auth, name, hub_token = self.adapter.auth, hello["device_name"], None
@@ -1198,7 +1247,16 @@ class GateServer:
                 elif "pair_code" in hello:
                     device_id, token = auth.pair(hello["pair_code"], name)
                 else:
-                    device_id, hub_token = await self.authenticate(hello["token"], fresh=True)
+                    if "project_chief_request" in features and self.adapter.hub.enabled:
+                        try:
+                            device_id = auth.authenticate(hello["token"])
+                        except AuthRejected as exc:
+                            if exc.reason != "unknown":
+                                raise
+                            hub_token = hello["token"]
+                            device_id, member_scope = await self.adapter.hub.verify(hub_token, fresh=True, include_member_scope=True)
+                    else:
+                        device_id, hub_token = await self.authenticate(hello["token"], fresh=True)
             except AuthRejected as exc:
                 if exc.reason == 'hub_unavailable':
                     # Old apps treat unknown pre-welcome frames as retryable protocol
@@ -1208,7 +1266,7 @@ class GateServer:
                 await ws.send_json({"v": 1, "type": "pair_rejected" if paired else "auth_rejected",
                                     "reason": exc.reason})
                 return ws
-            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=features)
+            conn = Connection(ws, device_id, replaying=True, hub_token=hub_token, features=features, member_scope=member_scope, project_chief_request=(member_scope is not None and self.adapter.project_assignment_enabled and "project_chief_request" in features))
             previous_cleanup = hello.get("cleanup_generation", 0)
             async with self.adapter._publish_lock:
                 journal = self.adapter.journal
@@ -1222,6 +1280,14 @@ class GateServer:
                     welcome = {"v": 1, "type": "welcome", "device_id": device_id,
                                "gate_version": "1.0.0", "employees": self.adapter.employees(),
                                "head_seq": journal.head, "owner": owner.profile(self.home)}
+                    if conn.project_chief_request:
+                        welcome["project_chief_request"] = True
+                        if conn.assignment_follow:
+                            welcome["project_report_follow"] = True
+                            welcome["project_followup_for"] = True
+                            welcome["project_assignment_follow"] = True
+                            if "project_delivery" in features:
+                                welcome["project_delivery"] = True
                     if "question_opinion" in features:
                         welcome["question_opinion"] = True
                     if 'rooms' in features:

@@ -1,13 +1,14 @@
 """Hermes platform plugin entry point."""
 import importlib.util
 import os
+from functools import partial
 
 
 def check_requirements():
     return all(importlib.util.find_spec(name) is not None for name in ("aiohttp", "jsonschema"))
 
 
-def create_adapter(config):
+def create_adapter(config, *, project_assignment_enabled=False):
     from hermes_constants import get_hermes_home
     from .adapter import HejoAdapter
     from .room_catalog import RoomCatalogProcess, decode_response, encode_request
@@ -29,7 +30,7 @@ def create_adapter(config):
         home / "bin" / "hermes-room-request",
         env={"PATH": os.environ.get("PATH", os.defpath), **process_env},
     )
-    return HejoAdapter(config, room_catalog=catalog, room_request_service=service)
+    return HejoAdapter(config, project_assignment_enabled=project_assignment_enabled, room_catalog=catalog, room_request_service=service)
 
 
 def apply_yaml_config(yaml_cfg, platform_cfg):
@@ -50,8 +51,17 @@ def parse_target(ref):
 def register(ctx):
     from .discord import attach_discord
     ctx.register_platform_handler("discord", attach_discord)
+    assignment_enabled = False
+    if callable(getattr(ctx, "register_middleware", None)):
+        from .project_turn import add_project_choices
+        ctx.register_middleware("llm_request", add_project_choices)
+        if callable(getattr(ctx, "register_tool", None)):
+            from .project_report import register_report_tool
+            from .project_assignment import register_assignment_tool
+            register_report_tool(ctx)
+            assignment_enabled = register_assignment_tool(ctx)
     ctx.register_platform(
-        name="hejo", label="hejo", adapter_factory=create_adapter,
+        name="hejo", label="hejo", adapter_factory=partial(create_adapter, project_assignment_enabled=assignment_enabled),
         check_fn=check_requirements, allowed_users_env="HEJO_ALLOWED_USERS",
         apply_yaml_config_fn=apply_yaml_config,
         is_connected=lambda config: config.enabled,

@@ -140,6 +140,9 @@
     },
     {
       "$ref": "#/$defs/cleanup_ack"
+    },
+    {
+      "$ref": "#/$defs/project_delivery"
     }
   ],
   "$defs": {
@@ -535,6 +538,24 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "project_chief_request": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting project assignments on a hub-authenticated member connection."
+        },
+        "project_report_follow": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting live project reports with rooms and authenticated member scope."
+        },
+        "project_assignment_follow": {
+          "type": "boolean"
+        },
+        "project_followup_for": {
+          "type": "boolean",
+          "description": "Advertised to clients requesting report replies on an authenticated report-follow connection."
+        },
+        "project_delivery": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -772,6 +793,13 @@
         },
         "room": {
           "$ref": "#/$defs/thread"
+        },
+        "project_chief_request": {
+          "const": true
+        },
+        "project_followup_for": {
+          "$ref": "#/$defs/thread",
+          "description": "For negotiated project follow-ups, the live report message in the same room and thread."
         }
       },
       "required": [
@@ -873,6 +901,20 @@
         "undo_until": {
           "type": "string",
           "minLength": 1
+        },
+        "project_assignment_for": {
+          "$ref": "#/$defs/thread"
+        },
+        "project_assignee": {
+          "type": "string",
+          "minLength": 1
+        },
+        "project_report_for": {
+          "$ref": "#/$defs/thread",
+          "description": "Original owner message ID on a negotiated live employee report in a room."
+        },
+        "project_assignment_id": {
+          "$ref": "#/$defs/thread"
         }
       },
       "required": [
@@ -1360,6 +1402,9 @@
         },
         {
           "$ref": "#/$defs/cleanup_page"
+        },
+        {
+          "$ref": "#/$defs/project_delivery"
         }
       ]
     },
@@ -3250,6 +3295,79 @@
         "type",
         "generation"
       ],
+      "additionalProperties": false
+    },
+    "project_delivery": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 1
+        },
+        "type": {
+          "const": "project_delivery"
+        },
+        "stage": {
+          "enum": [
+            "assigned",
+            "assisting",
+            "assisted"
+          ]
+        },
+        "request_id": {
+          "$ref": "#/$defs/thread"
+        },
+        "assignment_id": {
+          "$ref": "#/$defs/thread"
+        },
+        "employee": {
+          "type": "string",
+          "minLength": 1
+        },
+        "helper": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assist_id": {
+          "$ref": "#/$defs/thread"
+        }
+      },
+      "required": [
+        "v",
+        "type",
+        "stage",
+        "request_id",
+        "assignment_id",
+        "employee"
+      ],
+      "if": {
+        "properties": {
+          "stage": {
+            "const": "assigned"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "helper"
+              ]
+            },
+            {
+              "required": [
+                "assist_id"
+              ]
+            }
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "helper",
+          "assist_id"
+        ]
+      },
       "additionalProperties": false
     }
   },

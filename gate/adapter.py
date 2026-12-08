@@ -4,8 +4,8 @@ import hashlib
 from datetime import datetime, timedelta, timezone
 from weakref import WeakValueDictionary
 from dataclasses import replace
-from contextlib import asynccontextmanager, nullcontext
-from contextvars import ContextVar
+from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from contextvars import ContextVar, copy_context
 import mimetypes
 import logging
 import json
@@ -16,7 +16,7 @@ from gateway.config import Platform
 from gateway.platforms.base import BasePlatformAdapter, SendResult
 from gateway.platforms.event import MessageEvent
 from .auth import AuthStore
-from .hub import HubLink
+from .hub import HubLink, ProjectLayoutUnavailable, valid_member_scope
 from .journal import Journal, HejoJournalError
 from . import owner, roster, reply_rules
 from . import registrations as adapter_registry
@@ -24,7 +24,7 @@ from .registrations import delivery_scope as _delivery_scope
 from .registrations import project_delivery as _project_delivery
 from . import buttons as native_buttons
 from .hermes_modules import load as load_hermes_module
-from .files import FileStore, UnknownFile, RETENTION_SECONDS
+from .files import FileStore, ID, UnknownFile, RETENTION_SECONDS
 from .server import FrameError, GateServer, LIMITS
 from .context import conversation_lines, with_context, split_text
 from .rooms import RoomCommands, recipients
@@ -33,6 +33,18 @@ from .room_request_flow import META as ROOM_REQUEST_META, RoomRequestFlow
 from .room_request_approvals import Request as RoomRequest
 from . import room_request_approvals as room_decisions
 from . import room_request_proposal as room_proposals
+
+from functools import partial
+from .project_assignment import (
+    ASSIGNMENT_EVENT, CHIEF_EVENT, CHIEF_FEATURE, assignment_target, finish_assignment_turn,
+    start_assignment_turn,
+)
+from .project_assist import consult, eligible_peers, finish_helper, helper_turn, start_helper
+from .project_turn import PROJECT_REQUEST, ProjectTurn, describe_destinations, project_turn, turn_choices
+
+def _project_report_result(row, status):
+    return {"status": status, "room_id": row["room"], "thread_id": row["thread"], "msg_id": row["msg_id"]}
+
 
 log = logging.getLogger(__name__)
 _reply_task = ContextVar("hejo_reply_task", default=None)
@@ -65,8 +77,9 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
     splits_long_messages = True
     supports_code_blocks = True
 
-    def __init__(self, config, *, room_request_service=None, room_catalog=None, workshop_originals=None):
+    def __init__(self, config, *, project_assignment_enabled=False, room_request_service=None, room_catalog=None, workshop_originals=None):
         super().__init__(config, Platform("hejo"))
+        self.project_assignment_enabled = project_assignment_enabled
         self.discord = None
         self.journal = None
         self.files = None
@@ -284,7 +297,10 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             self.discord.recorded(saved)
         return saved
 
-    async def _write_record(self, frame, internal):
+    async def _record_locked(self, frame, internal=None, **correlation):
+        return await self._write_record(frame, internal, **correlation)
+
+    async def _write_record(self, frame, internal, **correlation):
         """The write itself; the caller holds `_publish_lock`."""
         key = ((frame.get("room", frame.get("employee")), frame.get("thread"))
                if frame["type"] == "message" else self.journal.message_threads.get(frame.get("msg_id")))
@@ -313,7 +329,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if _reply_task.get() is not asyncio.current_task():
                 await self.server.error("journal_write_failed")
             raise
-        await self.server.broadcast(saved)
+        await self.server.broadcast(saved, **correlation)
         return saved
 
     def _validate_frame(self, frame):
@@ -452,10 +468,32 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return (metadata or {}).get("hermes_profile") or (
             (getattr(self, "_owner_profile", None) or "default") if chat_id.startswith("room:") else chat_id)
 
+    @property
+    def SUPPORTS_MESSAGE_EDITING(self):
+        turn = project_turn.get()
+        # Wait for the final result on report turns, so a streamed draft does not duplicate it in DM.
+        return helper_turn.get() is None and not (turn and turn.active and turn.offered)
+
     async def send(self, chat_id, content, reply_to=None, metadata=None):
+        helper = helper_turn.get()
+        if helper:
+            fields = metadata or {}
+            if (chat_id == helper.employee and fields.get("thread_id") == helper.event_id
+                    and reply_to in (None, helper.event_id) and fields.get("notify")
+                    and not fields.get("_interim_send") and not fields.get("expect_edits")
+                    and isinstance(content, str) and len(content.encode("utf-8")) <= LIMITS["text_bytes"]):
+                helper.text = content
+            return SendResult(success=True)
         if self.forwarder:
             return await self._forward("send", content, chat_id=chat_id, reply_to=reply_to, metadata=metadata)
         metadata = metadata or {}
+        turn = project_turn.get()
+        if (turn and turn.active and turn.offered and chat_id == turn.employee
+                and metadata.get("thread_id") == turn.thread and reply_to in (None, turn.event_id)):
+            if turn.reported:
+                return SendResult(success=True)
+            if metadata.get("expect_edits") or metadata.get("_interim_send"):
+                return SendResult(success=False, error="project_report_dm_preview_suppressed")
         room = chat_id[5:] if chat_id.startswith("room:") else None
         if room in self.journal.deleted_rooms:
             log.warning("room_deleted_drop")
@@ -1261,11 +1299,226 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
         return await change_room_policy(primary.server, RoomRequest(message, chat[5:], thread, employee),
                                         target_room_id, prompt, approval)
 
+    def _project_report_employee(self, journal, request, assignment_id):
+        meta = request.get("_meta", {}) if request else {}
+        if (not self.is_connected or journal is not self.journal or not request or journal.hidden(request)
+                or request["role"] != "owner" or "room" in request or not valid_member_scope(meta.get("project_member_scope"))):
+            raise ValueError("project_direct_unavailable")
+        if assignment_id is None and meta.get("project_direct_dm") is True:
+            employee = request["employee"]
+        elif assignment_id and meta.get(CHIEF_FEATURE) is True and request["employee"] == "default":
+            assignment = journal.message(assignment_id)
+            if (not assignment or "room" in assignment or assignment["role"] != "employee"
+                    or assignment["employee"] != "default" or assignment["thread"] != request["thread"]
+                    or assignment.get("_meta", {}).get("project_assignment_for") != request["msg_id"]):
+                raise ValueError("project_direct_unavailable")
+            employee = assignment["_meta"].get("project_assignee")
+        else:
+            raise ValueError("project_direct_unavailable")
+        if employee not in roster.project_direct_profiles(entry["id"] for entry in self.employees()):
+            raise ValueError("project_direct_unavailable")
+        return employee
+
+    async def _project_destination_layout(self, request_id, source, assignment_id=None):
+        if self.forwarder or not self.is_connected:
+            raise ValueError("project_direct_unavailable")
+        journal, hub = self.journal, self.hub
+        request = next((row for row in journal.records
+                        if row["type"] == "message" and row["msg_id"] == request_id), None)
+        employee = self._project_report_employee(journal, request, assignment_id)
+        if source is not None and (source.profile != employee or source.chat_id != employee
+                                   or source.thread_id != (assignment_id or request["thread"]) or source.user_id != "owner"
+                                   or source.message_id != (assignment_id or request_id)):
+            raise ValueError("project_direct_unavailable")
+        layout = await hub.project_layout(include_member_scope=True)
+        if layout.get("member_scope") != request["_meta"]["project_member_scope"]:
+            raise ValueError("project_direct_unavailable")
+        return journal, hub, request, layout, assignment_id
+
+    def _project_destination_threads(self, journal, hub, request, layout, assignment_id):
+        if self.hub is not hub:
+            raise ValueError("project_direct_unavailable")
+        employee = self._project_report_employee(journal, request, assignment_id)
+        cutover = layout["cutover"]["seq"]
+        threads = {
+            room_id: {}
+            for room_id in layout["rooms"]
+            if (room := journal.rooms.get(room_id)) is not None
+            and not room.get("archived") and employee in room["members"]
+        }
+        if not threads:
+            return threads
+        starts = {}
+        for row in journal.records:
+            if row["type"] != "message" or row.get("room") not in threads:
+                continue
+            room, thread = row["room"], row["thread"]
+            start = starts.setdefault((room, thread), row["seq"])
+            if start > cutover and not journal.hidden(row):
+                threads[room].setdefault(thread, row)
+        return threads
+
+    async def _project_destination_candidates(self, request_id, *, source=None, assignment_id=None):
+        scope = await self._project_destination_layout(request_id, source, assignment_id)
+        journal, _, request, layout, _ = scope
+        threads = self._project_destination_threads(*scope)
+        if source is not None:
+            return {"rev": layout["rev"], "rooms": describe_destinations(journal, threads), "text": request["text"]}
+        return {"rev": layout["rev"], "rooms": {room: sorted(ids) for room, ids in threads.items()}}
+
+    async def _submit_project_report(self, turn, args, *, source):
+        if not isinstance(args, dict) or set(args) != {"room_id", "thread_id", "text"}:
+            return {"error": "invalid_project_destination"}
+        room, thread, text = args["room_id"], args["thread_id"], args["text"]
+        if (not isinstance(room, str) or not ID.fullmatch(room)
+                or (thread is not None and (not isinstance(thread, str) or not ID.fullmatch(thread)))):
+            return {"error": "invalid_project_destination"}
+        if not isinstance(text, str) or not text.strip():
+            return {"error": "invalid_project_report_text"}
+        try:
+            size = len(text.encode("utf-8"))
+        except UnicodeEncodeError:
+            return {"error": "invalid_project_report_text"}
+        if size > LIMITS["text_bytes"]:
+            return {"error": "too_large"}
+        if not turn.matches(source) or not turn.offers(room, thread):
+            return {"error": "invalid_project_destination"}
+        try:
+            scope = await self._project_destination_layout(turn.request_id, source, turn.assignment_id)
+            async with self._publish_lock:
+                if not turn.active:
+                    return {"error": "project_direct_unavailable"}
+                rooms = self._project_destination_threads(*scope)
+                if room not in rooms or (thread is not None and thread not in rooms[room]):
+                    return {"error": "invalid_project_destination"}
+                prior = next((row for row in self.journal.records
+                              if row["type"] == "message" and row.get("_meta", {}).get("project_report_for") == turn.request_id), None)
+                if prior is not None:
+                    if (prior["thread"] not in rooms.get(prior["room"], {}) or self.journal.hidden(prior)):
+                        return {"error": "project_report_unavailable"}
+                    turn.reported = True
+                    return _project_report_result(prior, "already_reported")
+                original_scope = scope[2]["_meta"]["project_member_scope"]
+                metadata = {"project_report_for": turn.request_id}
+                if turn.assignment_id:
+                    metadata["project_assignment_id"] = turn.assignment_id
+                row = await self._record_locked({
+                    "type": "message", "msg_id": str(uuid.uuid4()), "employee": turn.employee,
+                    "room": room, "thread": thread or str(uuid.uuid4()), "role": "employee",
+                    "text": text, "files": [], "buttons": [], "reply_state": None,
+                    "ts": datetime.now(timezone.utc).isoformat(),
+                }, metadata, project_report=(turn.request_id, original_scope, turn.assignment_id))
+                turn.reported = True
+        except ProjectLayoutUnavailable:
+            return {"error": "project_layout_unavailable"}
+        except HejoJournalError:
+            return {"error": "journal_write_failed"}
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if self.discord:
+            self.discord.recorded(row)
+        return _project_report_result(row, "reported")
+
+    async def on_processing_start(self, event):
+        start_assignment_turn(self, event)
+        project_turn.set(None)
+        if start_helper(self, event):
+            return
+        request_id = event.metadata.get(PROJECT_REQUEST)
+        primary = adapter_registry.connected() if self.forwarder else self
+        assignment_id = event.metadata.get(ASSIGNMENT_EVENT)
+        if assignment_id:
+            request_id = event.metadata.get(CHIEF_EVENT)
+            if not primary or not self.forwarder or assignment_target(primary, event.source.profile) is not self:
+                return
+        if event.internal or not request_id or event.message_id != (assignment_id or request_id):
+            return
+        rooms, request_text = [], ""
+        try:
+            if primary is None:
+                raise ProjectLayoutUnavailable()
+            candidates = await primary._project_destination_candidates(
+                request_id, source=event.source, assignment_id=assignment_id)
+            rooms, request_text = candidates["rooms"], candidates["text"]
+            status = "ready" if rooms else "empty"
+        except ProjectLayoutUnavailable:
+            status = "layout_unavailable"
+        except ValueError:
+            status = "request_unavailable"
+        choices, offered = turn_choices(status, rooms, request_text)
+        submit = partial(primary._submit_project_report, source=event.source) if offered else None
+        peers = frozenset(eligible_peers(primary, event.source.profile)) if assignment_id and status in {"empty", "ready"} else frozenset()
+        consult_peer = partial(consult, primary, source=event.source) if peers else None
+        project_turn.set(ProjectTurn(request_id, event.source.profile, event.source.thread_id, choices,
+                                     offered=offered, loop=asyncio.get_running_loop(),
+                                     on_delivery=partial(asyncio.get_running_loop().call_soon_threadsafe,
+                                                         primary.server.project_delivery, request_id, assignment_id,
+                                                         "assigned") if assignment_id and status in {"empty", "ready"} else None,
+                                     gateway_context=copy_context(), submit=submit, peers=peers, consult=consult_peer, assignment_id=assignment_id))
+
+    async def on_processing_complete(self, event, outcome):
+        finish_helper(event, outcome)
+        finish_assignment_turn(event)
+        turn = project_turn.get()
+        if turn is not None and turn.event_id == event.message_id:
+            turn.active = False
+            project_turn.set(None)
+        await super().on_processing_complete(event, outcome)
+
+    async def _project_followup_layout(self, report_id, member_scope):
+        report = self.journal.message(report_id)
+        request_id = report.get("_meta", {}).get("project_report_for") if report else None
+        if request_id is None:
+            raise ValueError("project_followup_unavailable")
+        layout = await self._project_destination_layout(request_id, None, report["_meta"].get("project_assignment_id"))
+        if layout[2]["_meta"]["project_member_scope"] != member_scope:
+            raise ValueError("project_followup_unavailable")
+        return layout
+
+    def _project_followup_employee(self, layout, report_id, room, thread):
+        journal, _, original, _, assignment_id = layout
+        report = journal.message(report_id)
+        if (report is None or report["role"] != "employee" or report.get("room") != room or report["thread"] != thread
+                or report["employee"] != self._project_report_employee(journal, original, assignment_id)
+                or report.get("_meta", {}).get("project_report_for") != original["msg_id"]
+                or thread not in self._project_destination_threads(*layout).get(room, {})):
+            raise ValueError("project_followup_unavailable")
+        return report["employee"]
+
     async def receive(self, frame, conn, raw=None, *, event_id=None, prior_context=None):
         room_id = frame.get("room")
         employee = frame["employee"]
         thread = frame.get("thread") or str(uuid.uuid4())
-        async with self.files.lock:
+        chief = frame.get(CHIEF_FEATURE) is True
+        if chief and (not conn.project_chief_request or employee != "default" or room_id or event_id):
+            await self.server.error("project_chief_unavailable", frame.get("id"), conn)
+            return
+        followup = frame.get("project_followup_for")
+        if followup and (not conn.project_followup or chief or not room_id or not frame.get("thread")):
+            await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+            return
+        async with self.files.lock, AsyncExitStack() as admission:
+            if followup:
+                saved = next((row for row in self.journal.records if row.get("role") == "owner"
+                              and row.get("client_msg_id") == frame["client_msg_id"]), None)
+                if saved is not None:
+                    metadata = saved.get("_meta", {})
+                    if (metadata.get("project_followup_for") == followup
+                            and metadata.get("project_member_scope") == conn.member_scope
+                            and saved.get("room") == room_id and saved["thread"] == thread
+                            and saved["text"] == frame["text"]
+                            and [file["file_id"] for file in saved.get("files", [])] == frame.get("files", [])):
+                        await conn.send(self.server.project(saved, conn))
+                        return True
+                    await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+                    return
+                try:
+                    layout = await self._project_followup_layout(followup, conn.member_scope)
+                    await admission.enter_async_context(self._publish_lock)
+                    employee = self._project_followup_employee(layout, followup, room_id, thread)
+                except (ValueError, ProjectLayoutUnavailable):
+                    await self.server.error("project_followup_unavailable", frame.get("id"), conn)
+                    return
             room = self.journal.rooms.get(room_id)
             known = {e["id"] for e in self.employees()}
             scope = room_id or employee
@@ -1290,12 +1543,19 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             if event_id is None:
                 row = self._owner_message_by_client_key(frame["client_msg_id"])
                 if row is not None:
+                    if chief or row.get("_meta", {}).get(CHIEF_FEATURE):
+                        meta = row.get("_meta", {})
+                        if (not chief or not meta.get(CHIEF_FEATURE)
+                                or meta.get("project_member_scope") != conn.member_scope or row["thread"] != thread
+                                or row["text"] != frame["text"] or [f["file_id"] for f in row.get("files", [])] != frame.get("files", [])):
+                            await self.server.error("client_msg_id_conflict", frame.get("id"), conn)
+                            return
                     if row.get("_meta", {}).get("undo", {}).get("keyed_opinion"):
                         await self.server.error("client_msg_id_conflict", frame.get("id"), conn)
                         return
                     await conn.send(self.server.project(row, conn))
                     return True
-            targets = ([employee] if frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
+            targets = ([employee] if followup or frame.get('targeted') else recipients(frame["text"], room, self.employees(), self.journal, thread)) if room else [employee]
             if not set(targets) <= known:
                 await self.server.error("unknown_employee", frame.get("id"), conn)
                 return
@@ -1320,8 +1580,12 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                 try:
                     registrations = self.files.registration(employee, "owner", attachments)
                     internal = {"files":registrations, **({"recipients":targets} if room else {})}
+                    if followup:
+                        internal.update(project_followup_for=followup, project_member_scope=conn.member_scope)
+                    if chief:
+                        internal.update(project_chief_request=True, project_member_scope=conn.member_scope)
                     msg_id = str(uuid.uuid4())
-                    await self._record({"type":"message", "msg_id":msg_id, "employee":employee,
+                    await (self.record_held if followup else self._record)({"type":"message", "msg_id":msg_id, "employee":employee,
                         "thread":thread, "role":"owner", "text":frame["text"], "files":attachments,
                         "buttons":[], "reply_state":None, "client_msg_id":frame["client_msg_id"],
                         "ts":datetime.now(timezone.utc).isoformat(), **({"room":room_id} if room else {}),
@@ -1373,7 +1637,7 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
             token = _delivery_scope.set((target, source.chat_id, thread, msg_id))
             try:
                 await self._dispatch_owner_event(adapter, MessageEvent(text=text, source=source, user_id="owner", message_id=msg_id,
-                    channel_context=channel_context,
+                    metadata={CHIEF_EVENT:msg_id} if chief else {}, channel_context=channel_context,
                     raw_message=raw or frame, media_urls=[entry["path"] for entry in registrations],
                     media_types=[entry["mime"] for entry in registrations]))
                 if room_id and event_id is None and self.room_requests.service is not None:
@@ -1463,6 +1727,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
 
     async def send_document(self, chat_id, file_path, caption=None, file_name=None,
                             reply_to=None, metadata=None, **kwargs):
+        if helper_turn.get():
+            return SendResult(success=False, error="project_assist_text_only")
         if self.forwarder:
             return await self._forward("send_document", file_path, chat_id=chat_id, caption=caption, file_name=file_name,
                                        reply_to=reply_to, metadata=metadata, **kwargs)
@@ -1510,6 +1776,8 @@ class HejoAdapter(RoomCommands, BasePlatformAdapter):
                                         reply_to=reply_to, metadata=metadata, **kwargs)
 
     async def send_image(self, chat_id, image_url, caption=None, reply_to=None, metadata=None):
+        if helper_turn.get():
+            return SendResult(success=False, error="project_assist_text_only")
         if self.forwarder:
             return await self._forward("send_image", image_url, chat_id=chat_id, caption=caption,
                                        reply_to=reply_to, metadata=metadata)
