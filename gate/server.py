@@ -464,6 +464,8 @@ class GateServer:
                        "head_seq": self.adapter.journal.head}
             if "rooms" in conn.features:
                 welcome["rooms"] = list(self.adapter.journal.rooms.values())
+            if "room_create_id" in conn.features:
+                welcome["room_create_id"] = True
             if paired:
                 welcome["token"] = token
             await conn.send(welcome)

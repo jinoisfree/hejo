@@ -212,9 +212,12 @@ async def test_at70_fsync_commit_failure_preserves_bytes_and_room(gate,client):
 
 @pytest.mark.asyncio
 async def test_project_creation_uuid_and_legacy_room_wire(gate, client):
-    first, first_welcome = await client.pair(features=['rooms'])
-    second, _ = await client.pair(features=['rooms'])
-    v1, _ = await client.open(token=first_welcome['token'])
+    first, first_welcome = await client.pair(features=['rooms', 'room_create_id'])
+    second, second_welcome = await client.pair(features=['rooms', 'room_create_id'])
+    legacy, legacy_welcome = await client.open(token=second_welcome['token'], features=['rooms'])
+    v1, v1_welcome = await client.open(token=first_welcome['token'])
+    assert first_welcome['room_create_id'] is second_welcome['room_create_id'] is True
+    assert 'room_create_id' not in legacy_welcome and 'room_create_id' not in v1_welcome
     uuid_a, uuid_b = str(uuid.uuid4()), str(uuid.uuid4())
     values = dict(title='동일 프로젝트', members=['alpha', 'beta'], lead='alpha')
 
@@ -236,6 +239,7 @@ async def test_project_creation_uuid_and_legacy_room_wire(gate, client):
     await asyncio.gather(save(first, create_id=uuid_a), save(second, create_id=uuid_b))
     events = [await client.read(first) for _ in range(2)]
     assert [await client.read(second) for _ in range(2)] == events
+    assert [await client.read(legacy) for _ in range(2)] == events
     assert {event['room']['id'] for event in events} == {uuid_a, uuid_b}
     assert all('create_id' not in event and 'create_id' not in event['room'] for event in events)
     assert [await client.read(v1) for _ in range(2)] == [
@@ -249,11 +253,11 @@ async def test_project_creation_uuid_and_legacy_room_wire(gate, client):
     assert gate.journal.head == 2 and gate.journal.rooms[uuid_a]['title'] == values['title']
 
     # An older rooms client edits and creates with the same wire fields as before.
-    await save(second, id=uuid_a, title='구형 편집')
-    assert (await client.read(second))['room']['title'] == '구형 편집'
+    await save(legacy, id=uuid_a, title='구형 편집')
+    assert (await client.read(legacy))['room']['title'] == '구형 편집'
     await client.read(first)
-    await save(second)
-    old_creation = (await client.read(second))['room']['id']
+    await save(legacy)
+    old_creation = (await client.read(legacy))['room']['id']
     await client.read(first)
     assert old_creation not in {uuid_a, uuid_b}
     assert gate.journal.head == 4

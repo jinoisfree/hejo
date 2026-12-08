@@ -15,7 +15,11 @@ import AppKit
 
     try client.pair(address: args[3], code: "test_code-12", device: "fixture project creation")
     try await waitFor { controller.canSend && model.employees.count == 2 }
+    try check(client.supportsRoomCreateID, "initial welcome enables creation")
     view.chooseHome()
+    func observed(_ step: String) async throws {
+        try await client.send(["v": 1, "type": "roster", "id": step])
+    }
 
     func openForm() throws -> (NSAlert, RoomDialogs.Picks, NSTextField, NSPopUpButton) {
         let menu = view.addMenu()
@@ -45,36 +49,36 @@ import AppKit
     try await waitFor { model.groups.count == 1 }
     try check(model.isHome && !first.buttons[0].isEnabled && view.roomCreationDialog?.alert === first,
               "unrelated error and another device's same-title room do not settle creation")
+    try await observed("rejection-wait")
     try await waitFor { first.informativeText.contains("명부") }
     try check(first.buttons[0].isEnabled && name.stringValue == "동일 프로젝트" && picks.chosen.count == 2
               && lead.indexOfSelectedItem == 0 && model.groups.count == 1,
               "gate rejection retains the original form and adds no room")
 
-    let competing = try homeRequire(model.groups.keys.first, "competing room")
     first.buttons[0].performClick(nil)
-    try await waitFor { view.roomCreationDialog == nil && model.groups.count == 2 }
+    try await waitFor { model.groups.count == 2 }
+    try check(model.isHome && view.roomCreationDialog?.alert === first && !first.buttons[0].isEnabled,
+              "ref-less invalid_frame cannot release the form before its own success")
+    let competingIDs = Set(model.groups.keys)
+    try await observed("success-wait")
+    try await waitFor { view.roomCreationDialog == nil && model.groups.count == 3 }
     let selected = try homeRequire(model.selected?.employee, "successful room selection")
-    try check(!model.isHome && selected != competing && model.groups[selected]?.title == "동일 프로젝트"
+    try check(!model.isHome && !competingIDs.contains(selected) && model.groups[selected]?.title == "동일 프로젝트"
               && view.roomThreadList.rows.isEmpty, "only the saved request UUID selects the empty room")
     view.createThread()
     try check(controller.composeKey?.employee == selected && view.sendTarget?.employee == selected,
               "new thread targets the created room")
 
     let (second, nextPicks, nextName, nextLead) = try openForm()
-    nextName.stringValue = "구판과 취소 검사"
+    nextName.stringValue = "취소 검사"
     for (_, box) in nextPicks.boxes { box.state = .on }
     nextLead.selectItem(at: 0)
     second.buttons[0].performClick(nil)
-    try await waitFor { second.informativeText.contains("서버 버전") }
-    try check(nextName.stringValue == "구판과 취소 검사" && nextPicks.chosen.count == 2 &&
-              model.selected?.employee == selected && model.groups.count == 2,
-              "old gate rejects the extension, keeps the form and does not select another room")
-
-    second.buttons[0].performClick(nil)
-    try await waitFor { model.groups.count == 3 }
+    try await waitFor { model.groups.count == 4 }
     try check(!second.buttons[0].isEnabled, "creation waits after competing broadcast")
     second.buttons[1].performClick(nil)
-    try await waitFor { model.groups.count == 4 }
+    try await observed("cancelled")
+    try await waitFor { model.groups.count == 5 }
     try check(view.roomCreationDialog == nil && model.selected?.employee == selected,
               "cancelled request's late broadcast updates the list without taking selection")
 
@@ -85,15 +89,34 @@ import AppKit
     let epoch = client.connectionEpoch
     third.buttons[0].performClick(nil)
     try await waitFor { third.informativeText.contains("저장됐는지") && third.buttons[0].isEnabled }
-    try await waitFor { client.connectionEpoch > epoch && controller.canSend && model.groups.count == 5 }
-    try check(view.roomCreationDialog?.alert === third && lastName.stringValue == "연결 끊김 검사"
-              && lastPicks.chosen.count == 2 && model.selected?.employee == selected,
-              "disconnect clears waiting and replay does not select the uncertain room")
+    try await waitFor { client.connectionEpoch > epoch && controller.canSend && model.groups.count == 6 }
+    try check(!client.supportsRoomCreateID && view.roomCreationDialog?.alert === third
+              && lastName.stringValue == "연결 끊김 검사" && lastPicks.chosen.count == 2
+              && model.selected?.employee == selected,
+              "disconnect resets support and replay does not select the uncertain room")
 
-    lastName.stringValue = "다시 선택한 새 방"
     third.buttons[0].performClick(nil)
-    try await waitFor { view.roomCreationDialog == nil && model.groups.count == 6 }
+    try await waitFor { third.informativeText.contains("서버 버전") }
+    try check(third.buttons[0].isEnabled && third.buttons[1].isEnabled && lastName.stringValue == "연결 끊김 검사"
+              && lastPicks.chosen.count == 2 && lastLead.indexOfSelectedItem == 0 && model.groups.count == 6,
+              "unadvertised creation keeps inputs and cancellation available")
+    // The fixture requires this read request to be the first command after the old welcome.
+    try await observed("legacy-no-create")
+    try await waitFor { model.employees.first?.name == "구판 확인" }
+    third.buttons[1].performClick(nil)
+    try check(view.roomCreationDialog == nil && model.selected?.employee == selected,
+              "the unsupported form can be cancelled without a room switch")
+
+    let legacyEpoch = client.connectionEpoch
+    client.resume()
+    try await waitFor { client.connectionEpoch > legacyEpoch && controller.canSend && client.supportsRoomCreateID }
+    let (fourth, newPicks, newName, newLead) = try openForm()
+    newName.stringValue = "다시 선택한 새 방"
+    for (_, box) in newPicks.boxes { box.state = .on }
+    newLead.selectItem(at: 0)
+    fourth.buttons[0].performClick(nil)
+    try await waitFor { view.roomCreationDialog == nil && model.groups.count == 7 }
     try check((model.selected?.employee).flatMap { model.groups[$0] }?.title == "다시 선택한 새 방",
-              "the user can explicitly submit a fresh request after reconnection")
+              "an upgraded connection accepts a new explicit request")
     print("AT-PD-01B APPKIT PASS")
 }

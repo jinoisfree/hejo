@@ -385,6 +385,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "room_create_id": {
+          "type": "boolean",
+          "description": "Advertised only to clients that request room_create_id in hello.features."
+        },
         "rooms": {
           "type": "array",
           "items": {

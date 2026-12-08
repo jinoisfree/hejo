@@ -240,6 +240,10 @@ struct ConversationFailedSend: Identifiable {
                     onResult: @escaping (RoomCreationOutcome) -> Void) async {
         guard !Task.isCancelled else { return }
         guard canSend else { onResult(.rejected("서버에 연결된 뒤 다시 해 주세요.")); return }
+        guard client.supportsRoomCreateID else {
+            onResult(.rejected("이 서버 버전에서는 프로젝트 만들기를 지원하지 않아요. 서버 버전을 확인해 주세요."))
+            return
+        }
         guard roomCreation == nil else { onResult(.rejected("다른 방의 저장을 확인하고 있어요.")); return }
         roomCreation = RoomCreation(id: id, onResult: onResult)
         do {
@@ -258,21 +262,15 @@ struct ConversationFailedSend: Identifiable {
         request.onResult(result)
     }
     private func consumeRoomCreationError(_ frame: [String: Any]) -> Bool {
-        guard let request = roomCreation, let code = frame["code"] as? String else { return false }
-        let ref = frame["ref"] as? String
+        guard let request = roomCreation, let ref = frame["ref"] as? String, ref == request.id,
+              let code = frame["code"] as? String else { return false }
         let message: String
-        if ref == nil && code == "invalid_frame" {
-            // Older gates reject create_id before they can identify a create request.
-            message = "서버가 프로젝트 만들기 요청을 이해하지 못했어요. 서버 버전을 확인해 주세요."
-        } else {
-            guard ref == request.id else { return false }
-            switch code {
-            case "invalid_frame", "invalid_room": message = "방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
-            case "unknown_employee": message = "직원 명부가 바뀌었어요. 명부를 확인한 뒤 다시 시도해 주세요."
-            case "room_exists", "room_deleted": message = "이미 사용한 방 식별자예요. 다시 시도해 주세요."
-            case "journal_write_failed": message = "서버에 방을 저장하지 못했어요. 다시 시도해 주세요."
-            default: message = "방을 만들지 못했어요. 다시 시도해 주세요."
-            }
+        switch code {
+        case "invalid_frame", "invalid_room": message = "방 이름과 직원 2명 이상, 대표 직원을 확인해 주세요."
+        case "unknown_employee": message = "직원 명부가 바뀌었어요. 명부를 확인한 뒤 다시 시도해 주세요."
+        case "room_exists", "room_deleted": message = "이미 사용한 방 식별자예요. 다시 시도해 주세요."
+        case "journal_write_failed": message = "서버에 방을 저장하지 못했어요. 다시 시도해 주세요."
+        default: message = "방을 만들지 못했어요. 다시 시도해 주세요."
         }
         finishRoomCreation(.rejected(message), matching: request.id)
         return true

@@ -1,4 +1,4 @@
-"""AppKit project form through isolated WebSocket frames, including an older gate's rejection."""
+"""AppKit project form through isolated WebSocket frames, including a gate without the capability."""
 import asyncio
 import json
 import os
@@ -23,12 +23,15 @@ async def main(binary):
     schema_path = "schemas/hejo-wire-v1.json"
     current = json.loads((root / schema_path).read_text())
     previous = json.loads(subprocess.check_output(
-        ["git", "-C", str(root), "show", f"3162b39188085be74a47d68ed906c9a50dc65ff6:{schema_path}"]
+        ["git", "-C", str(root), "show", f"1d57961dea0730d87e6848a3f94aa44140fe4cb6:{schema_path}"]
     ))
     validate_input = validator(current, "client")
     validate_output = validator(current, "server")
     legacy_input = validator(previous, "client")
+    legacy_output = validator(previous, "server")
     requests, journal, errors = [], [], []
+    connections = 0
+    old_verified = False
     roster = [
         {"id": "alpha", "name": "가짜 직원 A", "aliases": [], "avatar": None},
         {"id": "beta", "name": "가짜 직원 B", "aliases": [], "avatar": None},
@@ -42,32 +45,54 @@ async def main(binary):
         return frame
 
     async def handler(request):
+        nonlocal connections, old_verified
         ws = web.WebSocketResponse()
         await ws.prepare(request)
+        connections += 1
+        old = connections == 2
 
         async def emit(frame):
-            validate_output.validate(frame)
+            (legacy_output if old else validate_output).validate(frame)
             await ws.send_json(frame)
 
-        try:
-            hello = await ws.receive_json()
-            validate_input.validate(hello)
-            await emit(dict(v=1, type="welcome", device_id="fixture-device", token="fixture-token",
-                            gate_version="fixture", employees=roster, head_seq=len(journal),
-                            rooms=[row["room"] for row in journal]))
-            for row in journal[hello["since"]:]:
-                await emit(row)
-            await emit(dict(v=1, type="sync_done", ref="hello", through=len(journal),
-                            more=False, head_seq=len(journal)))
+        async def command():
             async for item in ws:
                 if item.type != web.WSMsgType.TEXT:
                     continue
                 frame = json.loads(item.data)
-                validate_input.validate(frame)
-                if await reject_telegram(ws, frame) or frame["type"] == "pong":
+                (legacy_input if old else validate_input).validate(frame)
+                if await reject_telegram(ws, frame) or frame["type"] in ("pong", "deadlines"):
                     continue
-                if frame["type"] == "deadlines":
-                    continue
+                return frame
+            return None
+
+        async def observed(step):
+            assert await command() == dict(v=1, type="roster", id=step)
+
+        try:
+            hello = await ws.receive_json()
+            (legacy_input if old else validate_input).validate(hello)
+            assert "room_create_id" in hello["features"]
+            welcome = dict(v=1, type="welcome", device_id="fixture-device", token="fixture-token",
+                           gate_version="fixture", employees=roster, head_seq=len(journal),
+                           rooms=[row["room"] for row in journal])
+            if not old:
+                welcome["room_create_id"] = True
+            await emit(welcome)
+            for row in journal[hello["since"]:]:
+                await emit(row)
+            await emit(dict(v=1, type="sync_done", ref="hello", through=len(journal),
+                            more=False, head_seq=len(journal)))
+
+            if old:
+                await observed("legacy-no-create")
+                old_verified = True
+                await emit(dict(v=1, type="roster", ref="legacy-no-create",
+                                employees=[dict(roster[0], name="구판 확인"), roster[1]]))
+                assert await command() is None
+                return ws
+
+            while (frame := await command()) is not None:
                 assert frame["type"] == "room_save" and "id" not in frame
                 assert frame["members"] == ["alpha", "beta"] and frame["lead"] == "alpha"
                 identifier = frame["create_id"]
@@ -75,19 +100,21 @@ async def main(binary):
                 requests.append(identifier)
 
                 if len(requests) == 1:
-                    await emit(record(frame["title"]))
                     await emit(dict(v=1, type="error", ref=str(uuid.uuid4()), code="room_not_found"))
-                    await asyncio.sleep(0.65)
-                    await emit(dict(v=1, type="error", ref=identifier, code="unknown_employee"))
-                elif len(requests) == 3:
-                    assert not legacy_input.is_valid(frame)
-                    assert legacy_input.is_valid({key: value for key, value in frame.items() if key != "create_id"})
                     await emit(dict(v=1, type="error", ref=None, code="invalid_frame"))
-                elif len(requests) == 4:
-                    await emit(record("다른 장치의 방"))
-                    await asyncio.sleep(0.65)
+                    await emit(record(frame["title"]))
+                    await observed("rejection-wait")
+                    await emit(dict(v=1, type="error", ref=identifier, code="unknown_employee"))
+                elif len(requests) == 2:
+                    await emit(dict(v=1, type="error", ref=None, code="invalid_frame"))
+                    await emit(record(frame["title"]))
+                    await observed("success-wait")
                     await emit(record(frame["title"], identifier))
-                elif len(requests) == 5:
+                elif len(requests) == 3:
+                    await emit(record("다른 장치의 방"))
+                    await observed("cancelled")
+                    await emit(record(frame["title"], identifier))
+                elif len(requests) == 4:
                     record(frame["title"], identifier)
                     await ws.close()
                     break
@@ -120,11 +147,11 @@ async def main(binary):
                 await process.wait()
                 raise
         assert code == 0 and not errors, (code, errors)
-        assert len(requests) == 6 and len(journal) == 6
+        assert connections == 3 and old_verified and len(requests) == 5 and len(journal) == 7
         assert [row["room"]["id"] for row in journal if row["room"]["id"] in requests] == [
-            requests[index] for index in (1, 3, 4, 5)
+            requests[index] for index in (1, 2, 3, 4)
         ]
-        print("PROJECT_ROOM_FIXTURE_PASS requests=6 committed_own=4 other_device=2")
+        print("PROJECT_ROOM_FIXTURE_PASS requests=5 committed_own=4 other_device=3 old_connection_creates=0")
     finally:
         await runner.cleanup()
 

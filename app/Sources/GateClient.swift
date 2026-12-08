@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 enum GateFailure: Error { case tooLarge, protocolError, storage, alreadyRunning, badAddress, badCode, notConnected }
 enum ConnectionStatus: Equatable {
@@ -21,7 +22,8 @@ struct ReconnectDelay {
     mutating func reset() { attempt = 0 }
 }
 @MainActor final class GateClient {
-    static let features = ["rooms", "telegram"]
+    private static let roomCreateIDFeature = "room_create_id"
+    static let features = ["rooms", "telegram", roomCreateIDFeature]
     lazy var telegram = TelegramState { [weak self] frame in
         guard let self else { throw GateFailure.notConnected }
         try await self.send(frame)
@@ -39,8 +41,14 @@ struct ReconnectDelay {
     private(set) var rejection: String?
     private var backoff = ReconnectDelay()
     private var syncing = false
+    private(set) var supportsRoomCreateID = false
     private var welcomed = false {
-        didSet { if oldValue && !welcomed { onDisconnected?() } }
+        didSet {
+            if !welcomed {
+                supportsRoomCreateID = false
+                if oldValue { onDisconnected?() }
+            }
+        }
     }
     private(set) var replayComplete = false
     private(set) var connectionEpoch = 0
@@ -165,6 +173,8 @@ struct ReconnectDelay {
                 guard saved else { status = .storageError; return false }
                 token = issued; pairCode = nil; signInFields = nil
             }
+            let advertised = frame[Self.roomCreateIDFeature] as? NSNumber
+            supportsRoomCreateID = advertised.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
             welcomed = true; connectionEpoch += 1; replayComplete = false; backoff.reset(); status = .connected
         case "pair_rejected": pairCode = nil; signInFields = nil; rejection = frame["reason"] as? String; status = .wrongCode; return false
         case "auth_rejected":
