@@ -40,13 +40,20 @@ def prepare(home,receipt,save,*,dependencies=available):
     if previous.get('state') in {'pending','removing'}:
         if not remove(home,receipt,save):return False
     if not dependencies():
-        receipt['admin']={'state':'skipped','reason':'missing_dependencies'};save(home,receipt)
+        skipped = {'state': 'skipped', 'reason': 'missing_dependencies'}
+        if previous != skipped:
+            receipt['admin'] = skipped
+            save(home, receipt)
         print('서버의 Hermes를 업데이트해 주세요(hermes update); admin skipped')
         return True
     paths=['hejo/admin.json','hejo/admin.plist']
     # A receipt never contains the token, even while preparing an interrupted install.
     if any(safe(home,p).exists() for p in paths):
-        receipt['admin']={'state':'preserved_owner_change'};save(home,receipt);return True
+        preserved = {'state': 'preserved_owner_change'}
+        if previous != preserved:
+            receipt['admin'] = preserved
+            save(home, receipt)
+        return True
     with socket.socket() as probe:
         probe.bind(('127.0.0.1',0));port=probe.getsockname()[1]
     raw=json.dumps({'port':port,'token':os.urandom(48).hex()}).encode()+b'\n'

@@ -87,6 +87,42 @@ async def test_staged_room_reader_replays_empty_archive_and_refuses_reopen(gate,
 
 
 @pytest.mark.asyncio
+async def test_reopen_single_member_room_alongside_existing_room(gate, client, runner, monkeypatch):
+    monkeypatch.setenv("HEJO_ALLOWED_USERS", "owner")
+    features = ["rooms", "room_membership"]
+    gate.config.extra["room_membership_writes"] = True
+    await gate.disconnect()
+    assert await gate.connect()
+    ws, welcome = await client.pair(features=features)
+    assert "room_membership" in welcome["features"]
+    existing = await create(client, ws)
+    thread = str(uuid.uuid4())
+    await gate.send("room:" + existing, "existing record",
+                    metadata={"hermes_profile": "beta", "thread_id": thread})
+    original = (await client.until(ws, "message"))[-1]
+    await ws.send_json(command("room_save", title="Single", members=["alpha"], lead="alpha"))
+    single = (await client.until(ws, "room"))[-1]["room"]["id"]
+    single_thread = str(uuid.uuid4())
+    await client.send(ws, room=single, thread=single_thread, text="before reopen")
+    first = (await client.until(ws, "message"))[-1]
+    await wait_for_turns(runner, 1)
+    await ws.close()
+    await gate.disconnect()
+    assert await gate.connect()
+    ws, restored = await client.open(token=welcome["token"], features=features, since=0)
+    rooms = {r["id"]: r for r in restored["rooms"]}
+    assert rooms[single]["members"] == ["alpha"] and rooms[single]["lead"] == "alpha"
+    assert rooms[existing]["members"] == ["alpha", "beta"]
+    replay = await client.until(ws, "sync_done")
+    assert original in replay and first in replay
+    await client.send(ws, room=single, thread=single_thread, text="after reopen")
+    continued = (await client.until(ws, "message"))[-1]
+    assert (continued["room"], continued["thread"], continued["text"]) == (single, single_thread, "after reopen")
+    await wait_for_turns(runner, 2)
+    assert runner.events[-1].source.profile == "alpha"
+
+
+@pytest.mark.asyncio
 async def test_negotiated_room_membership_lifecycle(gate, client, runner, tmp_path, monkeypatch):
     from gate.server import Connection
 

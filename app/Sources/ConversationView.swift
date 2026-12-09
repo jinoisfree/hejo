@@ -1461,13 +1461,17 @@ import UniformTypeIdentifiers
         sendButton.needsDisplay=true
     }
     func textDidChange(_ notification:Notification) {
-        if let key=displayedKey { controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:controller.composeKey ?? key) }
+        guard editor.editor.isEditable, let displayedKey else { return }
+        let key = controller.composeKey ?? displayedKey
+        guard (writingKey ?? displayedKey) == key else { return }
+        controller.setText(MessageFormat.serialize(editor.editor.attributedString(),baseSize:editorFontSize),for:key)
         formatting.refresh(); editor.measure()
         refreshInputPresentation()
         if !editor.editor.hasMarkedText(),editor.editor.rangeForUserCompletion.location != NSNotFound {editor.editor.complete(nil)}
     }
     func textViewDidChangeSelection(_ notification:Notification) { formatting.refresh() }
     func send() {
+        guard editor.editor.isEditable, !editor.editor.hasMarkedText() else { return }
         let key=sendTarget,source=controller.composeKey ?? displayedKey,homeNew=controller.model.isHome && !replyMode && interruptible==nil
         if key != displayedKey {openThread=key}
         Task {await controller.sendCurrent(for:key,homeNew:homeNew,draftFrom:source)}

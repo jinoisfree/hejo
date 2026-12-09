@@ -16,7 +16,11 @@ final class PetPanel: NSPanel {
     override func orderFrontRegardless(){super.orderFrontRegardless();(contentView as? PetView)?.updateFoldedBubble();(contentView as? PetView)?.updateAnimationVisibility()}
     override func cancelOperation(_ sender: Any?) {
         if let input=firstResponder as? NSTextInputClient,input.hasMarkedText(){return}
+        dismiss(for: nil)
+    }
+    private func dismiss(for event: NSEvent?) {
         if onCancelComposerBranch?()==true || onCloseDrawer?()==true {return}
+        if chatExpanded, let event, onWorkspaceKey?(event) == true { return }
         if (contentView as? PetView)?.bubbleReply?.escape()==true {return};onCollapse?()
     }
     override func sendEvent(_ event: NSEvent) {
@@ -25,7 +29,7 @@ final class PetPanel: NSPanel {
            (chatExpanded && (hit === pet.conversation || hit.isDescendant(of:pet.conversation))) || bubbleReplyPresented && ((hit as? NSTextView)?.isEditable==true || (hit as? NSTextField)?.isEditable==true) {makeKey()}
         if event.type == .keyDown,event.keyCode == 53 {
             if let input=firstResponder as? NSTextInputClient,input.hasMarkedText(){super.sendEvent(event);return}
-            cancelOperation(nil);return
+            dismiss(for: event);return
         }
         if chatExpanded,event.type == .keyDown,onPageKey?(event)==true {return}
         if chatExpanded,event.type == .keyDown,onWorkspaceKey?(event)==true {return}

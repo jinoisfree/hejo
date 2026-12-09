@@ -230,6 +230,11 @@ def test_admin_receipt_no_token_owner_change_and_removal(tmp_path):
     assert module.prepare(tmp_path,receipt,save,dependencies=lambda:True)
     (vault/'admin.json').write_text('owner change')
     assert not module.remove(tmp_path,receipt,save) and (vault/'admin.json').read_text()=='owner change'
+    assert module.prepare(tmp_path, receipt, save, dependencies=lambda: True)
+    assert receipt['admin'] == {'state': 'preserved_owner_change'}
+    save_count = len(saved)
+    assert module.prepare(tmp_path, receipt, save, dependencies=lambda: True)
+    assert len(saved) == save_count and (vault / 'admin.json').read_text() == 'owner change'
 
 
 @pytest.mark.asyncio

@@ -118,7 +118,8 @@ import AppKit
     let panel = PetPanel(contentRect: CGRect(x: 0, y: 0, width: 500, height: 500), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.contentView = view; panel.chatExpanded = true
     var folded = false
-    panel.onCollapse = { if !view.closeSearchIfOpen() { folded = true } }
+    panel.onWorkspaceKey = { view.handleWorkspaceKey($0) }
+    panel.onCollapse = { folded = true }
     view.toggleSearch()
     let escape = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                   windowNumber: panel.windowNumber, context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!

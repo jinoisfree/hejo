@@ -256,14 +256,29 @@ import SwiftUI
     }
     await live.refresh();live.detail="app:synthetic";window.show();await live.perform("app_connect");await pause(0.1)
     try check(window.window.attachedSheet != nil && NSApp.modalWindow==nil,"AT-HC-26 input is an attached AppKit sheet")
-    let request=Task{await live.submit()};await pause(0.05)
-    if let sheet=window.window.attachedSheet {window.window.endSheet(sheet)}
-    await pause(0.1)
+    let request=Task{await live.submit()}
+    try await waitFor { held != nil }
+    let firstInput = try homeRequire(window.window.attachedSheet, "AT-HC-25 first input sheet")
+    window.window.endSheet(firstInput)
+    try await waitFor { window.window.attachedSheet == nil && !live.showingInput }
     held?.resume(returning:["reply":["outcome":"waiting","next":["kind":"secret_set","fields":[["id":"user","label":"아이디","secure":false],["id":"password","label":"비밀번호","secure":true]]]]])
-    await request.value;await pause(0.15)
-    try check(live.showingInput && live.fields.map(\.id)==["user","password"] && window.window.attachedSheet?.isVisible==true && !live.busy,"AT-HC-25 dismissal during a request still opens the next stage")
-    live.inputDismissed();await pause(0.1);window.show();await pause(0.1)
-    try check(window.window.isVisible && window.window.isKeyWindow && live.fields.isEmpty && !live.busy,"AT-HC-27 show after onDismiss clears input and remains usable")
+    await request.value
+    try await waitFor { window.window.attachedSheet?.isVisible == true }
+    try check(live.showingInput && live.fields.map(\.id)==["user","password"] && !live.busy,"AT-HC-25 dismissal during a request still opens the next stage")
+    let nextInput = try homeRequire(window.window.attachedSheet, "AT-HC-27 second input sheet")
+    window.window.endSheet(nextInput)
+    try await waitFor { window.window.attachedSheet == nil && !live.showingInput }
+    window.show()
+    func reopenedState() -> String {
+        "visible=\(window.window.isVisible) key=\(window.window.isKeyWindow) fields=\(live.fields.count) busy=\(live.busy) active=\(NSApp.isActive)"
+    }
+    do {
+        try await waitFor { window.window.isKeyWindow }
+    } catch {
+        throw TestFailure.assertion("AT-HC-27 after sheet dismissal: " + reopenedState())
+    }
+    try check(window.window.isVisible && window.window.isKeyWindow && live.fields.isEmpty && !live.busy,
+              "AT-HC-27 show after onDismiss clears input and remains usable " + reopenedState())
     // The production confirmation uses beginSheetModal; resolve the real alert via its parent sheet.
     window.setPreferredLevel(NSWindow.Level(rawValue:26))
     let confirmation=Task{await live.confirmRestart()};await pause(0.1)

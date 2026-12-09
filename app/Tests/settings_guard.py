@@ -27,5 +27,8 @@ if __name__ == '__main__':
     if mode == 'snapshot':
         Path(path).write_text(json.dumps(snapshot(), sort_keys=True))
     else:
-        assert json.loads(Path(path).read_text()) == snapshot(), 'Real settings metadata changed'
+        before = json.loads(Path(path).read_text())
+        after = snapshot()
+        changed = sorted(key for key in before.keys() | after.keys() if before.get(key) != after.get(key))
+        assert before == after, f'Real settings metadata changed during app tests: {", ".join(changed)}'
         print('ACTUAL_SETTINGS_METADATA_UNCHANGED · contents not opened')
